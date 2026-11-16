@@ -16,6 +16,8 @@ npx tsc --noEmit # typecheck only
 
 No test runner is set up yet.
 
+A husky pre-commit hook runs lint-staged (`eslint --fix` on staged JS/TS files; config in `package.json`). Lint errors block the commit; don't bypass with `--no-verify`. Hooks are installed by the `prepare` script on `npm install`.
+
 ## Stack
 
 - **Next.js 16.4.6** (App Router, `src/app/`), React 19.3, TypeScript, Tailwind CSS v4. Path alias `@/*` → `src/*`.
