@@ -21,7 +21,7 @@ export function UserBadge() {
       <span className="grid size-8 place-items-center rounded-full bg-brand-soft text-xs font-semibold text-brand">
         {user.initials}
       </span>
-      <span className="text-sm font-medium">{user.name}</span>
+      <span className="hidden text-sm font-medium sm:inline">{user.name}</span>
     </>
   );
 }

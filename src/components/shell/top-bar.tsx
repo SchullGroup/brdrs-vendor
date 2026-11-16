@@ -1,8 +1,10 @@
 import { Suspense } from "react";
 import { io } from "next/cache";
 import { Bell, ChevronDown } from "lucide-react";
+import { MobileNav } from "./mobile-nav";
 import { SectionTitle } from "./nav";
 import { UserBadge } from "./session";
+import { SidebarContent } from "./sidebar";
 
 const dateParts = new Intl.DateTimeFormat("en-US", {
   weekday: "short",
@@ -23,11 +25,16 @@ async function Today() {
 
 export function TopBar() {
   return (
-    <header className="flex h-18 shrink-0 items-center justify-between border-b border-line bg-white px-8">
-      <SectionTitle />
+    <header className="flex h-18 shrink-0 items-center justify-between border-b border-line bg-white px-4 sm:px-8">
+      <div className="flex items-center gap-3">
+        <MobileNav>
+          <SidebarContent />
+        </MobileNav>
+        <SectionTitle />
+      </div>
 
       <div className="flex items-center gap-5">
-        <p className="text-sm text-muted">
+        <p className="hidden text-sm text-muted sm:block">
           <Suspense>
             <Today />
           </Suspense>
@@ -40,7 +47,7 @@ export function TopBar() {
         />
 
         <UserBadge />
-        <ChevronDown className="size-4 text-muted" />
+        <ChevronDown className="hidden size-4 text-muted sm:block" />
       </div>
     </header>
   );

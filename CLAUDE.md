@@ -34,6 +34,12 @@ This is the vendor-facing dashboard for BRDRS, a booking marketplace. In the des
 - Top bar: current section name, today's date, notifications bell, user avatar and menu.
 - Each section has its own row of **sub-tabs** under the top bar.
 
+### Responsive (the designs are desktop-only)
+Every page must work down to phone width (~360px).
+- Below `lg`, the sidebar is hidden and opens as a slide-out drawer from a menu button in the top bar (`MobileNav`).
+- Below `md`, data tables stack each row as a card and hide the header row. See `src/components/overview/needs-decision.tsx` for the pattern.
+- Multi-column layouts collapse to one column. Pick breakpoints where the content actually fits, not by habit.
+
 ### Navigation → screens
 | Sidebar | Sub-tabs / screens |
 |---|---|

@@ -16,3 +16,8 @@ body {
   background: var(--color-canvas);
   color: var(--color-ink);
 }
+
+/* Stop the page scrolling behind the open mobile nav drawer. */
+html:has(dialog[open]) {
+  overflow: hidden;
+}

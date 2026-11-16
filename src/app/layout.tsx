@@ -21,7 +21,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <Sidebar />
         <div className="flex min-w-0 flex-1 flex-col">
           <TopBar />
-          <main className="flex-1 px-8 py-9">{children}</main>
+          <main className="flex-1 px-4 py-6 sm:px-8 sm:py-9">{children}</main>
         </div>
       </body>
     </html>
