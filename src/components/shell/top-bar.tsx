@@ -1,8 +1,8 @@
 import { Suspense } from "react";
 import { io } from "next/cache";
 import { Bell, ChevronDown } from "lucide-react";
-import { mockSession } from "@/lib/mock-session";
 import { SectionTitle } from "./nav";
+import { UserBadge } from "./session";
 
 const dateParts = new Intl.DateTimeFormat("en-US", {
   weekday: "short",
@@ -22,8 +22,6 @@ async function Today() {
 }
 
 export function TopBar() {
-  const { user } = mockSession;
-
   return (
     <header className="flex h-18 shrink-0 items-center justify-between border-b border-line bg-white px-8">
       <SectionTitle />
@@ -41,10 +39,7 @@ export function TopBar() {
           aria-label="Notifications"
         />
 
-        <span className="grid size-8 place-items-center rounded-full bg-brand-soft text-xs font-semibold text-brand">
-          {user.initials}
-        </span>
-        <span className="text-sm font-medium">{user.name}</span>
+        <UserBadge />
         <ChevronDown className="size-4 text-muted" />
       </div>
     </header>
