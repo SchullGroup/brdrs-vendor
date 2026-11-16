@@ -1,3 +1,41 @@
+import { Suspense } from "react";
+import Link from "next/link";
+import { io } from "next/cache";
+import { NeedsDecision } from "@/components/overview/needs-decision";
+import { OverviewSubtitle } from "@/components/overview/subtitle";
+import { SummaryCards } from "@/components/overview/summary-cards";
+
+// The mock store's dates are relative to today, so render them per request.
+async function RequestTime({ children }: { children: React.ReactNode }) {
+  await io();
+  return children;
+}
+
 export default function Page() {
-  return <h1 className="text-[30px] leading-none font-semibold">Overview</h1>;
+  return (
+    <>
+      <div className="flex flex-col items-start gap-4 sm:flex-row sm:justify-between">
+        <div>
+          <h1 className="text-[30px] leading-none font-semibold">Overview</h1>
+          <OverviewSubtitle />
+        </div>
+        <Link
+          href="/bookings"
+          className="rounded-md bg-brand px-4 py-2.5 text-[15px] font-medium text-white hover:bg-brand/90"
+        >
+          View bookings
+        </Link>
+      </div>
+
+      <Suspense>
+        <RequestTime>
+          <SummaryCards />
+          {/* Two columns only from 1400px: below that the tables don't fit beside the 340px column. */}
+          <div className="mt-6 grid items-start gap-5 min-[1400px]:grid-cols-[1fr_340px]">
+            <NeedsDecision />
+          </div>
+        </RequestTime>
+      </Suspense>
+    </>
+  );
 }

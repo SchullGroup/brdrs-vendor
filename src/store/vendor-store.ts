@@ -1,0 +1,89 @@
+import { create } from "zustand";
+
+// MOCK: holds dummy data until a backend/API exists. Slices are added per
+// screen as their data shapes are agreed.
+
+export type BookingStatus = "requested" | "group_request" | "confirmed" | "no_show";
+export type PayoutStatus = "scheduled" | "processing" | "paid" | "failed";
+
+export type Session = {
+  business: string;
+  branch: string; // static label for now; no branch switcher
+  user: { name: string; initials: string };
+};
+
+export type DecisionItem = {
+  bookingId: string; // "SK-1048"
+  name: string; // guest name, or the group name for group requests
+  startsAt: string; // ISO date-time, Africa/Lagos
+  partySize: number;
+  status: Extract<BookingStatus, "requested" | "group_request">;
+};
+
+export type TodayBooking = {
+  bookingId: string;
+  customerName: string;
+  startsAt: string;
+  partySize: number;
+  status: BookingStatus;
+};
+
+export type OverviewPayout = {
+  periodStart: string; // ISO date
+  periodEnd: string;
+  amount: number; // whole naira
+  status: PayoutStatus;
+  expectedOn: string;
+  bankName: string;
+};
+
+export type OverviewSummary = {
+  bookingsToday: { count: number; guestsExpected: number };
+  requestsToReview: { individual: number; group: number };
+  needsDecision: DecisionItem[];
+  todaysBookings: TodayBooking[];
+  payout: OverviewPayout; // feeds both the "Next payout" card and "Payout in progress"
+};
+
+type VendorState = {
+  session: Session;
+  overview: OverviewSummary;
+};
+
+// Dummy dates are relative to the real today in Lagos, so the overview always has data.
+function lagosDate(offsetDays: number) {
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Lagos" }).format(new Date());
+  const d = new Date(`${today}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + offsetDays);
+  return d.toISOString().slice(0, 10);
+}
+
+const at = (offsetDays: number, time: string) => `${lagosDate(offsetDays)}T${time}:00+01:00`;
+
+export const useVendorStore = create<VendorState>()(() => ({
+  session: {
+    business: "Sahara Kitchen",
+    branch: "Lagos Main",
+    user: { name: "Olamide Samuel", initials: "OS" },
+  },
+  overview: {
+    bookingsToday: { count: 2, guestsExpected: 6 },
+    requestsToReview: { individual: 1, group: 1 },
+    needsDecision: [
+      { bookingId: "SK-1048", name: "Nneoma Ibe", startsAt: at(2, "19:30"), partySize: 6, status: "requested" },
+      { bookingId: "SK-1051", name: "Lagos Homecoming", startsAt: at(3, "13:00"), partySize: 12, status: "group_request" },
+    ],
+    todaysBookings: [
+      { bookingId: "SK-1042", customerName: "Adele Martins", startsAt: at(0, "12:30"), partySize: 4, status: "confirmed" },
+      { bookingId: "SK-1043", customerName: "Kofi Owusu", startsAt: at(0, "19:00"), partySize: 2, status: "confirmed" },
+    ],
+    payout: {
+      periodStart: lagosDate(-9),
+      periodEnd: lagosDate(-3),
+      amount: 194400,
+      status: "processing",
+      expectedOn: lagosDate(2),
+      bankName: "Access Bank",
+    },
+  },
+}));

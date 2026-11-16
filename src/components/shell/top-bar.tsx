@@ -1,8 +1,10 @@
 import { Suspense } from "react";
 import { io } from "next/cache";
 import { Bell, ChevronDown } from "lucide-react";
-import { mockSession } from "@/lib/mock-session";
+import { MobileNav } from "./mobile-nav";
 import { SectionTitle } from "./nav";
+import { UserBadge } from "./session";
+import { SidebarContent } from "./sidebar";
 
 const dateParts = new Intl.DateTimeFormat("en-US", {
   weekday: "short",
@@ -22,14 +24,17 @@ async function Today() {
 }
 
 export function TopBar() {
-  const { user } = mockSession;
-
   return (
-    <header className="flex h-18 shrink-0 items-center justify-between border-b border-line bg-white px-8">
-      <SectionTitle />
+    <header className="flex h-18 shrink-0 items-center justify-between border-b border-line bg-white px-4 sm:px-8">
+      <div className="flex items-center gap-3">
+        <MobileNav>
+          <SidebarContent />
+        </MobileNav>
+        <SectionTitle />
+      </div>
 
       <div className="flex items-center gap-5">
-        <p className="text-sm text-muted">
+        <p className="hidden text-sm text-muted sm:block">
           <Suspense>
             <Today />
           </Suspense>
@@ -41,11 +46,8 @@ export function TopBar() {
           aria-label="Notifications"
         />
 
-        <span className="grid size-8 place-items-center rounded-full bg-brand-soft text-xs font-semibold text-brand">
-          {user.initials}
-        </span>
-        <span className="text-sm font-medium">{user.name}</span>
-        <ChevronDown className="size-4 text-muted" />
+        <UserBadge />
+        <ChevronDown className="hidden size-4 text-muted sm:block" />
       </div>
     </header>
   );

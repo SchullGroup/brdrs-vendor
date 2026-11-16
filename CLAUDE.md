@@ -34,6 +34,12 @@ This is the vendor-facing dashboard for BRDRS, a booking marketplace. In the des
 - Top bar: current section name, today's date, notifications bell, user avatar and menu.
 - Each section has its own row of **sub-tabs** under the top bar.
 
+### Responsive (the designs are desktop-only)
+Every page must work down to phone width (~360px).
+- Below `lg`, the sidebar is hidden and opens as a slide-out drawer from a menu button in the top bar (`MobileNav`).
+- Below `md`, data tables stack each row as a card and hide the header row. See `src/components/overview/needs-decision.tsx` for the pattern.
+- Multi-column layouts collapse to one column. Pick breakpoints where the content actually fits, not by habit.
+
 ### Navigation → screens
 | Sidebar | Sub-tabs / screens |
 |---|---|
@@ -54,6 +60,16 @@ This is the vendor-facing dashboard for BRDRS, a booking marketplace. In the des
 - There are two kinds of notifications: vendor alerts (Settings → Notifications: in-app, email or SMS for each event) and guest messages (Bookings → Policies & messages). Keep them separate.
 
 There is no backend, API, auth or data layer yet. Don't invent endpoints. Ask, or keep data behind a clearly marked mock.
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs live as local markdown files under `.scratch/<feature>/` (one feature per screen group). See `docs/agents/issue-tracker.md`.
+
+### Domain docs
+
+Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
 
 ## Coding Rules
 1. Think Before Coding
