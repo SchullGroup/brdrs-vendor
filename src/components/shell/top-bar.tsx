@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { io } from "next/cache";
+import { Bell, ChevronDown } from "lucide-react";
 import { mockSession } from "@/lib/mock-session";
 import { SectionTitle } from "./nav";
 
@@ -34,28 +35,17 @@ export function TopBar() {
           </Suspense>
         </p>
 
-        <svg viewBox="0 0 24 24" className="size-5.5 text-muted" aria-label="Notifications">
-          <path
-            d="M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15L6 16Zm4 3.5a2 2 0 0 0 4 0"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.5"
-            strokeLinejoin="round"
-          />
-        </svg>
+        <Bell
+          className="size-5.5 text-muted"
+          strokeWidth={1.5}
+          aria-label="Notifications"
+        />
 
         <span className="grid size-8 place-items-center rounded-full bg-brand-soft text-xs font-semibold text-brand">
           {user.initials}
         </span>
         <span className="text-sm font-medium">{user.name}</span>
-        <svg viewBox="0 0 12 12" className="size-3 text-muted" aria-hidden>
-          <path
-            d="m2.5 4.5 3.5 3.5 3.5-3.5"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.4"
-          />
-        </svg>
+        <ChevronDown className="size-4 text-muted" />
       </div>
     </header>
   );
