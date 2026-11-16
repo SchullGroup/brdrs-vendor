@@ -42,3 +42,5 @@ next-env.d.ts
 
 # folders
 /ui-screens
+.scratch/
+docs/

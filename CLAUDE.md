@@ -55,6 +55,16 @@ This is the vendor-facing dashboard for BRDRS, a booking marketplace. In the des
 
 There is no backend, API, auth or data layer yet. Don't invent endpoints. Ask, or keep data behind a clearly marked mock.
 
+## Agent skills
+
+### Issue tracker
+
+Issues and specs live as local markdown files under `.scratch/<feature>/` (one feature per screen group). See `docs/agents/issue-tracker.md`.
+
+### Domain docs
+
+Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+
 ## Coding Rules
 1. Think Before Coding
 
