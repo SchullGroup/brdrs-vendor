@@ -2,6 +2,8 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { io } from "next/cache";
 import { NeedsDecision } from "@/components/overview/needs-decision";
+import { PayoutInProgress } from "@/components/overview/payout-in-progress";
+import { QuickActions } from "@/components/overview/quick-actions";
 import { OverviewSubtitle } from "@/components/overview/subtitle";
 import { SummaryCards } from "@/components/overview/summary-cards";
 import { TodaysBookings } from "@/components/overview/todays-bookings";
@@ -36,6 +38,10 @@ export default function Page() {
             <div className="flex min-w-0 flex-col gap-5">
               <NeedsDecision />
               <TodaysBookings />
+            </div>
+            <div className="flex flex-col gap-5">
+              <QuickActions />
+              <PayoutInProgress />
             </div>
           </div>
         </RequestTime>
