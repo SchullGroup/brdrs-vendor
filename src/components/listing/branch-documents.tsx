@@ -3,7 +3,13 @@
 import { CircleAlert } from "lucide-react";
 import { formatDate } from "@/lib/format";
 import { documentStatusLabel, documentTypeLabel } from "@/lib/labels";
-import { verificationStatus, type Branch, type BranchDocument, type DocumentStatus } from "@/store/vendor-store";
+import {
+  verificationStatus,
+  type Branch,
+  type BranchDocument,
+  type DocumentStatus,
+  type DocumentType,
+} from "@/store/vendor-store";
 
 const statusColor: Record<DocumentStatus, string> = {
   approved: "text-success",
@@ -37,13 +43,32 @@ function Table({ headers, children }: { headers: string[]; children: React.React
   );
 }
 
-export function BranchDocuments({ branch, documents }: { branch: Branch; documents: BranchDocument[] }) {
-  if (verificationStatus(documents) === "approved") {
+const notVerified = (
+  <p className="mt-5 flex gap-3 rounded-md bg-warning-soft px-4 py-3.5 text-[15px]">
+    <CircleAlert className="mt-0.5 size-5 shrink-0 text-warning" aria-hidden />
+    Not verified. This branch stays a draft until BRDRS approves both documents.
+  </p>
+);
+
+export function BranchDocuments({
+  branch,
+  documents,
+  onUpload,
+}: {
+  branch: Branch;
+  documents: BranchDocument[];
+  onUpload: (type?: DocumentType) => void; // no type = keep the form's current type
+}) {
+  const approved = verificationStatus(documents) === "approved";
+
+  // Once every document is submitted, list the files, so one picked this session can be opened.
+  if (documents.every((d) => d.status !== "not_submitted")) {
     const license = documents.find((d) => d.type === "business_license");
 
     return (
       <section className="rounded-lg border border-line bg-white p-6">
         <h2 className="text-lg font-semibold">{branch.name} documents</h2>
+        {!approved && notVerified}
         <Table headers={["Document", "File", "Uploaded", "Status"]}>
           {documents.map((doc) => (
             <tr key={doc.type} className={rowClass}>
@@ -64,8 +89,7 @@ export function BranchDocuments({ branch, documents }: { branch: Branch; documen
           >
             View business license
           </button>
-          {/* Ticket 05 points the upload form at this branch. */}
-          <button type="button" className={secondaryButton}>
+          <button type="button" onClick={() => onUpload()} className={secondaryButton}>
             Replace document
           </button>
         </div>
@@ -76,18 +100,14 @@ export function BranchDocuments({ branch, documents }: { branch: Branch; documen
   return (
     <section className="rounded-lg border border-line bg-white p-6">
       <h2 className="text-lg font-semibold">{branch.name}</h2>
-      <p className="mt-5 flex gap-3 rounded-md bg-warning-soft px-4 py-3.5 text-[15px]">
-        <CircleAlert className="mt-0.5 size-5 shrink-0 text-warning" aria-hidden />
-        Not verified. This branch stays a draft until BRDRS approves both documents.
-      </p>
+      {notVerified}
       <Table headers={["Required document", "Status", "Action"]}>
         {documents.map((doc) => (
           <tr key={doc.type} className={rowClass}>
             <td className={`col-span-2 font-medium md:font-normal ${cell}`}>{documentTypeLabel[doc.type]}</td>
             <td className={`text-sm ${statusColor[doc.status]} ${cell}`}>{documentStatusLabel[doc.status]}</td>
             <td className={`text-right md:text-left ${cell}`}>
-              {/* Ticket 05 points the upload form at this document. */}
-              <button type="button" className="hover:text-brand">
+              <button type="button" onClick={() => onUpload(doc.type)} className="hover:text-brand">
                 {doc.status === "not_submitted" ? "Upload" : "Replace"}
                 <span className="sr-only"> {documentTypeLabel[doc.type]}</span>
               </button>

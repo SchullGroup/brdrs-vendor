@@ -104,6 +104,7 @@ type VendorState = {
   staff: StaffMember[];
   documents: BranchDocument[];
   overview: OverviewSummary;
+  submitDocument: (branchId: string, type: DocumentType, referenceNumber: string, file: File) => void;
 };
 
 export const selectCurrentBranch = (s: VendorState) => s.branches.find((b) => b.id === s.session.currentBranchId);
@@ -129,7 +130,24 @@ function lagosDate(offsetDays: number) {
 
 const at = (offsetDays: number, time: string) => `${lagosDate(offsetDays)}T${time}:00+01:00`;
 
-export const useVendorStore = create<VendorState>()(() => ({
+export const useVendorStore = create<VendorState>()((set) => ({
+  // Nothing is uploaded: the file stays in the browser, behind an object URL.
+  submitDocument: (branchId, type, referenceNumber, file) =>
+    set((s) => ({
+      documents: s.documents.map((d) => {
+        if (d.branchId !== branchId || d.type !== type) return d;
+        if (d.fileUrl) URL.revokeObjectURL(d.fileUrl); // the replaced file can't be opened any more
+        return {
+          ...d,
+          status: "pending_review",
+          referenceNumber,
+          fileName: file.name,
+          fileSize: file.size,
+          fileUrl: URL.createObjectURL(file),
+          uploadedOn: lagosDate(0),
+        };
+      }),
+    })),
   documents: [
     {
       branchId: "lagos-main",
