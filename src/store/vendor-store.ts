@@ -72,14 +72,52 @@ export type OverviewSummary = {
   payout: OverviewPayout; // feeds both the "Next payout" card and "Payout in progress"
 };
 
+export type DocumentType = "business_license" | "tax_id";
+export type DocumentStatus = "not_submitted" | "pending_review" | "approved";
+
+export type BranchDocument = {
+  branchId: string;
+  type: DocumentType;
+  status: DocumentStatus;
+  referenceNumber: string | null; // registration number / TIN entered on upload
+  fileName: string | null;
+  fileSize: number | null; // bytes
+  fileUrl: string | null; // object URL, only for files picked this session
+  uploadedOn: string | null; // ISO date
+};
+
+// Every branch needs these, in this order.
+export const requiredDocuments: DocumentType[] = ["business_license", "tax_id"];
+
+export type VerificationStatus = "approved" | "awaiting_submission" | "in_review";
+
+// A branch's verification follows from its documents (see .scratch/listing/spec.md).
+export function verificationStatus(docs: BranchDocument[]): VerificationStatus {
+  if (docs.every((d) => d.status === "approved")) return "approved";
+  if (docs.some((d) => d.status === "not_submitted")) return "awaiting_submission";
+  return "in_review";
+}
+
 type VendorState = {
   session: Session;
   branches: Branch[];
   staff: StaffMember[];
+  documents: BranchDocument[];
   overview: OverviewSummary;
 };
 
 export const selectCurrentBranch = (s: VendorState) => s.branches.find((b) => b.id === s.session.currentBranchId);
+
+const unsubmitted = (branchId: string, type: DocumentType): BranchDocument => ({
+  branchId,
+  type,
+  status: "not_submitted",
+  referenceNumber: null,
+  fileName: null,
+  fileSize: null,
+  fileUrl: null,
+  uploadedOn: null,
+});
 
 // Dummy dates are relative to the real today in Lagos, so the overview always has data.
 function lagosDate(offsetDays: number) {
@@ -92,6 +130,29 @@ function lagosDate(offsetDays: number) {
 const at = (offsetDays: number, time: string) => `${lagosDate(offsetDays)}T${time}:00+01:00`;
 
 export const useVendorStore = create<VendorState>()(() => ({
+  documents: [
+    {
+      branchId: "lagos-main",
+      type: "business_license",
+      status: "approved",
+      referenceNumber: "RC 1847629",
+      fileName: "sahara-license.pdf",
+      fileSize: null,
+      fileUrl: null,
+      uploadedOn: "2026-01-12",
+    },
+    {
+      branchId: "lagos-main",
+      type: "tax_id",
+      status: "approved",
+      referenceNumber: null,
+      fileName: "sahara-tax-id.pdf",
+      fileSize: null,
+      fileUrl: null,
+      uploadedOn: "2026-01-12",
+    },
+    ...requiredDocuments.map((type) => unsubmitted("abuja-outlet", type)),
+  ],
   session: {
     business: "Sahara Kitchen",
     currentBranchId: "lagos-main",
