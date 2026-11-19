@@ -98,12 +98,16 @@ export function verificationStatus(docs: BranchDocument[]): VerificationStatus {
   return "in_review";
 }
 
+export type BranchInput = Omit<Branch, "id" | "status" | "verifiedOn">;
+
 type VendorState = {
   session: Session;
   branches: Branch[];
   staff: StaffMember[];
   documents: BranchDocument[];
   overview: OverviewSummary;
+  updateBranch: (id: string, input: BranchInput) => void;
+  addBranch: (input: BranchInput) => string; // returns the new branch's id
   submitDocument: (branchId: string, type: DocumentType, referenceNumber: string, file: File) => void;
 };
 
@@ -131,6 +135,16 @@ function lagosDate(offsetDays: number) {
 const at = (offsetDays: number, time: string) => `${lagosDate(offsetDays)}T${time}:00+01:00`;
 
 export const useVendorStore = create<VendorState>()((set) => ({
+  updateBranch: (id, input) =>
+    set((s) => ({ branches: s.branches.map((b) => (b.id === id ? { ...b, ...input } : b)) })),
+  addBranch: (input) => {
+    const id = `branch-${Date.now()}`;
+    set((s) => ({
+      branches: [...s.branches, { ...input, id, status: "draft", verifiedOn: null }],
+      documents: [...s.documents, ...requiredDocuments.map((type) => unsubmitted(id, type))],
+    }));
+    return id;
+  },
   // Nothing is uploaded: the file stays in the browser, behind an object URL.
   submitDocument: (branchId, type, referenceNumber, file) =>
     set((s) => ({

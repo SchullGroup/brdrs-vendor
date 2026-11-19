@@ -3,7 +3,13 @@
 import { branchStatusLabel } from "@/lib/labels";
 import { useVendorStore } from "@/store/vendor-store";
 
-export function BranchesTable() {
+export function BranchesTable({
+  selectedId,
+  onEdit,
+}: {
+  selectedId: string | null;
+  onEdit: (id: string) => void;
+}) {
   const branches = useVendorStore((s) => s.branches);
 
   return (
@@ -27,7 +33,9 @@ export function BranchesTable() {
             {branches.map((branch) => (
               <tr
                 key={branch.id}
-                className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-md border border-line p-4 md:table-row md:rounded-none md:border-0 md:border-t md:p-0"
+                className={`grid grid-cols-2 gap-x-4 gap-y-2 rounded-md border border-line p-4 md:table-row md:rounded-none md:border-0 md:border-t md:p-0 ${
+                  branch.id === selectedId ? "bg-brand-soft" : ""
+                }`}
               >
                 <td className="col-span-2 font-medium md:px-4 md:py-3.5 md:font-normal">{branch.name}</td>
                 <td className="col-span-2 md:px-4 md:py-3.5">{branch.address}</td>
@@ -37,10 +45,13 @@ export function BranchesTable() {
                   {branchStatusLabel[branch.status]}
                 </td>
                 <td className="text-right md:px-4 md:py-3.5 md:text-left">
-                  {/* Ticket 03 wires this to the edit form. */}
-                  <button type="button" className="hover:text-brand">
-                    Edit<span className="sr-only"> {branch.name}</span>
-                  </button>
+                  {branch.id === selectedId ? (
+                    "Editing"
+                  ) : (
+                    <button type="button" onClick={() => onEdit(branch.id)} className="hover:text-brand">
+                      Edit<span className="sr-only"> {branch.name}</span>
+                    </button>
+                  )}
                 </td>
               </tr>
             ))}
