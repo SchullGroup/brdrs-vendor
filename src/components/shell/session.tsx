@@ -1,9 +1,10 @@
 "use client";
 
-import { useVendorStore } from "@/store/vendor-store";
+import { selectCurrentBranch, useVendorStore } from "@/store/vendor-store";
 
 export function BusinessBadge() {
-  const { business, branch } = useVendorStore((s) => s.session);
+  const business = useVendorStore((s) => s.session.business);
+  const branch = useVendorStore((s) => selectCurrentBranch(s)?.name);
 
   return (
     <div className="mt-8 rounded-md bg-subtle px-3 py-2.5">

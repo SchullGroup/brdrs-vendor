@@ -1,9 +1,10 @@
 "use client";
 
-import { useVendorStore } from "@/store/vendor-store";
+import { selectCurrentBranch, useVendorStore } from "@/store/vendor-store";
 
 export function OverviewSubtitle() {
-  const { business, branch } = useVendorStore((s) => s.session);
+  const business = useVendorStore((s) => s.session.business);
+  const branch = useVendorStore((s) => selectCurrentBranch(s)?.name);
 
   return (
     <p className="mt-3 text-[15px] text-muted">
