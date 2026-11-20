@@ -151,6 +151,41 @@ export function verificationStatus(docs: BranchDocument[]): VerificationStatus {
   return "in_review";
 }
 
+// MOCK: placeholder menu categories until BRDRS defines them.
+export type MenuCategory = "starter" | "main_course" | "set_menu" | "dessert" | "drinks";
+export type DietaryTag = "vegetarian" | "gluten_free" | "spicy";
+
+// Set menus are priced and limited per guest; everything else per portion (screen 04's footnote).
+export const pricedPerGuest = (category: MenuCategory) => category === "set_menu";
+
+export type MenuItem = {
+  id: string;
+  branchId: string; // each item belongs to one branch
+  name: string;
+  category: MenuCategory;
+  description: string;
+  price: number; // whole naira, per guest or per portion (pricedPerGuest)
+  limit: number; // guests per slot, or portions per day (pricedPerGuest)
+  days: Weekday[]; // the days it's served
+  preOrder: boolean;
+  status: "active" | "draft"; // "Show on public menu": active = shown
+  allergens: string;
+  dietary: DietaryTag[];
+  // Only for photos picked this session: the file stays in the browser, behind an object URL.
+  photo: { fileName: string; fileSize: number; fileUrl: string } | null;
+};
+
+// MOCK: static examples of the Hotel and Tour setups screens 04 and 05 show. Display only:
+// BRDRS has no hotel or tour vendor types yet (.scratch/listing-products/spec.md).
+export const roomTypeExamples = [
+  { name: "Standard double", nightlyRate: 85000, rooms: 8, adults: 2, details: "2 adults · Double bed · Check-in 14:00 / out 11:00." },
+  { name: "Family suite", nightlyRate: 140000, rooms: 3, adults: 4, details: "4 adults · Two double beds · Check-in 14:00 / out 11:00." },
+];
+export const tourPackageExamples = [
+  { name: "Lagos heritage walk", pricePerGuest: 25000, guestsPerSlot: 12, details: "2 hours · Departs 09:00 / 14:00 · Meet at Freedom Park. Includes a local guide." },
+  { name: "Coastal day tour", pricePerGuest: 45000, guestsPerSlot: 8, details: "8 hours · Departs 08:00 · Hotel pickup in Lagos Island." },
+];
+
 // What the vendor edits on a branch; status and verification come from BRDRS.
 export type BranchEdits = Omit<Branch, "id" | "status" | "verifiedOn">;
 // What the Locations form fills in for a new branch; the rest starts empty.
@@ -163,12 +198,14 @@ type VendorState = {
   staff: StaffMember[];
   documents: BranchDocument[];
   photos: BranchPhoto[];
+  menuItems: MenuItem[];
   overview: OverviewSummary;
   updateBusiness: (profile: BusinessProfile) => void;
   updateBranch: (id: string, edits: Partial<BranchEdits>) => void;
   addBranch: (input: BranchInput) => string; // returns the new branch's id
   submitDocument: (branchId: string, type: DocumentType, referenceNumber: string, file: File) => void;
   replacePhotos: (branchId: string, photos: BranchPhoto[]) => void;
+  saveMenuItem: (item: MenuItem) => void; // adds it, or replaces the stored item with its id
 };
 
 export const selectCurrentBranch = (s: VendorState) => s.branches.find((b) => b.id === s.session.currentBranchId);
@@ -235,6 +272,80 @@ export const useVendorStore = create<VendorState>()((set) => ({
       }
       return { photos: [...s.photos.filter((p) => p.branchId !== branchId), ...photos] };
     }),
+  saveMenuItem: (item) =>
+    set((s) => {
+      const old = s.menuItems.find((m) => m.id === item.id);
+      // A replaced photo's file can't be shown any more.
+      if (old?.photo && old.photo.fileUrl !== item.photo?.fileUrl) URL.revokeObjectURL(old.photo.fileUrl);
+      return { menuItems: old ? s.menuItems.map((m) => (m.id === item.id ? item : m)) : [...s.menuItems, item] };
+    }),
+  menuItems: ([
+    {
+      id: "jollof-rice-bowl",
+      name: "Jollof rice bowl",
+      category: "main_course",
+      description: "Smoky tomato jollof rice with grilled chicken and fried plantain.",
+      price: 6500,
+      limit: 40,
+      days: weekdays,
+      preOrder: true,
+      status: "active",
+      allergens: "Contains soy. Prepared in a kitchen that handles nuts.",
+      dietary: ["spicy"],
+    },
+    {
+      id: "suya-skewers",
+      name: "Suya skewers",
+      category: "starter",
+      description: "Fire-grilled beef suya with yaji spice, sliced onion and tomato.",
+      price: 4000,
+      limit: 30,
+      days: weekdays,
+      preOrder: true,
+      status: "active",
+      allergens: "Contains peanuts.",
+      dietary: ["gluten_free", "spicy"],
+    },
+    {
+      id: "dinner-set-menu",
+      name: "Dinner set menu",
+      category: "set_menu",
+      description: "Three courses chosen by the chef, served from 18:00.",
+      price: 12000,
+      limit: 32,
+      days: weekdays,
+      preOrder: false,
+      status: "active",
+      allergens: "Ask staff about allergens in the day's courses.",
+      dietary: [],
+    },
+    {
+      id: "weekend-brunch",
+      name: "Weekend brunch",
+      category: "set_menu",
+      description: "Small plates, pastries and fresh juice, served 11:00–15:00.",
+      price: 12000,
+      limit: 32,
+      days: ["sat", "sun"],
+      preOrder: false,
+      status: "active",
+      allergens: "Contains gluten, eggs and dairy.",
+      dietary: [],
+    },
+    {
+      id: "plantain-and-beans",
+      name: "Plantain & beans",
+      category: "main_course",
+      description: "Slow-cooked honey beans with fried sweet plantain.",
+      price: 5500,
+      limit: 20,
+      days: weekdays,
+      preOrder: true,
+      status: "draft",
+      allergens: "",
+      dietary: ["vegetarian", "gluten_free"],
+    },
+  ] satisfies Omit<MenuItem, "branchId" | "photo">[]).map((item) => ({ ...item, branchId: "lagos-main", photo: null })),
   photos: [
     ["dining-room", "Dining room"],
     ["jollof", "Jollof rice bowl"],

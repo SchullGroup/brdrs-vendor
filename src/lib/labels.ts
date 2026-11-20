@@ -2,9 +2,12 @@ import type {
   Amenity,
   BookingStatus,
   BranchStatus,
+  DietaryTag,
   DiscoveryTag,
   DocumentStatus,
   DocumentType,
+  MenuCategory,
+  MenuItem,
   PayoutStatus,
   StaffRole,
   VendorType,
@@ -68,6 +71,36 @@ export const weekdayLabel: Record<Weekday, string> = {
   fri: "Friday",
   sat: "Saturday",
   sun: "Sunday",
+};
+
+export const weekdayShortLabel: Record<Weekday, string> = {
+  mon: "Mon",
+  tue: "Tue",
+  wed: "Wed",
+  thu: "Thu",
+  fri: "Fri",
+  sat: "Sat",
+  sun: "Sun",
+};
+
+export const menuCategoryLabel: Record<MenuCategory, string> = {
+  starter: "Starter",
+  main_course: "Main course",
+  set_menu: "Set menu",
+  dessert: "Dessert",
+  drinks: "Drinks",
+};
+
+export const menuItemStatusLabel: Record<MenuItem["status"], string> = {
+  active: "Active",
+  draft: "Draft",
+};
+
+// In the order screen 05 lists them.
+export const dietaryTagLabel: Record<DietaryTag, string> = {
+  vegetarian: "Vegetarian",
+  gluten_free: "Gluten-free",
+  spicy: "Spicy",
 };
 
 // In the order screen 03 lists them.

@@ -1,3 +1,5 @@
+import { Products } from "@/components/listing/products";
+
 export default function Page() {
-  return <h1 className="text-[30px] leading-none font-semibold">Products &amp; Pricing</h1>;
+  return <Products />;
 }

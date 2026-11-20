@@ -20,8 +20,9 @@ export function ListingTabs() {
     <nav aria-label="Listing" className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
       <ul className="flex w-max min-w-full gap-6 border-b border-line whitespace-nowrap">
         {tabs.map(({ href, label }) => {
-          // Exact match, so Profile ("/listing") isn't active on its siblings.
-          const active = pathname === href;
+          // Profile ("/listing") matches exactly, so it isn't active on its siblings;
+          // other tabs stay active on their sub-routes (/listing/products/new).
+          const active = pathname === href || (href !== "/listing" && pathname.startsWith(`${href}/`));
           return (
             <li key={href}>
               <Link

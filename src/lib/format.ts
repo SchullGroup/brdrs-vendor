@@ -1,4 +1,5 @@
-import type { Branch } from "@/store/vendor-store";
+import { weekdayShortLabel } from "@/lib/labels";
+import { weekdays, type Branch, type Weekday } from "@/store/vendor-store";
 
 const timeZone = "Africa/Lagos";
 
@@ -32,6 +33,20 @@ export function formatTime(iso: string) {
 export function formatFileSize(bytes: number) {
   const mb = bytes / (1024 * 1024);
   return mb >= 1 ? `${mb.toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+// Runs of consecutive days share a range: ["sat", "sun"] → "Sat–Sun"; ["mon", "wed", "thu"] → "Mon, Wed–Thu"
+export function formatDays(days: Weekday[]) {
+  const runs: Weekday[][] = [];
+  weekdays.forEach((day, i) => {
+    if (!days.includes(day)) return;
+    const last = runs.at(-1);
+    if (last && last.at(-1) === weekdays[i - 1]) last.push(day);
+    else runs.push([day]);
+  });
+  return runs
+    .map((run) => (run.length === 1 ? weekdayShortLabel[run[0]] : `${weekdayShortLabel[run[0]]}–${weekdayShortLabel[run.at(-1)!]}`))
+    .join(", ");
 }
 
 // → "12 Marina, Lagos Island, Lagos, Nigeria"
