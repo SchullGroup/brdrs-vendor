@@ -1,11 +1,15 @@
 import type {
+  Amenity,
   BookingStatus,
   BranchStatus,
+  DiscoveryTag,
   DocumentStatus,
   DocumentType,
   PayoutStatus,
   StaffRole,
+  VendorType,
   VerificationStatus,
+  Weekday,
 } from "@/store/vendor-store";
 
 export const payoutStatusLabel: Record<PayoutStatus, string> = {
@@ -48,4 +52,39 @@ export const verificationStatusLabel: Record<VerificationStatus, string> = {
   approved: "Approved",
   awaiting_submission: "Awaiting submission",
   in_review: "In review",
+};
+
+export const vendorTypeLabel: Record<VendorType, string> = {
+  restaurant: "Restaurant",
+  lounge: "Lounge & bar",
+  event_venue: "Event venue",
+};
+
+export const weekdayLabel: Record<Weekday, string> = {
+  mon: "Monday",
+  tue: "Tuesday",
+  wed: "Wednesday",
+  thu: "Thursday",
+  fri: "Friday",
+  sat: "Saturday",
+  sun: "Sunday",
+};
+
+// In the order screen 03 lists them.
+export const amenityLabel: Record<Amenity, string> = {
+  step_free_access: "Step-free access",
+  accessible_restroom: "Accessible restroom",
+  high_chairs: "High chairs",
+  outdoor_seating: "Outdoor seating",
+  wifi: "Wi-Fi",
+  parking: "Parking",
+};
+
+export const discoveryTagLabel: Record<DiscoveryTag, string> = {
+  family_friendly: "Family-friendly",
+  diaspora_owned: "Diaspora-owned",
+  vegetarian_options: "Vegetarian options",
+  halal_options: "Halal options",
+  local_cuisine: "Local cuisine",
+  live_music: "Live music",
 };

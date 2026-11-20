@@ -7,25 +7,78 @@ export type BookingStatus = "requested" | "group_request" | "confirmed" | "no_sh
 export type PayoutStatus = "scheduled" | "processing" | "paid" | "failed";
 
 export type Session = {
-  business: string;
   currentBranchId: string; // fixed to the main branch; no branch switcher
   user: { name: string; initials: string };
 };
 
+export type VendorType = "restaurant" | "lounge" | "event_venue";
+
+// MOCK: placeholder lists until BRDRS defines its vendor types and categories.
+// The first category is the default when the vendor type changes.
+export const vendorCategories: Record<VendorType, string[]> = {
+  restaurant: ["West African dining", "Continental", "Asian", "Seafood", "Grill & barbecue", "Café & brunch"],
+  lounge: ["Cocktail bar", "Rooftop lounge", "Wine bar"],
+  event_venue: ["Banquet hall", "Garden venue", "Private dining room"],
+};
+
+// MOCK: only Nigeria until BRDRS lists the countries it operates in.
+export const countries = ["Nigeria"];
+
+export type BusinessProfile = {
+  name: string;
+  vendorType: VendorType;
+  category: string; // one of vendorCategories[vendorType]
+  description: string;
+  phone: string;
+  email: string;
+};
+
 export type Weekday = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
+export const weekdays: Weekday[] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+
+export type OpeningHours = { opensAt: string; closesAt: string }; // "11:00", 24-hour, Africa/Lagos
+
 export type BranchStatus = "live" | "draft";
+
+export type Amenity =
+  | "step_free_access"
+  | "accessible_restroom"
+  | "high_chairs"
+  | "outdoor_seating"
+  | "wifi"
+  | "parking";
+
+export type DiscoveryTag =
+  | "family_friendly"
+  | "diaspora_owned"
+  | "vegetarian_options"
+  | "halal_options"
+  | "local_cuisine"
+  | "live_music";
 
 export type Branch = {
   id: string;
   name: string;
-  address: string; // one line, e.g. "Plot 7, Wuse II, Abuja, Nigeria"
+  address: { street: string; city: string; country: string };
+  coordinates: { lat: number; lng: number } | null;
   status: BranchStatus;
-  opensAt: string; // "11:00", 24-hour, Africa/Lagos
-  closesAt: string;
-  operatingDays: Weekday[];
+  hours: Record<Weekday, OpeningHours | null>; // null = closed that day
   capacityPerSlot: number; // guests
   managerId: string | null; // StaffMember.id
   verifiedOn: string | null; // ISO date BRDRS approved the documents
+  amenities: Amenity[];
+  tags: DiscoveryTag[];
+};
+
+// A branch's photos are in display order; its first image is the cover.
+export type BranchPhoto = {
+  id: string;
+  branchId: string;
+  kind: "image" | "video";
+  caption: string;
+  fileName: string | null;
+  fileSize: number | null; // bytes
+  fileUrl: string | null; // object URL, only for files picked this session
 };
 
 export type StaffRole = "owner" | "manager" | "front_desk";
@@ -98,17 +151,24 @@ export function verificationStatus(docs: BranchDocument[]): VerificationStatus {
   return "in_review";
 }
 
-export type BranchInput = Omit<Branch, "id" | "status" | "verifiedOn">;
+// What the vendor edits on a branch; status and verification come from BRDRS.
+export type BranchEdits = Omit<Branch, "id" | "status" | "verifiedOn">;
+// What the Locations form fills in for a new branch; the rest starts empty.
+export type BranchInput = Omit<BranchEdits, "coordinates" | "amenities" | "tags">;
 
 type VendorState = {
   session: Session;
+  business: BusinessProfile;
   branches: Branch[];
   staff: StaffMember[];
   documents: BranchDocument[];
+  photos: BranchPhoto[];
   overview: OverviewSummary;
-  updateBranch: (id: string, input: BranchInput) => void;
+  updateBusiness: (profile: BusinessProfile) => void;
+  updateBranch: (id: string, edits: Partial<BranchEdits>) => void;
   addBranch: (input: BranchInput) => string; // returns the new branch's id
   submitDocument: (branchId: string, type: DocumentType, referenceNumber: string, file: File) => void;
+  replacePhotos: (branchId: string, photos: BranchPhoto[]) => void;
 };
 
 export const selectCurrentBranch = (s: VendorState) => s.branches.find((b) => b.id === s.session.currentBranchId);
@@ -134,13 +194,17 @@ function lagosDate(offsetDays: number) {
 
 const at = (offsetDays: number, time: string) => `${lagosDate(offsetDays)}T${time}:00+01:00`;
 
+const allDays = (hours: OpeningHours) =>
+  Object.fromEntries(weekdays.map((d) => [d, hours])) as Branch["hours"];
+
 export const useVendorStore = create<VendorState>()((set) => ({
-  updateBranch: (id, input) =>
-    set((s) => ({ branches: s.branches.map((b) => (b.id === id ? { ...b, ...input } : b)) })),
+  updateBusiness: (profile) => set({ business: profile }),
+  updateBranch: (id, edits) =>
+    set((s) => ({ branches: s.branches.map((b) => (b.id === id ? { ...b, ...edits } : b)) })),
   addBranch: (input) => {
     const id = `branch-${Date.now()}`;
     set((s) => ({
-      branches: [...s.branches, { ...input, id, status: "draft", verifiedOn: null }],
+      branches: [...s.branches, { ...input, id, coordinates: null, status: "draft", verifiedOn: null, amenities: [], tags: [] }],
       documents: [...s.documents, ...requiredDocuments.map((type) => unsubmitted(id, type))],
     }));
     return id;
@@ -162,6 +226,29 @@ export const useVendorStore = create<VendorState>()((set) => ({
         };
       }),
     })),
+  replacePhotos: (branchId, photos) =>
+    set((s) => {
+      const kept = new Set(photos.map((p) => p.id));
+      for (const p of s.photos) {
+        // A removed photo's file can't be shown any more.
+        if (p.branchId === branchId && !kept.has(p.id) && p.fileUrl) URL.revokeObjectURL(p.fileUrl);
+      }
+      return { photos: [...s.photos.filter((p) => p.branchId !== branchId), ...photos] };
+    }),
+  photos: [
+    ["dining-room", "Dining room"],
+    ["jollof", "Jollof rice bowl"],
+    ["suya", "Suya skewers"],
+    ["terrace", "Outdoor terrace"],
+  ].map(([id, caption]) => ({
+    id: `photo-${id}`,
+    branchId: "lagos-main",
+    kind: "image",
+    caption,
+    fileName: null,
+    fileSize: null,
+    fileUrl: null,
+  })),
   documents: [
     {
       branchId: "lagos-main",
@@ -186,35 +273,53 @@ export const useVendorStore = create<VendorState>()((set) => ({
     ...requiredDocuments.map((type) => unsubmitted("abuja-outlet", type)),
   ],
   session: {
-    business: "Sahara Kitchen",
     currentBranchId: "lagos-main",
     user: { name: "Olamide Samuel", initials: "OS" },
+  },
+  business: {
+    name: "Sahara Kitchen",
+    vendorType: "restaurant",
+    category: "West African dining",
+    description:
+      "Modern West African dining with seasonal small plates, fire-grilled suya and weekend brunch. Join us for lunch or dinner in the heart of Lagos Island.",
+    phone: "+234 800 555 0142",
+    email: "hello@saharakitchen.com",
   },
   branches: [
     {
       // The main branch: the business profile registered through BRDRS vendor registration.
       id: "lagos-main",
       name: "Lagos Main",
-      address: "12 Marina, Lagos Island, Lagos, Nigeria",
+      address: { street: "12 Marina, Lagos Island", city: "Lagos", country: "Nigeria" },
+      coordinates: { lat: 6.449, lng: 3.395 },
       status: "live",
-      opensAt: "11:00",
-      closesAt: "22:00",
-      operatingDays: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+      hours: {
+        mon: { opensAt: "11:00", closesAt: "22:00" },
+        tue: { opensAt: "11:00", closesAt: "22:00" },
+        wed: { opensAt: "11:00", closesAt: "22:00" },
+        thu: { opensAt: "11:00", closesAt: "22:00" },
+        fri: { opensAt: "11:00", closesAt: "23:00" },
+        sat: { opensAt: "11:00", closesAt: "23:00" },
+        sun: { opensAt: "12:00", closesAt: "21:00" },
+      },
       capacityPerSlot: 40,
       managerId: "tolu",
       verifiedOn: "2026-01-14",
+      amenities: ["step_free_access", "accessible_restroom", "high_chairs", "outdoor_seating", "wifi"],
+      tags: ["family_friendly", "diaspora_owned", "vegetarian_options", "local_cuisine"],
     },
     {
       id: "abuja-outlet",
       name: "Abuja Outlet",
-      address: "Plot 7, Wuse II, Abuja, Nigeria",
+      address: { street: "Plot 7, Wuse II", city: "Abuja", country: "Nigeria" },
+      coordinates: null,
       status: "draft",
-      opensAt: "11:00",
-      closesAt: "22:00",
-      operatingDays: ["tue", "wed", "thu", "fri", "sat", "sun"],
+      hours: { ...allDays({ opensAt: "11:00", closesAt: "22:00" }), mon: null },
       capacityPerSlot: 24,
       managerId: null,
       verifiedOn: null,
+      amenities: [],
+      tags: [],
     },
   ],
   staff: [

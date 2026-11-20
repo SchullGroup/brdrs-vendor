@@ -1,3 +1,5 @@
+import type { Branch } from "@/store/vendor-store";
+
 const timeZone = "Africa/Lagos";
 
 const dayMonth = new Intl.DateTimeFormat("en-US", { day: "numeric", month: "short", timeZone });
@@ -30,4 +32,9 @@ export function formatTime(iso: string) {
 export function formatFileSize(bytes: number) {
   const mb = bytes / (1024 * 1024);
   return mb >= 1 ? `${mb.toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+// → "12 Marina, Lagos Island, Lagos, Nigeria"
+export function formatAddress({ street, city, country }: Branch["address"]) {
+  return [street, city, country].filter(Boolean).join(", ");
 }
