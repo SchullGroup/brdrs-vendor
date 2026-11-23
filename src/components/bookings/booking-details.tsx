@@ -321,6 +321,7 @@ function CustomerNotifications({ booking }: { booking: Booking }) {
 const paymentNote: Partial<Record<Booking["payment"], string>> = {
   authorized: "Captured only when the request is accepted.",
   released: "The hold on the guest's payment was released.",
+  disputed: "The guest disputed this payment. It's held out of payouts until the dispute is resolved.",
 };
 
 function Payment({ booking }: { booking: Booking }) {

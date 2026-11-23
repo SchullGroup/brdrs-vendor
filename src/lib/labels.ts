@@ -3,13 +3,16 @@ import type {
   Amenity,
   BookingStatus,
   BranchStatus,
+  Currency,
   DietaryTag,
   DiscoveryTag,
   DocumentStatus,
   DocumentType,
   MenuCategory,
   MenuItem,
+  PaymentMethod,
   PaymentStatus,
+  PayoutFrequency,
   PayoutStatus,
   StaffMember,
   StaffRole,
@@ -19,10 +22,20 @@ import type {
 } from "@/store/vendor-store";
 
 export const payoutStatusLabel: Record<PayoutStatus, string> = {
-  scheduled: "Scheduled",
+  pending: "Pending",
   processing: "Processing",
-  paid: "Paid",
-  failed: "Failed",
+  completed: "Completed",
+};
+
+export const payoutFrequencyLabel: Record<PayoutFrequency, string> = {
+  daily: "Daily",
+  weekly: "Weekly",
+  monthly: "Monthly",
+};
+
+export const currencyLabel: Record<Currency, string> = {
+  NGN: "Nigerian naira",
+  USD: "US dollar",
 };
 
 export const bookingStatusLabel: Record<BookingStatus, string> = {
@@ -37,6 +50,12 @@ export const paymentStatusLabel: Record<PaymentStatus, string> = {
   authorized: "Authorized",
   captured: "Captured",
   released: "Released",
+  disputed: "Disputed",
+};
+
+export const paymentMethodLabel: Record<PaymentMethod, string> = {
+  brdrs_wallet: "BRDRS wallet",
+  card: "Card",
 };
 
 export const staffStatusLabel: Record<StaffMember["status"], string> = {

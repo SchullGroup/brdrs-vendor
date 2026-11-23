@@ -63,6 +63,15 @@ export function formatDateRange(from: string, to: string) {
   return `${a.day}–${formatDate(to)}`;
 }
 
+// Two ISO dates → "5–11 Oct" or "28 Sep–4 Oct"
+export function formatShortDateRange(from: string, to: string) {
+  const a = formatShortDate(from);
+  const b = formatShortDate(to);
+  if (a === b) return a;
+  const [day, month] = a.split(" ");
+  return month === b.split(" ")[1] ? `${day}–${b}` : `${a}–${b}`;
+}
+
 // ISO date-time → its date in Lagos, "2026-10-09"
 export function lagosDay(iso: string) {
   return isoDay.format(new Date(iso));

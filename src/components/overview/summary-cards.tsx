@@ -3,6 +3,7 @@
 import { formatMoney, formatShortDate } from "@/lib/format";
 import { pendingRequests, todaysBookings } from "@/lib/bookings";
 import { payoutStatusLabel } from "@/lib/labels";
+import { payoutAccount, payoutDate, payoutInProgress } from "@/lib/payments";
 import { useVendorStore } from "@/store/vendor-store";
 
 function Card({ label, value, note }: { label: string; value: string; note: string }) {
@@ -18,7 +19,8 @@ function Card({ label, value, note }: { label: string; value: string; note: stri
 export function SummaryCards() {
   const bookings = useVendorStore((s) => s.bookings);
   const branchId = useVendorStore((s) => s.session.currentBranchId);
-  const payout = useVendorStore((s) => s.overview.payout);
+  const payout = useVendorStore((s) => payoutInProgress(s.payouts));
+  const payoutSettings = useVendorStore((s) => s.payoutSettings);
   const today = todaysBookings(bookings, branchId);
   // No-shows aren't expected any more.
   const guests = today.filter((b) => b.status === "confirmed").reduce((sum, b) => sum + b.partySize, 0);
@@ -37,11 +39,13 @@ export function SummaryCards() {
         value={String(requests.length)}
         note={`${requests.length - group} individual · ${group} group`}
       />
-      <Card
-        label={`Next payout · ${formatShortDate(payout.expectedOn)}`}
-        value={formatMoney(payout.amount)}
-        note={`${payoutStatusLabel[payout.status]} to ${payout.bankName}`}
-      />
+      {payout && (
+        <Card
+          label={`Next payout · ${formatShortDate(payoutDate(payout, payoutSettings))}`}
+          value={formatMoney(payout.gross - payout.fee)}
+          note={`${payoutStatusLabel[payout.status]} to ${payoutAccount(payout, payoutSettings).name}`}
+        />
+      )}
     </div>
   );
 }

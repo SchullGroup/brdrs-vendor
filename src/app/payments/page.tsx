@@ -1,3 +1,13 @@
+import { Suspense } from "react";
+import { Transactions } from "@/components/payments/transactions";
+import { RequestTime } from "@/components/shell/request-time";
+
 export default function Page() {
-  return <h1 className="text-[30px] leading-none font-semibold">Payments</h1>;
+  return (
+    <Suspense>
+      <RequestTime>
+        <Transactions />
+      </RequestTime>
+    </Suspense>
+  );
 }
