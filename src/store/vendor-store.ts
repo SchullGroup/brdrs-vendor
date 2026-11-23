@@ -117,6 +117,27 @@ export type BookingItem = {
   unitPrice: number; // whole naira, as booked
 };
 
+export type Table = { name: string; seats: number }; // "Table 04"
+
+// A new time the vendor offered for a request. The booking keeps its own time until the guest accepts.
+export type RescheduleProposal = {
+  startsAt: string;
+  endsAt: string;
+  tables: Table[];
+  reason: string; // "" = none given
+  message: string | null; // null = the guest wasn't notified
+  sentAt: string;
+};
+
+// A booking made through a BRDRS Group Trip. "Group request" is its status while pending.
+export type GroupDetails = {
+  tripId: string; // "GT-208"
+  tripName: string;
+  organizer: string;
+  area: string | null; // null = not assigned yet
+  kitchenNote: string;
+};
+
 export type Booking = {
   id: string; // "SK-1048"
   branchId: string;
@@ -127,17 +148,47 @@ export type Booking = {
   endsAt: string;
   partySize: number;
   status: BookingStatus;
-  table: { name: string; seats: number } | null; // null = none assigned yet
+  tables: Table[]; // [] = none assigned yet; a group can take several
   requests: { dietary: string; accessibility: string; occasion: string }; // "" = none
   items: BookingItem[]; // the payment amount is their total
   payment: PaymentStatus;
   requestedAt: string; // ISO date-time the guest sent the request
   requestEmailDelivered: boolean;
   decidedAt: string | null; // ISO date-time the vendor accepted or declined
+  proposal: RescheduleProposal | null;
+  group: GroupDetails | null;
 };
 
-// MOCK: stand-in until Policies & messages (15) owns guest messages.
-export type GuestMessages = { reminderHoursBefore: number };
+// Guest messages (Bookings → Policies & messages), not vendor alerts (Settings → Notifications).
+export type GuestMessages = {
+  confirmation: { enabled: boolean; email: boolean; inApp: boolean; message: string };
+  reminder: { enabled: boolean; hoursBefore: number; email: boolean; inApp: boolean; sms: boolean; message: string };
+};
+
+export type Service = "lunch" | "dinner";
+
+// A branch's bookable inventory. Guests per slot is the branch's capacityPerSlot.
+export type Availability = {
+  durationMinutes: number; // how long a reservation holds its seats
+  slots: Record<Service, string[]>; // start times, "18:00", Africa/Lagos
+  tables: Table[];
+};
+
+export type DateBlock = {
+  id: string;
+  branchId: string;
+  from: string; // ISO dates, inclusive
+  to: string;
+  times: { from: string; to: string } | null; // null = the whole day
+  reason: string;
+};
+
+// MOCK: placeholder dining areas until branches have their own.
+export const diningAreas = ["Main dining room", "Outdoor terrace", "Private dining room"];
+
+// MOCK: static example of the hotel room block screen 14 shows. Display only: BRDRS has no
+// hotel vendor type yet.
+export const hotelGroupExample = { roomType: "Standard double", rooms: 6, guests: 12 };
 
 export type OverviewPayout = {
   periodStart: string; // ISO date
@@ -215,9 +266,19 @@ export const tourPackageExamples = [
   { name: "Coastal day tour", pricePerGuest: 45000, guestsPerSlot: 8, details: "8 hours · Departs 08:00 · Hotel pickup in Lagos Island." },
 ];
 
-// MOCK: stand-ins until Reviews (22) and Booking policies (15) own these.
+// MOCK: stand-in until Reviews (22) owns it.
 export type ReviewSummary = { average: number; count: number };
-export type BookingPolicy = { freeCancellationHours: number };
+
+// Charges are a percentage of the booking value; 0 = no charge.
+export type BookingPolicy = {
+  freeCancellationHours: number;
+  lateCancellationPercent: number;
+  noShowPercent: number;
+  noShowGraceMinutes: number;
+  customerPolicy: string; // the wording guests see
+  showBeforeBooking: boolean;
+  group: { freeCancellationHours: number; lateCancellationPercent: number; minGuests: number };
+};
 
 // What the vendor edits on a branch; status and verification come from BRDRS.
 export type BranchEdits = Omit<Branch, "id" | "status" | "verifiedOn">;
@@ -236,6 +297,8 @@ type VendorState = {
   bookingPolicy: BookingPolicy;
   bookings: Booking[];
   guestMessages: GuestMessages;
+  availability: Record<string, Availability>; // by branch id
+  dateBlocks: DateBlock[];
   overview: OverviewSummary;
   updateBusiness: (profile: BusinessProfile) => void;
   updateBranch: (id: string, edits: Partial<BranchEdits>) => void;
@@ -246,8 +309,13 @@ type VendorState = {
   updateStaff: (id: string, edits: StaffEdits) => void;
   inviteStaff: (email: string, role: Exclude<StaffRole, "owner">) => void;
   deactivateStaff: (id: string) => void;
-  acceptBooking: (id: string) => void;
+  acceptBooking: (id: string, allocation?: Partial<Pick<Booking, "tables" | "group">>) => void;
   declineBooking: (id: string) => void;
+  proposeReschedule: (id: string, proposal: RescheduleProposal) => void;
+  saveAvailability: (branchId: string, capacityPerSlot: number, availability: Availability) => void;
+  addDateBlock: (block: Omit<DateBlock, "id">) => void;
+  removeDateBlock: (id: string) => void;
+  saveBookingSettings: (policy: BookingPolicy, messages: GuestMessages) => void;
 };
 
 export const selectCurrentBranch = (s: VendorState) => s.branches.find((b) => b.id === s.session.currentBranchId);
@@ -277,6 +345,8 @@ const at = (offsetDays: number, time: string) => `${lagosDate(offsetDays)}T${tim
 const withoutManager = (branches: Branch[], staffId: string) =>
   branches.map((b) => (b.managerId === staffId ? { ...b, managerId: null } : b));
 
+const noAvailability: Availability = { durationMinutes: 90, slots: { lunch: [], dinner: [] }, tables: [] };
+
 const allDays = (hours: OpeningHours) =>
   Object.fromEntries(weekdays.map((d) => [d, hours])) as Branch["hours"];
 
@@ -289,6 +359,7 @@ export const useVendorStore = create<VendorState>()((set) => ({
     set((s) => ({
       branches: [...s.branches, { ...input, id, coordinates: null, status: "draft", verifiedOn: null, amenities: [], tags: [] }],
       documents: [...s.documents, ...requiredDocuments.map((type) => unsubmitted(id, type))],
+      availability: { ...s.availability, [id]: noAvailability },
     }));
     return id;
   },
@@ -341,18 +412,34 @@ export const useVendorStore = create<VendorState>()((set) => ({
     })),
   deactivateStaff: (id) =>
     set((s) => ({ staff: s.staff.filter((m) => m.id !== id), branches: withoutManager(s.branches, id) })),
-  acceptBooking: (id) =>
+  // Deciding at the booked time ends any open reschedule proposal.
+  acceptBooking: (id, allocation) =>
     set((s) => ({
       bookings: s.bookings.map((b) =>
-        b.id === id ? { ...b, status: "confirmed", payment: "captured", decidedAt: new Date().toISOString() } : b,
+        b.id === id
+          ? { ...b, ...allocation, status: "confirmed", payment: "captured", decidedAt: new Date().toISOString(), proposal: null }
+          : b,
       ),
     })),
   declineBooking: (id) =>
     set((s) => ({
       bookings: s.bookings.map((b) =>
-        b.id === id ? { ...b, status: "declined", payment: "released", decidedAt: new Date().toISOString() } : b,
+        b.id === id
+          ? { ...b, status: "declined", payment: "released", decidedAt: new Date().toISOString(), proposal: null }
+          : b,
       ),
     })),
+  proposeReschedule: (id, proposal) =>
+    set((s) => ({ bookings: s.bookings.map((b) => (b.id === id ? { ...b, proposal } : b)) })),
+  saveAvailability: (branchId, capacityPerSlot, availability) =>
+    set((s) => ({
+      branches: s.branches.map((b) => (b.id === branchId ? { ...b, capacityPerSlot } : b)),
+      availability: { ...s.availability, [branchId]: availability },
+    })),
+  addDateBlock: (block) =>
+    set((s) => ({ dateBlocks: [...s.dateBlocks, { ...block, id: `block-${crypto.randomUUID()}` }] })),
+  removeDateBlock: (id) => set((s) => ({ dateBlocks: s.dateBlocks.filter((b) => b.id !== id) })),
+  saveBookingSettings: (policy, messages) => set({ bookingPolicy: policy, guestMessages: messages }),
   bookings: ([
     {
       id: "SK-1039",
@@ -363,7 +450,7 @@ export const useVendorStore = create<VendorState>()((set) => ({
       endsAt: at(-2, "20:30"),
       partySize: 2,
       status: "no_show",
-      table: { name: "Table 07", seats: 2 },
+      tables: [{ name: "Table 07", seats: 2 }],
       requests: { dietary: "", accessibility: "", occasion: "" },
       items: [{ name: "Dinner set menu", quantity: 2, unit: "guest", unitPrice: 12000 }],
       payment: "captured",
@@ -380,7 +467,7 @@ export const useVendorStore = create<VendorState>()((set) => ({
       endsAt: at(0, "14:00"),
       partySize: 4,
       status: "confirmed",
-      table: { name: "Table 02", seats: 4 },
+      tables: [{ name: "Table 02", seats: 4 }],
       requests: { dietary: "", accessibility: "", occasion: "" },
       items: [{ name: "Jollof rice bowl", quantity: 4, unit: "portion", unitPrice: 6500 }],
       payment: "captured",
@@ -397,7 +484,7 @@ export const useVendorStore = create<VendorState>()((set) => ({
       endsAt: at(0, "20:30"),
       partySize: 2,
       status: "confirmed",
-      table: { name: "Table 07", seats: 2 },
+      tables: [{ name: "Table 07", seats: 2 }],
       requests: { dietary: "", accessibility: "", occasion: "Anniversary dinner." },
       items: [{ name: "Dinner set menu", quantity: 2, unit: "guest", unitPrice: 12000 }],
       payment: "captured",
@@ -414,7 +501,7 @@ export const useVendorStore = create<VendorState>()((set) => ({
       endsAt: at(2, "21:00"),
       partySize: 6,
       status: "requested",
-      table: { name: "Table 04", seats: 6 },
+      tables: [{ name: "Table 04", seats: 6 }],
       requests: {
         dietary: "One guest has a nut allergy. Please confirm a nut-free preparation area.",
         accessibility: "Step-free route to the table and a high chair ready on arrival.",
@@ -429,22 +516,80 @@ export const useVendorStore = create<VendorState>()((set) => ({
     {
       id: "SK-1051",
       name: "Lagos Homecoming",
-      email: "homecoming.trips@example.com",
+      email: "amara.okafor@example.com",
       phone: "+234 802 555 0117",
       startsAt: at(3, "13:00"),
-      endsAt: at(3, "15:00"),
+      endsAt: at(3, "14:30"),
       partySize: 12,
       status: "group_request",
-      table: null,
-      requests: { dietary: "", accessibility: "", occasion: "Group lunch for a diaspora homecoming tour." },
+      tables: [],
+      requests: {
+        dietary: "2 vegetarian meals · 1 nut allergy",
+        accessibility: "Step-free access for one guest",
+        occasion: "“Please seat the group together. This is our first lunch after arriving in Lagos.”",
+      },
       items: [{ name: "Jollof rice bowl", quantity: 12, unit: "portion", unitPrice: 6500 }],
       payment: "authorized",
       requestedAt: at(-1, "16:45"),
       requestEmailDelivered: true,
       decidedAt: null,
+      group: { tripId: "GT-208", tripName: "Lagos Homecoming", organizer: "Amara Okafor", area: null, kitchenNote: "" },
     },
-  ] satisfies Omit<Booking, "branchId">[]).map((b) => ({ ...b, branchId: "lagos-main" })),
-  guestMessages: { reminderHoursBefore: 24 },
+  ] satisfies (Omit<Booking, "branchId" | "proposal" | "group"> & Partial<Pick<Booking, "group">>)[]).map((b) => ({
+    proposal: null,
+    group: null,
+    ...b,
+    branchId: "lagos-main",
+  })),
+  guestMessages: {
+    confirmation: {
+      enabled: true,
+      email: true,
+      inApp: true,
+      message:
+        "Hi {first_name}, your table for {party_size} at Sahara Kitchen is confirmed for {date} at {time}. Find us at 12 Marina, Lagos Island. View or cancel your booking in BRDRS.",
+    },
+    reminder: {
+      enabled: true,
+      hoursBefore: 24,
+      email: true,
+      inApp: true,
+      sms: false,
+      message:
+        "We look forward to welcoming you tomorrow at {time}. Your booking is {booking_id}. Let us know if your plans change.",
+    },
+  },
+  availability: {
+    "lagos-main": {
+      durationMinutes: 90,
+      slots: { lunch: ["12:00", "13:30", "15:00"], dinner: ["18:00", "19:30", "21:00"] },
+      // Numbered as the bookings use them: four-person 01–03, six-person 04–05, two-person 06–09.
+      tables: [
+        ...["01", "02", "03"].map((n) => ({ name: `Table ${n}`, seats: 4 })),
+        ...["04", "05"].map((n) => ({ name: `Table ${n}`, seats: 6 })),
+        ...["06", "07", "08", "09"].map((n) => ({ name: `Table ${n}`, seats: 2 })),
+      ],
+    },
+    "abuja-outlet": noAvailability,
+  },
+  dateBlocks: [
+    {
+      id: "block-private-lunch",
+      branchId: "lagos-main",
+      from: lagosDate(11),
+      to: lagosDate(11),
+      times: { from: "12:00", to: "16:30" },
+      reason: "Private lunch",
+    },
+    {
+      id: "block-holiday",
+      branchId: "lagos-main",
+      from: lagosDate(31),
+      to: lagosDate(33),
+      times: null,
+      reason: "Holiday closure",
+    },
+  ],
   menuItems: ([
     {
       id: "jollof-rice-bowl",
@@ -513,7 +658,16 @@ export const useVendorStore = create<VendorState>()((set) => ({
     },
   ] satisfies Omit<MenuItem, "branchId" | "photo">[]).map((item) => ({ ...item, branchId: "lagos-main", photo: null })),
   reviewSummary: { "lagos-main": { average: 4.8, count: 42 } },
-  bookingPolicy: { freeCancellationHours: 24 },
+  bookingPolicy: {
+    freeCancellationHours: 24,
+    lateCancellationPercent: 50,
+    noShowPercent: 50,
+    noShowGraceMinutes: 15,
+    customerPolicy:
+      "Cancel free of charge up to 24 hours before your reservation. Later cancellations or a no-show incur 50% of the booking value. We'll hold your table for 15 minutes.",
+    showBeforeBooking: true,
+    group: { freeCancellationHours: 72, lateCancellationPercent: 50, minGuests: 10 },
+  },
   photos: [
     ["dining-room", "Dining room"],
     ["jollof", "Jollof rice bowl"],
@@ -581,7 +735,7 @@ export const useVendorStore = create<VendorState>()((set) => ({
         sat: { opensAt: "11:00", closesAt: "23:00" },
         sun: { opensAt: "12:00", closesAt: "21:00" },
       },
-      capacityPerSlot: 40,
+      capacityPerSlot: 32, // the seats at its tables
       managerId: "tolu",
       verifiedOn: "2026-01-14",
       amenities: ["step_free_access", "accessible_restroom", "high_chairs", "outdoor_seating", "wifi"],

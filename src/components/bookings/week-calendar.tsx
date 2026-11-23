@@ -100,7 +100,7 @@ function Entry({ booking, date }: { booking: Booking; date: string }) {
   const { weekday, day } = dayLabel(date);
   return (
     <Link
-      href={bookingHref(booking.id)}
+      href={bookingHref(booking)}
       className={`block rounded-md px-2 py-1.5 text-[13px] leading-snug hover:ring-1 hover:ring-line ${statusCardClass[booking.status]}`}
     >
       <span className="sr-only">

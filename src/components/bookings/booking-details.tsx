@@ -3,18 +3,19 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { seatCount, seatsTaken, tablesLabel, tableTaken } from "@/lib/availability";
 import { isPending } from "@/lib/bookings";
 import { formatLongDate, formatMoney, formatShortDate, formatTime } from "@/lib/format";
 import { bookingStatusLabel, paymentStatusLabel } from "@/lib/labels";
-import { useVendorStore, type Booking } from "@/store/vendor-store";
-import { guests, statusTextClass } from "./status";
+import { useVendorStore, type Booking, type RescheduleProposal } from "@/store/vendor-store";
+import { contactFirstName, guests, statusTextClass } from "./status";
 
 const card = "rounded-lg border border-line bg-white p-6";
 const buttonClass = "rounded-md border border-line px-4 py-2.5 text-[15px] font-medium hover:bg-subtle";
 const dangerClass = "rounded-md border border-line px-4 py-2.5 text-[15px] font-medium text-red-700 hover:bg-red-50";
 
-const total = (b: Booking) => b.items.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0);
-const at = (iso: string) => `${formatShortDate(iso)} · ${formatTime(iso)}`;
+export const total = (b: Booking) => b.items.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0);
+export const at = (iso: string) => `${formatShortDate(iso)} · ${formatTime(iso)}`;
 
 // /bookings/details?id=SK-1048
 export function BookingDetailsPage() {
@@ -98,8 +99,10 @@ function Reservation({ booking }: { booking: Booking }) {
         </div>
         <div className="flex flex-col gap-4 border-t border-line pt-5 sm:col-span-2">
           <Line label="Branch">{branch?.name}</Line>
-          <Line label="Assigned table">
-            {booking.table ? `${booking.table.name} · Seats ${booking.table.seats}` : "Not assigned yet"}
+          <Line label={booking.tables.length > 1 ? "Assigned tables" : "Assigned table"}>
+            {booking.tables.length > 0
+              ? `${tablesLabel(booking.tables)} · Seats ${seatCount(booking.tables)}`
+              : "Not assigned yet"}
           </Line>
         </div>
       </div>
@@ -178,6 +181,9 @@ function BookingItems({ booking }: { booking: Booking }) {
 }
 
 function Decision({ booking }: { booking: Booking }) {
+  const allBookings = useVendorStore((s) => s.bookings);
+  const branchBookings = allBookings.filter((b) => b.branchId === booking.branchId);
+  const capacity = useVendorStore((s) => s.branches.find((b) => b.id === booking.branchId)?.capacityPerSlot ?? 0);
   const acceptBooking = useVendorStore((s) => s.acceptBooking);
   const declineBooking = useVendorStore((s) => s.declineBooking);
   const [confirmingDecline, setConfirmingDecline] = useState(false);
@@ -197,17 +203,19 @@ function Decision({ booking }: { booking: Booking }) {
         </p>
       ) : (
         <>
-          {/* MOCK: the assigned table stands in for a real availability check (Availability, 13). */}
-          {booking.table ? (
-            <>
-              <p className="mt-5 text-sm font-medium text-success">{booking.table.name} available</p>
-              <p className="mt-4 text-sm text-muted">
-                {booking.table.seats} seats are available for the requested time.
-              </p>
-            </>
-          ) : (
+          {booking.tables.length === 0 ? (
             <p className="mt-5 text-sm font-medium text-warning">No table assigned yet</p>
+          ) : booking.tables.some((t) => tableTaken(t, booking.startsAt, booking.endsAt, branchBookings, booking.id)) ? (
+            <p className="mt-5 text-sm font-medium text-warning">{tablesLabel(booking.tables)} is booked at this time</p>
+          ) : (
+            <p className="mt-5 text-sm font-medium text-success">{tablesLabel(booking.tables)} available</p>
           )}
+          <p className="mt-4 text-sm text-muted">
+            {Math.max(0, capacity - seatsTaken(booking.startsAt, booking.endsAt, branchBookings, booking.id))} of{" "}
+            {capacity} seats are free for the requested time.
+          </p>
+
+          {booking.proposal && <ProposalSummary booking={booking} proposal={booking.proposal} />}
 
           {confirmingDecline ? (
             <div role="alertdialog" aria-labelledby="decline-title" className="mt-5 rounded-md border border-line p-4">
@@ -243,10 +251,9 @@ function Decision({ booking }: { booking: Booking }) {
               >
                 Accept request
               </button>
-              {/* Reschedule booking (screen 12) isn't built yet. */}
-              <button type="button" disabled className={`${buttonClass} disabled:cursor-not-allowed disabled:text-muted`}>
-                Reschedule
-              </button>
+              <Link href={`/bookings/reschedule?id=${booking.id}`} className={buttonClass}>
+                {booking.proposal ? "Change proposed time" : "Reschedule"}
+              </Link>
               <button type="button" onClick={() => setConfirmingDecline(true)} className={dangerClass}>
                 Decline request
               </button>
@@ -260,14 +267,34 @@ function Decision({ booking }: { booking: Booking }) {
   );
 }
 
+// The open reschedule proposal on a request. The booking keeps its own time until the guest accepts.
+export function ProposalSummary({ booking, proposal }: { booking: Booking; proposal: RescheduleProposal }) {
+  return (
+    <div className="mt-5 rounded-md bg-brand-soft p-4 text-sm">
+      <p className="font-medium">New time proposed</p>
+      <p className="mt-1.5">
+        {formatLongDate(proposal.startsAt)} · {formatTime(proposal.startsAt)}–{formatTime(proposal.endsAt)}
+        {proposal.tables.length > 0 && ` · ${tablesLabel(proposal.tables)}`}
+      </p>
+      <p className="mt-1.5 text-muted">
+        {proposal.message === null
+          ? `Saved ${at(proposal.sentAt)} without notifying ${contactFirstName(booking)}.`
+          : `Sent ${at(proposal.sentAt)}. Waiting for ${contactFirstName(booking)} to accept.`}
+      </p>
+    </div>
+  );
+}
+
 function CustomerNotifications({ booking }: { booking: Booking }) {
-  const reminderHours = useVendorStore((s) => s.guestMessages.reminderHoursBefore);
+  const { confirmation: confirmationMessage, reminder } = useVendorStore((s) => s.guestMessages);
   const decidedAt = booking.decidedAt ? ` · ${at(booking.decidedAt)}` : "";
   const confirmation = isPending(booking)
     ? "Waiting for acceptance"
     : booking.status === "declined"
       ? `Declined${decidedAt}`
-      : `Sent${decidedAt}`;
+      : confirmationMessage.enabled
+        ? `Sent${decidedAt}`
+        : "Off";
 
   return (
     <section className={card}>
@@ -278,7 +305,14 @@ function CustomerNotifications({ booking }: { booking: Booking }) {
           {booking.requestEmailDelivered && <p className="mt-4 text-sm text-success">Email delivered</p>}
         </div>
         <Line label="Confirmation">{confirmation}</Line>
-        {booking.status !== "declined" && <Line label="Reminder">{reminderHours} hours before arrival</Line>}
+        {booking.proposal && (
+          <Line label="Reschedule proposal">
+            {booking.proposal.message === null ? "Not sent" : `Sent · ${at(booking.proposal.sentAt)}`}
+          </Line>
+        )}
+        {booking.status !== "declined" && (
+          <Line label="Reminder">{reminder.enabled ? `${reminder.hoursBefore} hours before arrival` : "Off"}</Line>
+        )}
       </div>
     </section>
   );

@@ -1,3 +1,13 @@
+import { Suspense } from "react";
+import { AvailabilityPage } from "@/components/bookings/availability";
+import { RequestTime } from "@/components/shell/request-time";
+
 export default function Page() {
-  return <h1 className="text-[30px] leading-none font-semibold">Availability &amp; Inventory</h1>;
+  return (
+    <Suspense>
+      <RequestTime>
+        <AvailabilityPage />
+      </RequestTime>
+    </Suspense>
+  );
 }

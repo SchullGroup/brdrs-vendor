@@ -250,7 +250,7 @@ function BookingsList({
                   </td>
                   <td className={`text-sm ${statusTextClass[b.status]} ${cell}`}>{bookingStatusLabel[b.status]}</td>
                   <td className={`text-right md:text-left ${cell}`}>
-                    <Link href={bookingHref(b.id)} className="whitespace-nowrap hover:text-brand">
+                    <Link href={bookingHref(b)} className="whitespace-nowrap hover:text-brand">
                       {actionLabel[b.status] ?? "View booking"}
                       <span className="sr-only">
                         {" "}

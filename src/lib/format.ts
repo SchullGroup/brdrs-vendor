@@ -12,6 +12,13 @@ const longDate = new Intl.DateTimeFormat("en-US", {
   year: "numeric",
   timeZone,
 });
+const fullDate = new Intl.DateTimeFormat("en-US", {
+  weekday: "long",
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+  timeZone,
+});
 const isoDay = new Intl.DateTimeFormat("en-CA", { timeZone });
 const time = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone });
 
@@ -35,6 +42,12 @@ export function formatDate(iso: string) {
 // ISO date or date-time → "Fri, 9 Oct 2026"
 export function formatLongDate(iso: string) {
   const p = Object.fromEntries(longDate.formatToParts(new Date(iso)).map(({ type, value }) => [type, value]));
+  return `${p.weekday}, ${p.day} ${p.month} ${p.year}`;
+}
+
+// ISO date or date-time → "Friday, 9 October 2026"
+export function formatFullDate(iso: string) {
+  const p = Object.fromEntries(fullDate.formatToParts(new Date(iso)).map(({ type, value }) => [type, value]));
   return `${p.weekday}, ${p.day} ${p.month} ${p.year}`;
 }
 

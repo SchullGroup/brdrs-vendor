@@ -4,6 +4,7 @@ import Link from "next/link";
 import { formatShortDate, formatTime } from "@/lib/format";
 import { pendingRequests, type PendingStatus } from "@/lib/bookings";
 import { useVendorStore } from "@/store/vendor-store";
+import { bookingHref } from "@/components/bookings/status";
 
 const actionLabel: Record<PendingStatus, string> = {
   requested: "Review request",
@@ -57,7 +58,7 @@ export function NeedsDecision() {
                   </td>
                   <td className="col-span-2 pt-1 md:px-4 md:py-3.5">
                     <Link
-                      href={`/bookings/details?id=${item.id}`}
+                      href={bookingHref(item)}
                       className="block rounded-md border border-line px-4 py-2 text-center font-medium whitespace-nowrap hover:bg-subtle md:inline-block"
                     >
                       {actionLabel[item.status]}
