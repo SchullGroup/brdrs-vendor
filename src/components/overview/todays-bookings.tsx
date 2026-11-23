@@ -1,11 +1,14 @@
 "use client";
 
+import { todaysBookings } from "@/lib/bookings";
 import { formatTime } from "@/lib/format";
 import { bookingStatusLabel } from "@/lib/labels";
 import { useVendorStore } from "@/store/vendor-store";
 
 export function TodaysBookings() {
-  const bookings = useVendorStore((s) => s.overview.todaysBookings);
+  const all = useVendorStore((s) => s.bookings);
+  const branchId = useVendorStore((s) => s.session.currentBranchId);
+  const bookings = todaysBookings(all, branchId);
 
   return (
     <section className="rounded-lg border border-line bg-white p-6">
@@ -28,11 +31,11 @@ export function TodaysBookings() {
             <tbody className="flex flex-col gap-3 md:table-row-group">
               {bookings.map((booking) => (
                 <tr
-                  key={booking.bookingId}
+                  key={booking.id}
                   className="grid grid-cols-3 gap-x-4 gap-y-2 rounded-md border border-line p-4 md:table-row md:rounded-none md:border-0 md:border-t md:p-0"
                 >
                   <td className="col-span-3 md:px-4 md:py-[18px]">
-                    {booking.customerName} · <span className="whitespace-nowrap">{booking.bookingId}</span>
+                    {booking.name} · <span className="whitespace-nowrap">{booking.id}</span>
                   </td>
                   <td className="md:px-4 md:py-[18px]">{formatTime(booking.startsAt)}</td>
                   <td className="md:px-4 md:py-[18px]">

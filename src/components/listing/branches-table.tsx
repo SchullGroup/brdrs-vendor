@@ -1,5 +1,6 @@
 "use client";
 
+import { formatAddress } from "@/lib/format";
 import { branchStatusLabel } from "@/lib/labels";
 import { useVendorStore } from "@/store/vendor-store";
 
@@ -38,7 +39,7 @@ export function BranchesTable({
                 }`}
               >
                 <td className="col-span-2 font-medium md:px-4 md:py-3.5 md:font-normal">{branch.name}</td>
-                <td className="col-span-2 md:px-4 md:py-3.5">{branch.address}</td>
+                <td className="col-span-2 md:px-4 md:py-3.5">{formatAddress(branch.address)}</td>
                 <td
                   className={`text-sm md:px-4 md:py-3.5 ${branch.status === "live" ? "text-success" : "text-muted"}`}
                 >

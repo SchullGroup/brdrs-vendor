@@ -1,33 +1,29 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronDown } from "lucide-react";
 import {
+  countries,
   useVendorStore,
   verificationStatus,
+  weekdays,
+  type Branch,
   type BranchInput,
-  type Weekday,
 } from "@/store/vendor-store";
-
-// The design offers day ranges, not free day picking (spec, open question 1).
-const dayPresets: { label: string; days: Weekday[] }[] = [
-  { label: "Every day", days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] },
-  { label: "Monday–Friday", days: ["mon", "tue", "wed", "thu", "fri"] },
-  { label: "Monday–Saturday", days: ["mon", "tue", "wed", "thu", "fri", "sat"] },
-  { label: "Tuesday–Sunday", days: ["tue", "wed", "thu", "fri", "sat", "sun"] },
-];
-
-const presetIndex = (days: Weekday[]) =>
-  Math.max(0, dayPresets.findIndex((p) => p.days.join() === days.join()));
-
-const time24 = /^([01]\d|2[0-3]):[0-5]\d$/;
+import {
+  fromHoursDraft,
+  HoursEditor,
+  toHoursDraft,
+  validateHours,
+  type HoursDraft,
+  type HoursErrors,
+} from "./hours-editor";
+import { control, Field, inputClass, Select } from "./form-controls";
 
 type Values = {
   name: string;
-  address: string;
-  opensAt: string;
-  closesAt: string;
-  days: number; // index into dayPresets
+  street: string;
+  city: string;
+  country: string;
   capacity: string;
   managerId: string; // "" = not assigned
 };
@@ -37,48 +33,16 @@ type Errors = Partial<Record<keyof Values, string>>;
 function validate(v: Values): Errors {
   const errors: Errors = {};
   if (!v.name.trim()) errors.name = "Enter a branch name.";
-  if (!v.address.trim()) errors.address = "Enter the branch address.";
-  if (!time24.test(v.opensAt)) errors.opensAt = "Use 24-hour time, like 11:00.";
-  if (!time24.test(v.closesAt)) errors.closesAt = "Use 24-hour time, like 22:00.";
+  if (!v.street.trim()) errors.street = "Enter the street address.";
+  if (!v.city.trim()) errors.city = "Enter the city.";
   if (!/^\d+$/.test(v.capacity) || Number(v.capacity) < 1) errors.capacity = "Enter at least 1 guest.";
   return errors;
 }
 
-const inputClass =
-  "h-11 w-full rounded-md border border-line bg-white px-3 text-[15px] aria-invalid:border-red-600";
-
-function Field({
-  id,
-  label,
-  error,
-  children,
-}: {
-  id: string;
-  label: string;
-  error?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div>
-      <label htmlFor={id} className="text-sm font-medium">
-        {label}
-      </label>
-      <div className="mt-2">{children}</div>
-      {error && (
-        <p id={`${id}-error`} className="mt-1.5 text-sm text-red-600">
-          {error}
-        </p>
-      )}
-    </div>
-  );
-}
-
-// Props that connect an input to its label and error message.
-const control = (id: string, error?: string) => ({
-  id,
-  "aria-invalid": error ? true : undefined,
-  "aria-describedby": error ? `${id}-error` : undefined,
-});
+// A new branch starts open 11:00–22:00 every day, for the vendor to adjust.
+const newBranchHours = toHoursDraft(
+  Object.fromEntries(weekdays.map((d) => [d, { opensAt: "11:00", closesAt: "22:00" }])) as Branch["hours"],
+);
 
 export function BranchForm({
   branchId,
@@ -97,14 +61,15 @@ export function BranchForm({
 
   const [values, setValues] = useState<Values>(() => ({
     name: branch?.name ?? "",
-    address: branch?.address ?? "",
-    opensAt: branch?.opensAt ?? "",
-    closesAt: branch?.closesAt ?? "",
-    days: branch ? presetIndex(branch.operatingDays) : 0,
+    street: branch?.address.street ?? "",
+    city: branch?.address.city ?? "",
+    country: branch?.address.country ?? countries[0],
     capacity: branch ? String(branch.capacityPerSlot) : "",
     managerId: branch?.managerId ?? "",
   }));
+  const [hours, setHours] = useState<HoursDraft>(() => (branch ? toHoursDraft(branch.hours) : newBranchHours));
   const [errors, setErrors] = useState<Errors>({});
+  const [hoursErrors, setHoursErrors] = useState<HoursErrors>({});
 
   const managers = staff.filter((m) => m.role === "manager" && m.status === "active");
   // A new branch has no documents yet, so it needs verification too.
@@ -112,20 +77,20 @@ export function BranchForm({
     !branch || verificationStatus(documents.filter((d) => d.branchId === branch.id)) !== "approved";
 
   const set = (key: keyof Values) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
-    setValues((v) => ({ ...v, [key]: key === "days" ? Number(e.target.value) : e.target.value }));
+    setValues((v) => ({ ...v, [key]: e.target.value }));
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     const found = validate(values);
+    const foundHours = validateHours(hours);
     setErrors(found);
-    if (Object.keys(found).length > 0) return;
+    setHoursErrors(foundHours);
+    if (Object.keys(found).length > 0 || Object.keys(foundHours).length > 0) return;
 
     const input: BranchInput = {
       name: values.name.trim(),
-      address: values.address.trim(),
-      opensAt: values.opensAt,
-      closesAt: values.closesAt,
-      operatingDays: dayPresets[values.days].days,
+      address: { street: values.street.trim(), city: values.city.trim(), country: values.country },
+      hours: fromHoursDraft(hours),
       capacityPerSlot: Number(values.capacity),
       managerId: values.managerId || null,
     };
@@ -146,51 +111,34 @@ export function BranchForm({
           <input {...control("branch-name", errors.name)} className={inputClass} value={values.name} onChange={set("name")} />
         </Field>
 
-        <Field id="branch-address" label="Address" error={errors.address}>
+        <Field id="branch-street" label="Street address" error={errors.street}>
           <input
-            {...control("branch-address", errors.address)}
+            {...control("branch-street", errors.street)}
             className={inputClass}
-            value={values.address}
-            onChange={set("address")}
+            value={values.street}
+            onChange={set("street")}
           />
         </Field>
 
-        {/* Text inputs, not type="time": native time pickers show 12-hour time in some locales. */}
         <div className="grid grid-cols-2 gap-5">
-          <Field id="branch-opens" label="Opens" error={errors.opensAt}>
-            <input
-              {...control("branch-opens", errors.opensAt)}
-              className={inputClass}
-              inputMode="numeric"
-              placeholder="HH:MM"
-              value={values.opensAt}
-              onChange={set("opensAt")}
-            />
+          <Field id="branch-city" label="City" error={errors.city}>
+            <input {...control("branch-city", errors.city)} className={inputClass} value={values.city} onChange={set("city")} />
           </Field>
-          <Field id="branch-closes" label="Closes" error={errors.closesAt}>
-            <input
-              {...control("branch-closes", errors.closesAt)}
-              className={inputClass}
-              inputMode="numeric"
-              placeholder="HH:MM"
-              value={values.closesAt}
-              onChange={set("closesAt")}
-            />
+          <Field id="branch-country" label="Country">
+            <Select id="branch-country" value={values.country} onChange={set("country")}>
+              {countries.map((c) => (
+                <option key={c}>{c}</option>
+              ))}
+            </Select>
           </Field>
         </div>
 
-        <Field id="branch-days" label="Operating days">
-          <div className="relative">
-            <select id="branch-days" className={`${inputClass} appearance-none pr-10`} value={values.days} onChange={set("days")}>
-              {dayPresets.map((p, i) => (
-                <option key={p.label} value={i}>
-                  {p.label}
-                </option>
-              ))}
-            </select>
-            <ChevronDown className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-muted" aria-hidden />
-          </div>
-        </Field>
+        <div>
+          <p id="branch-hours-label" className="mb-2 text-sm font-medium">
+            Opening hours
+          </p>
+          <HoursEditor id="branch-hours" labelledBy="branch-hours-label" value={hours} errors={hoursErrors} onChange={setHours} />
+        </div>
 
         <Field id="branch-capacity" label="Booking capacity" error={errors.capacity}>
           <div className="relative">
@@ -210,22 +158,14 @@ export function BranchForm({
         </Field>
 
         <Field id="branch-manager" label="Branch manager">
-          <div className="relative">
-            <select
-              id="branch-manager"
-              className={`${inputClass} appearance-none pr-10`}
-              value={values.managerId}
-              onChange={set("managerId")}
-            >
-              <option value="">Not assigned</option>
-              {managers.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name}
-                </option>
-              ))}
-            </select>
-            <ChevronDown className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-muted" aria-hidden />
-          </div>
+          <Select id="branch-manager" value={values.managerId} onChange={set("managerId")}>
+            <option value="">Not assigned</option>
+            {managers.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name}
+              </option>
+            ))}
+          </Select>
         </Field>
 
         {/* The design's "Use the Lagos menu" checkbox goes here. Left out: it assumes the vendor sells food (spec, Decisions). */}

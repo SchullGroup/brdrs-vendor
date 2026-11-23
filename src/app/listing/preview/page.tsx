@@ -1,3 +1,5 @@
+import { Preview } from "@/components/listing/preview";
+
 export default function Page() {
-  return <h1 className="text-[30px] leading-none font-semibold">Listing Preview</h1>;
+  return <Preview />;
 }

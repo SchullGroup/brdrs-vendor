@@ -3,7 +3,7 @@
 import { selectCurrentBranch, useVendorStore } from "@/store/vendor-store";
 
 export function OverviewSubtitle() {
-  const business = useVendorStore((s) => s.session.business);
+  const business = useVendorStore((s) => s.business.name);
   const branch = useVendorStore((s) => selectCurrentBranch(s)?.name);
 
   return (

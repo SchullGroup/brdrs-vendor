@@ -1,18 +1,12 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import { io } from "next/cache";
 import { NeedsDecision } from "@/components/overview/needs-decision";
 import { PayoutInProgress } from "@/components/overview/payout-in-progress";
 import { QuickActions } from "@/components/overview/quick-actions";
 import { OverviewSubtitle } from "@/components/overview/subtitle";
 import { SummaryCards } from "@/components/overview/summary-cards";
 import { TodaysBookings } from "@/components/overview/todays-bookings";
-
-// The mock store's dates are relative to today, so render them per request.
-async function RequestTime({ children }: { children: React.ReactNode }) {
-  await io();
-  return children;
-}
+import { RequestTime } from "@/components/shell/request-time";
 
 export default function Page() {
   return (
