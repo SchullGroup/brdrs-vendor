@@ -3,7 +3,8 @@ import { create } from "zustand";
 // MOCK: holds dummy data until a backend/API exists. Slices are added per
 // screen as their data shapes are agreed.
 
-export type BookingStatus = "requested" | "group_request" | "confirmed" | "no_show";
+// "declined" isn't in the designs: it's where Decline request on 11 leaves a booking.
+export type BookingStatus = "requested" | "group_request" | "confirmed" | "no_show" | "declined";
 export type PayoutStatus = "scheduled" | "processing" | "paid" | "failed";
 
 export type Session = {
@@ -92,21 +93,51 @@ export type StaffMember = {
   branchIds: string[]; // ignored for owners, who see all branches
 };
 
-export type DecisionItem = {
-  bookingId: string; // "SK-1048"
-  name: string; // guest name, or the group name for group requests
-  startsAt: string; // ISO date-time, Africa/Lagos
-  partySize: number;
-  status: Extract<BookingStatus, "requested" | "group_request">;
+export type StaffEdits = Pick<StaffMember, "name" | "email" | "role" | "branchIds">;
+
+export type AccessLevel = "full" | "edit" | "view" | "none";
+
+// MOCK: BRDRS's fixed role permissions, as screen 09 shows them. Display only: nothing
+// in the portal enforces them yet.
+export const rolePermissions: { area: string; access: Record<StaffRole, AccessLevel> }[] = [
+  { area: "Bookings & guest requests", access: { owner: "full", manager: "full", front_desk: "full" } },
+  { area: "Listing & availability", access: { owner: "full", manager: "edit", front_desk: "view" } },
+  { area: "Payments & reports", access: { owner: "full", manager: "view", front_desk: "none" } },
+  { area: "Staff, bank & agreement", access: { owner: "full", manager: "none", front_desk: "none" } },
+];
+
+// Authorized while the booking is a request; captured when the vendor accepts;
+// released when they decline.
+export type PaymentStatus = "authorized" | "captured" | "released";
+
+export type BookingItem = {
+  name: string;
+  quantity: number;
+  unit: "guest" | "portion";
+  unitPrice: number; // whole naira, as booked
 };
 
-export type TodayBooking = {
-  bookingId: string;
-  customerName: string;
-  startsAt: string;
+export type Booking = {
+  id: string; // "SK-1048"
+  branchId: string;
+  name: string; // guest name, or the group name for group requests
+  email: string;
+  phone: string;
+  startsAt: string; // ISO date-time, Africa/Lagos
+  endsAt: string;
   partySize: number;
   status: BookingStatus;
+  table: { name: string; seats: number } | null; // null = none assigned yet
+  requests: { dietary: string; accessibility: string; occasion: string }; // "" = none
+  items: BookingItem[]; // the payment amount is their total
+  payment: PaymentStatus;
+  requestedAt: string; // ISO date-time the guest sent the request
+  requestEmailDelivered: boolean;
+  decidedAt: string | null; // ISO date-time the vendor accepted or declined
 };
+
+// MOCK: stand-in until Policies & messages (15) owns guest messages.
+export type GuestMessages = { reminderHoursBefore: number };
 
 export type OverviewPayout = {
   periodStart: string; // ISO date
@@ -117,11 +148,9 @@ export type OverviewPayout = {
   bankName: string;
 };
 
+// The overview's booking figures are derived from `bookings` (src/lib/bookings.ts).
+// Only the payout is still a ready-made summary, until Payouts (17) owns it.
 export type OverviewSummary = {
-  bookingsToday: { count: number; guestsExpected: number };
-  requestsToReview: { individual: number; group: number };
-  needsDecision: DecisionItem[];
-  todaysBookings: TodayBooking[];
   payout: OverviewPayout; // feeds both the "Next payout" card and "Payout in progress"
 };
 
@@ -186,6 +215,10 @@ export const tourPackageExamples = [
   { name: "Coastal day tour", pricePerGuest: 45000, guestsPerSlot: 8, details: "8 hours · Departs 08:00 · Hotel pickup in Lagos Island." },
 ];
 
+// MOCK: stand-ins until Reviews (22) and Booking policies (15) own these.
+export type ReviewSummary = { average: number; count: number };
+export type BookingPolicy = { freeCancellationHours: number };
+
 // What the vendor edits on a branch; status and verification come from BRDRS.
 export type BranchEdits = Omit<Branch, "id" | "status" | "verifiedOn">;
 // What the Locations form fills in for a new branch; the rest starts empty.
@@ -199,6 +232,10 @@ type VendorState = {
   documents: BranchDocument[];
   photos: BranchPhoto[];
   menuItems: MenuItem[];
+  reviewSummary: Record<string, ReviewSummary>; // by branch id; missing = no reviews yet
+  bookingPolicy: BookingPolicy;
+  bookings: Booking[];
+  guestMessages: GuestMessages;
   overview: OverviewSummary;
   updateBusiness: (profile: BusinessProfile) => void;
   updateBranch: (id: string, edits: Partial<BranchEdits>) => void;
@@ -206,6 +243,11 @@ type VendorState = {
   submitDocument: (branchId: string, type: DocumentType, referenceNumber: string, file: File) => void;
   replacePhotos: (branchId: string, photos: BranchPhoto[]) => void;
   saveMenuItem: (item: MenuItem) => void; // adds it, or replaces the stored item with its id
+  updateStaff: (id: string, edits: StaffEdits) => void;
+  inviteStaff: (email: string, role: Exclude<StaffRole, "owner">) => void;
+  deactivateStaff: (id: string) => void;
+  acceptBooking: (id: string) => void;
+  declineBooking: (id: string) => void;
 };
 
 export const selectCurrentBranch = (s: VendorState) => s.branches.find((b) => b.id === s.session.currentBranchId);
@@ -222,7 +264,7 @@ const unsubmitted = (branchId: string, type: DocumentType): BranchDocument => ({
 });
 
 // Dummy dates are relative to the real today in Lagos, so the overview always has data.
-function lagosDate(offsetDays: number) {
+export function lagosDate(offsetDays: number) {
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Lagos" }).format(new Date());
   const d = new Date(`${today}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + offsetDays);
@@ -230,6 +272,10 @@ function lagosDate(offsetDays: number) {
 }
 
 const at = (offsetDays: number, time: string) => `${lagosDate(offsetDays)}T${time}:00+01:00`;
+
+// A staff member who leaves, or stops being a manager, no longer manages any branch.
+const withoutManager = (branches: Branch[], staffId: string) =>
+  branches.map((b) => (b.managerId === staffId ? { ...b, managerId: null } : b));
 
 const allDays = (hours: OpeningHours) =>
   Object.fromEntries(weekdays.map((d) => [d, hours])) as Branch["hours"];
@@ -279,6 +325,126 @@ export const useVendorStore = create<VendorState>()((set) => ({
       if (old?.photo && old.photo.fileUrl !== item.photo?.fileUrl) URL.revokeObjectURL(old.photo.fileUrl);
       return { menuItems: old ? s.menuItems.map((m) => (m.id === item.id ? item : m)) : [...s.menuItems, item] };
     }),
+  updateStaff: (id, edits) =>
+    set((s) => ({
+      staff: s.staff.map((m) => (m.id === id ? { ...m, ...edits } : m)),
+      // Only managers can manage a branch (Locations lists managers only).
+      branches: edits.role === "manager" ? s.branches : withoutManager(s.branches, id),
+    })),
+  // New staff get the current branch; their name comes from the account they create.
+  inviteStaff: (email, role) =>
+    set((s) => ({
+      staff: [
+        ...s.staff,
+        { id: `staff-${crypto.randomUUID()}`, name: "", email, role, status: "invited", branchIds: [s.session.currentBranchId] },
+      ],
+    })),
+  deactivateStaff: (id) =>
+    set((s) => ({ staff: s.staff.filter((m) => m.id !== id), branches: withoutManager(s.branches, id) })),
+  acceptBooking: (id) =>
+    set((s) => ({
+      bookings: s.bookings.map((b) =>
+        b.id === id ? { ...b, status: "confirmed", payment: "captured", decidedAt: new Date().toISOString() } : b,
+      ),
+    })),
+  declineBooking: (id) =>
+    set((s) => ({
+      bookings: s.bookings.map((b) =>
+        b.id === id ? { ...b, status: "declined", payment: "released", decidedAt: new Date().toISOString() } : b,
+      ),
+    })),
+  bookings: ([
+    {
+      id: "SK-1039",
+      name: "Daniel Mensah",
+      email: "daniel.mensah@example.com",
+      phone: "+234 805 555 0161",
+      startsAt: at(-2, "19:00"),
+      endsAt: at(-2, "20:30"),
+      partySize: 2,
+      status: "no_show",
+      table: { name: "Table 07", seats: 2 },
+      requests: { dietary: "", accessibility: "", occasion: "" },
+      items: [{ name: "Dinner set menu", quantity: 2, unit: "guest", unitPrice: 12000 }],
+      payment: "captured",
+      requestedAt: at(-5, "14:20"),
+      requestEmailDelivered: true,
+      decidedAt: at(-5, "15:02"),
+    },
+    {
+      id: "SK-1042",
+      name: "Adele Martins",
+      email: "adele.martins@example.com",
+      phone: "+234 809 555 0127",
+      startsAt: at(0, "12:30"),
+      endsAt: at(0, "14:00"),
+      partySize: 4,
+      status: "confirmed",
+      table: { name: "Table 02", seats: 4 },
+      requests: { dietary: "", accessibility: "", occasion: "" },
+      items: [{ name: "Jollof rice bowl", quantity: 4, unit: "portion", unitPrice: 6500 }],
+      payment: "captured",
+      requestedAt: at(-3, "10:05"),
+      requestEmailDelivered: true,
+      decidedAt: at(-3, "10:40"),
+    },
+    {
+      id: "SK-1043",
+      name: "Kofi Owusu",
+      email: "kofi.owusu@example.com",
+      phone: "+234 807 555 0193",
+      startsAt: at(0, "19:00"),
+      endsAt: at(0, "20:30"),
+      partySize: 2,
+      status: "confirmed",
+      table: { name: "Table 07", seats: 2 },
+      requests: { dietary: "", accessibility: "", occasion: "Anniversary dinner." },
+      items: [{ name: "Dinner set menu", quantity: 2, unit: "guest", unitPrice: 12000 }],
+      payment: "captured",
+      requestedAt: at(-1, "18:30"),
+      requestEmailDelivered: true,
+      decidedAt: at(-1, "19:10"),
+    },
+    {
+      id: "SK-1048",
+      name: "Nneoma Ibe",
+      email: "nneoma.ibe@example.com",
+      phone: "+234 803 555 0184",
+      startsAt: at(2, "19:30"),
+      endsAt: at(2, "21:00"),
+      partySize: 6,
+      status: "requested",
+      table: { name: "Table 04", seats: 6 },
+      requests: {
+        dietary: "One guest has a nut allergy. Please confirm a nut-free preparation area.",
+        accessibility: "Step-free route to the table and a high chair ready on arrival.",
+        occasion: "Birthday dinner. “A quiet table near the window would be lovely.”",
+      },
+      items: [{ name: "Dinner set menu", quantity: 6, unit: "guest", unitPrice: 12000 }],
+      payment: "authorized",
+      requestedAt: at(-1, "09:12"),
+      requestEmailDelivered: true,
+      decidedAt: null,
+    },
+    {
+      id: "SK-1051",
+      name: "Lagos Homecoming",
+      email: "homecoming.trips@example.com",
+      phone: "+234 802 555 0117",
+      startsAt: at(3, "13:00"),
+      endsAt: at(3, "15:00"),
+      partySize: 12,
+      status: "group_request",
+      table: null,
+      requests: { dietary: "", accessibility: "", occasion: "Group lunch for a diaspora homecoming tour." },
+      items: [{ name: "Jollof rice bowl", quantity: 12, unit: "portion", unitPrice: 6500 }],
+      payment: "authorized",
+      requestedAt: at(-1, "16:45"),
+      requestEmailDelivered: true,
+      decidedAt: null,
+    },
+  ] satisfies Omit<Booking, "branchId">[]).map((b) => ({ ...b, branchId: "lagos-main" })),
+  guestMessages: { reminderHoursBefore: 24 },
   menuItems: ([
     {
       id: "jollof-rice-bowl",
@@ -346,6 +512,8 @@ export const useVendorStore = create<VendorState>()((set) => ({
       dietary: ["vegetarian", "gluten_free"],
     },
   ] satisfies Omit<MenuItem, "branchId" | "photo">[]).map((item) => ({ ...item, branchId: "lagos-main", photo: null })),
+  reviewSummary: { "lagos-main": { average: 4.8, count: 42 } },
+  bookingPolicy: { freeCancellationHours: 24 },
   photos: [
     ["dining-room", "Dining room"],
     ["jollof", "Jollof rice bowl"],
@@ -440,16 +608,6 @@ export const useVendorStore = create<VendorState>()((set) => ({
     { id: "chidi", name: "Chidi Nwosu", email: "chidi@saharakitchen.com", role: "front_desk", status: "invited", branchIds: ["lagos-main"] },
   ],
   overview: {
-    bookingsToday: { count: 2, guestsExpected: 6 },
-    requestsToReview: { individual: 1, group: 1 },
-    needsDecision: [
-      { bookingId: "SK-1048", name: "Nneoma Ibe", startsAt: at(2, "19:30"), partySize: 6, status: "requested" },
-      { bookingId: "SK-1051", name: "Lagos Homecoming", startsAt: at(3, "13:00"), partySize: 12, status: "group_request" },
-    ],
-    todaysBookings: [
-      { bookingId: "SK-1042", customerName: "Adele Martins", startsAt: at(0, "12:30"), partySize: 4, status: "confirmed" },
-      { bookingId: "SK-1043", customerName: "Kofi Owusu", startsAt: at(0, "19:00"), partySize: 2, status: "confirmed" },
-    ],
     payout: {
       periodStart: lagosDate(-9),
       periodEnd: lagosDate(-3),

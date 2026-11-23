@@ -2,15 +2,18 @@
 
 import Link from "next/link";
 import { formatShortDate, formatTime } from "@/lib/format";
-import { useVendorStore, type DecisionItem } from "@/store/vendor-store";
+import { pendingRequests, type PendingStatus } from "@/lib/bookings";
+import { useVendorStore } from "@/store/vendor-store";
 
-const actionLabel: Record<DecisionItem["status"], string> = {
+const actionLabel: Record<PendingStatus, string> = {
   requested: "Review request",
   group_request: "Review group",
 };
 
 export function NeedsDecision() {
-  const items = useVendorStore((s) => s.overview.needsDecision);
+  const bookings = useVendorStore((s) => s.bookings);
+  const branchId = useVendorStore((s) => s.session.currentBranchId);
+  const items = pendingRequests(bookings, branchId);
 
   return (
     <section className="rounded-lg border border-line bg-white p-6">
@@ -38,13 +41,13 @@ export function NeedsDecision() {
             <tbody className="flex flex-col gap-3 md:table-row-group">
               {items.map((item) => (
                 <tr
-                  key={item.bookingId}
+                  key={item.id}
                   className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-md border border-line p-4 md:table-row md:rounded-none md:border-0 md:border-t md:p-0"
                 >
                   <td className="col-span-2 md:px-4 md:py-3.5">
                     {item.name}
                     <br />
-                    {item.bookingId}
+                    {item.id}
                   </td>
                   <td className="whitespace-nowrap md:px-4 md:py-3.5">
                     {formatShortDate(item.startsAt)} · {formatTime(item.startsAt)}
@@ -54,7 +57,7 @@ export function NeedsDecision() {
                   </td>
                   <td className="col-span-2 pt-1 md:px-4 md:py-3.5">
                     <Link
-                      href="/bookings"
+                      href={`/bookings/details?id=${item.id}`}
                       className="block rounded-md border border-line px-4 py-2 text-center font-medium whitespace-nowrap hover:bg-subtle md:inline-block"
                     >
                       {actionLabel[item.status]}

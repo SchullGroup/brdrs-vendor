@@ -1,4 +1,5 @@
 import type {
+  AccessLevel,
   Amenity,
   BookingStatus,
   BranchStatus,
@@ -8,7 +9,9 @@ import type {
   DocumentType,
   MenuCategory,
   MenuItem,
+  PaymentStatus,
   PayoutStatus,
+  StaffMember,
   StaffRole,
   VendorType,
   VerificationStatus,
@@ -27,6 +30,25 @@ export const bookingStatusLabel: Record<BookingStatus, string> = {
   group_request: "Group request",
   confirmed: "Confirmed",
   no_show: "No-show",
+  declined: "Declined",
+};
+
+export const paymentStatusLabel: Record<PaymentStatus, string> = {
+  authorized: "Authorized",
+  captured: "Captured",
+  released: "Released",
+};
+
+export const staffStatusLabel: Record<StaffMember["status"], string> = {
+  active: "Active",
+  invited: "Invited",
+};
+
+export const accessLevelLabel: Record<AccessLevel, string> = {
+  full: "Full",
+  edit: "Edit",
+  view: "View",
+  none: "No access",
 };
 
 export const branchStatusLabel: Record<BranchStatus, string> = {

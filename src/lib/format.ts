@@ -5,6 +5,14 @@ const timeZone = "Africa/Lagos";
 
 const dayMonth = new Intl.DateTimeFormat("en-US", { day: "numeric", month: "short", timeZone });
 const dayMonthYear = new Intl.DateTimeFormat("en-US", { day: "numeric", month: "short", year: "numeric", timeZone });
+const longDate = new Intl.DateTimeFormat("en-US", {
+  weekday: "short",
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  timeZone,
+});
+const isoDay = new Intl.DateTimeFormat("en-CA", { timeZone });
 const time = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone });
 
 // 194400 → "NGN 194,400"
@@ -22,6 +30,29 @@ export function formatShortDate(iso: string) {
 export function formatDate(iso: string) {
   const p = Object.fromEntries(dayMonthYear.formatToParts(new Date(iso)).map(({ type, value }) => [type, value]));
   return `${p.day} ${p.month} ${p.year}`;
+}
+
+// ISO date or date-time → "Fri, 9 Oct 2026"
+export function formatLongDate(iso: string) {
+  const p = Object.fromEntries(longDate.formatToParts(new Date(iso)).map(({ type, value }) => [type, value]));
+  return `${p.weekday}, ${p.day} ${p.month} ${p.year}`;
+}
+
+// Two ISO dates → "5–11 Oct 2026", "28 Sep – 4 Oct 2026" or "29 Dec 2026 – 4 Jan 2027"
+export function formatDateRange(from: string, to: string) {
+  const parts = (iso: string) =>
+    Object.fromEntries(dayMonthYear.formatToParts(new Date(iso)).map(({ type, value }) => [type, value]));
+  const a = parts(from);
+  const b = parts(to);
+  if (from === to) return formatDate(from);
+  if (a.year !== b.year) return `${formatDate(from)} – ${formatDate(to)}`;
+  if (a.month !== b.month) return `${a.day} ${a.month} – ${formatDate(to)}`;
+  return `${a.day}–${formatDate(to)}`;
+}
+
+// ISO date-time → its date in Lagos, "2026-10-09"
+export function lagosDay(iso: string) {
+  return isoDay.format(new Date(iso));
 }
 
 // ISO date-time → "19:30"
