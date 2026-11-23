@@ -5,6 +5,7 @@ import Link from "next/link";
 import { CircleAlert, ImageIcon, Info } from "lucide-react";
 import { formatDate, formatMoney } from "@/lib/format";
 import { amenityLabel, discoveryTagLabel } from "@/lib/labels";
+import { averageRating } from "@/lib/reviews";
 import {
   lagosDate,
   pricedPerGuest,
@@ -116,7 +117,7 @@ function CustomerView({ branch }: { branch: Branch }) {
   const business = useVendorStore((s) => s.business);
   const photos = useVendorStore((s) => s.photos);
   const menuItems = useVendorStore((s) => s.menuItems);
-  const rating = useVendorStore((s) => s.reviewSummary[branch.id]);
+  const allReviews = useVendorStore((s) => s.reviews);
   const { freeCancellationHours } = useVendorStore((s) => s.bookingPolicy);
   const today = useToday();
 
@@ -124,6 +125,8 @@ function CustomerView({ branch }: { branch: Branch }) {
   const highlights = menuItems.filter((m) => m.branchId === branch.id && m.status === "active").slice(0, 3);
   const features = [...branch.tags.map((t) => discoveryTagLabel[t]), ...branch.amenities.map((a) => amenityLabel[a])];
   const todayHours = today && branch.hours[weekdayOf(today)];
+  const reviews = allReviews.filter((r) => r.branchId === branch.id);
+  const rating = reviews.length > 0 && { average: averageRating(reviews), count: reviews.length };
 
   return (
     <section aria-label="Customer view" className="mt-6 rounded-lg border border-line bg-white p-4 sm:p-6">

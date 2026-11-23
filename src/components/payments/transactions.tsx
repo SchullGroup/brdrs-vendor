@@ -7,12 +7,14 @@ import { total } from "@/components/bookings/booking-details";
 import { bookingHref } from "@/components/bookings/status";
 import { formatDate, formatDateRange, formatMoney, formatTime, lagosDay } from "@/lib/format";
 import { paymentMethodLabel, paymentStatusLabel, payoutStatusLabel } from "@/lib/labels";
-import { illustrativeFee, payoutFor, transactionId } from "@/lib/payments";
+import { downloadCsv } from "@/lib/csv";
+import { payoutFor, refundedAmount, settlement, transactionId } from "@/lib/payments";
 import {
   illustrativeFeePercent,
   lagosDate,
   useVendorStore,
   type Booking,
+  type PaymentCase,
   type PaymentStatus,
   type Payout,
 } from "@/store/vendor-store";
@@ -44,6 +46,7 @@ export function Transactions() {
   const branchId = useVendorStore((s) => s.session.currentBranchId);
   const all = useVendorStore((s) => s.bookings);
   const payouts = useVendorStore((s) => s.payouts);
+  const cases = useVendorStore((s) => s.paymentCases);
   const [query, setQuery] = useState("");
   const [period, setPeriod] = useState<Period>(7);
   const [status, setStatus] = useState<PaymentStatus | "all">("all");
@@ -74,7 +77,7 @@ export function Transactions() {
         <button
           type="button"
           disabled={rows.length === 0}
-          onClick={() => downloadCsv(rows)}
+          onClick={() => exportCsv(rows, cases)}
           className={`flex items-center gap-2 ${buttonClass} disabled:cursor-not-allowed disabled:text-muted`}
         >
           <Download className="size-4" aria-hidden />
@@ -136,15 +139,15 @@ export function Transactions() {
             {filtered ? "No transactions match your search." : "No transactions in this period."}
           </p>
         ) : (
-          <TransactionsTable rows={rows} selectedId={selected?.id} onSelect={select} />
+          <TransactionsTable rows={rows} cases={cases} selectedId={selected?.id} onSelect={select} />
         )}
         <p className="mt-4 text-[13px] text-muted">
           *Illustrative {illustrativeFeePercent}% fee for this sample, not a stated BRDRS commission policy. Authorized
-          payments have no fee or net payout yet.
+          payments have no fee or net payout yet. Refunds revise the fee and net.
         </p>
       </section>
 
-      {selected && <SelectedTransaction ref={detailsRef} booking={selected} payouts={payouts} />}
+      {selected && <SelectedTransaction ref={detailsRef} booking={selected} payouts={payouts} cases={cases} />}
     </>
   );
 }
@@ -156,10 +159,12 @@ const cardLabel = "block text-[13px] text-muted md:hidden";
 
 function TransactionsTable({
   rows,
+  cases,
   selectedId,
   onSelect,
 }: {
   rows: Booking[];
+  cases: PaymentCase[];
   selectedId: string | undefined;
   onSelect: (id: string) => void;
 }) {
@@ -180,7 +185,7 @@ function TransactionsTable({
         <tbody className="flex flex-col gap-3 md:table-row-group">
           {rows.map((b) => {
             const gross = total(b);
-            const fee = illustrativeFee(gross, b.payment);
+            const { fee, net } = settlement(gross, b.payment, refundedAmount(b.id, gross, cases));
             const isSelected = b.id === selectedId;
             return (
               <tr
@@ -214,7 +219,7 @@ function TransactionsTable({
                 </td>
                 <td className={`whitespace-nowrap ${cell}`}>
                   <span className={cardLabel}>Net</span>
-                  {fee === null ? "—" : formatMoney(gross - fee)}
+                  {net === null ? "—" : formatMoney(net)}
                 </td>
                 <td className={`self-end text-right text-sm md:text-left ${paymentTextClass[b.payment]} ${cell}`}>
                   {paymentStatusLabel[b.payment]}
@@ -232,13 +237,16 @@ function SelectedTransaction({
   ref,
   booking,
   payouts,
+  cases,
 }: {
   ref: React.Ref<HTMLElement>;
   booking: Booking;
   payouts: Payout[];
+  cases: PaymentCase[];
 }) {
   const gross = total(booking);
-  const fee = illustrativeFee(gross, booking.payment);
+  const refunded = refundedAmount(booking.id, gross, cases);
+  const { fee, net } = settlement(gross, booking.payment, refunded);
   const payout = payoutFor(booking, payouts);
 
   const batch =
@@ -264,10 +272,11 @@ function SelectedTransaction({
             </p>
           ))}
           <p>Gross booking value: {formatMoney(gross)}</p>
+          {refunded > 0 && <p>Refunded: {formatMoney(refunded)}</p>}
           <p>
             Illustrative fee · {illustrativeFeePercent}%: {fee === null ? "—" : formatMoney(fee)}
           </p>
-          <p>Net payout: {fee === null ? "—" : formatMoney(gross - fee)}</p>
+          <p>Net payout: {net === null ? "—" : formatMoney(net)}</p>
         </div>
         <div className="flex flex-col gap-4">
           <p>Payment method: {paymentMethodLabel[booking.paymentMethod]} · NGN</p>
@@ -299,33 +308,33 @@ function SelectedTransaction({
   );
 }
 
-// Spreadsheet apps run a cell starting with = + - @ as a formula, and guest names come from guests.
-function csvCell(value: string | number) {
-  const text = typeof value === "string" && /^[=+\-@]/.test(value) ? `'${value}` : String(value);
-  return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
-}
-
-function downloadCsv(rows: Booking[]) {
-  const header = ["Transaction", "Booking", "Customer", "Date", "Gross (NGN)", "Illustrative BRDRS fee (NGN)", "Net (NGN)", "Status"];
+function exportCsv(rows: Booking[], cases: PaymentCase[]) {
+  const header = [
+    "Transaction",
+    "Booking",
+    "Customer",
+    "Date",
+    "Gross (NGN)",
+    "Refunded (NGN)",
+    "Illustrative BRDRS fee (NGN)",
+    "Net (NGN)",
+    "Status",
+  ];
   const lines = rows.map((b) => {
     const gross = total(b);
-    const fee = illustrativeFee(gross, b.payment);
+    const refunded = refundedAmount(b.id, gross, cases);
+    const { fee, net } = settlement(gross, b.payment, refunded);
     return [
       transactionId(b),
       b.id,
       b.name,
       lagosDay(dated(b)),
       gross,
+      refunded,
       fee ?? "",
-      fee === null ? "" : gross - fee,
+      net ?? "",
       paymentStatusLabel[b.payment],
     ];
   });
-  const csv = [header, ...lines].map((line) => line.map(csvCell).join(",")).join("\r\n");
-  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `transactions-${lagosDate(0)}.csv`;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url));
+  downloadCsv(`transactions-${lagosDate(0)}.csv`, header, lines);
 }

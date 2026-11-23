@@ -1,3 +1,13 @@
+import { Suspense } from "react";
+import { FinancialReports } from "@/components/payments/financial-reports";
+import { RequestTime } from "@/components/shell/request-time";
+
 export default function Page() {
-  return <h1 className="text-[30px] leading-none font-semibold">Financial Reports</h1>;
+  return (
+    <Suspense>
+      <RequestTime>
+        <FinancialReports />
+      </RequestTime>
+    </Suspense>
+  );
 }

@@ -1,8 +1,11 @@
 import type {
   AccessLevel,
+  AlertChannel,
+  AlertEvent,
   Amenity,
   BookingStatus,
   BranchStatus,
+  CaseStatus,
   Currency,
   DietaryTag,
   DiscoveryTag,
@@ -16,10 +19,43 @@ import type {
   PayoutStatus,
   StaffMember,
   StaffRole,
+  SupportRequest,
   VendorType,
   VerificationStatus,
   Weekday,
 } from "@/store/vendor-store";
+
+// In the order screen 23 lists them.
+export const alertEventLabel: Record<AlertEvent, string> = {
+  booking_request: "New booking requests",
+  group_request: "Group booking requests",
+  cancellation_reply: "Cancellations & reschedule replies",
+  special_request: "Guest special requests",
+  payout_update: "Payout updates",
+  refund_dispute: "Refunds & disputes",
+  new_review: "New reviews",
+  verification_agreement: "Verification & agreement updates",
+};
+
+export const alertChannelLabel: Record<AlertChannel, string> = {
+  inApp: "In-app",
+  email: "Email",
+  sms: "SMS",
+};
+
+export const supportStatusLabel: Record<SupportRequest["status"], string> = {
+  open: "Open",
+  resolved: "Resolved",
+};
+
+export const caseStatusLabel: Record<CaseStatus, string> = {
+  requested: "Refund requested",
+  refunded: "Refunded",
+  declined: "Refund declined",
+  response_due: "Response due",
+  under_review: "Under review",
+  accepted: "Dispute accepted",
+};
 
 export const payoutStatusLabel: Record<PayoutStatus, string> = {
   pending: "Pending",

@@ -1,3 +1,13 @@
+import { Suspense } from "react";
+import { RefundsDisputes } from "@/components/payments/refunds-disputes";
+import { RequestTime } from "@/components/shell/request-time";
+
 export default function Page() {
-  return <h1 className="text-[30px] leading-none font-semibold">Refunds &amp; Disputes</h1>;
+  return (
+    <Suspense>
+      <RequestTime>
+        <RefundsDisputes />
+      </RequestTime>
+    </Suspense>
+  );
 }

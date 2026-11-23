@@ -45,9 +45,6 @@ export function Policies() {
       <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
         <h1 className="text-[30px] leading-none font-semibold">Booking Policies &amp; Messages</h1>
         <div className="flex flex-wrap items-center gap-3">
-          <p role="status" className="text-sm text-success">
-            {saved && "Settings saved"}
-          </p>
           <button
             type="submit"
             form="policies-form"
@@ -55,6 +52,10 @@ export function Policies() {
           >
             Save settings
           </button>
+          {/* After the button in the DOM, so while empty its gap doesn't indent the button on phones. */}
+          <p role="status" className="text-sm text-success sm:order-first">
+            {saved && "Settings saved"}
+          </p>
         </div>
       </div>
 

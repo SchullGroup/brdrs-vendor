@@ -246,6 +246,56 @@ export type PayoutSettings = {
   ngnDestination: "bank" | "mobile_money"; // USD payouts always go to the USD bank account
 };
 
+// A file the vendor attached. fileUrl is an object URL, only for files picked this session.
+export type CaseFile = { fileName: string; fileSize: number; fileUrl: string | null };
+
+// A guest asks the vendor for money back on a captured payment.
+export type RefundCase = {
+  kind: "refund";
+  id: string; // "RF-201"
+  bookingId: string;
+  openedAt: string; // ISO date-time
+  reason: string; // one of refundReasons
+  guestMessage: string;
+  amount: number; // whole naira: what the guest asked for, then what was refunded
+  status: "requested" | "refunded" | "declined";
+};
+
+// A guest challenges a captured charge with their bank. The payment is disputed and its net
+// held out of payouts while the case is open. The whole booking value is in dispute.
+export type DisputeCase = {
+  kind: "dispute";
+  id: string; // "DP-202"
+  bookingId: string;
+  openedAt: string;
+  reason: string;
+  respondBy: string; // ISO date
+  // Under review once the vendor responds; nothing in the portal decides it. Accepted gives the guest their money back.
+  status: "response_due" | "under_review" | "accepted";
+  response: string; // "" until the vendor responds
+  evidence: CaseFile[];
+  respondedAt: string | null;
+};
+
+export type PaymentCase = RefundCase | DisputeCase;
+export type CaseStatus = PaymentCase["status"];
+
+// MOCK: placeholder refund reasons until BRDRS defines them.
+export const refundReasons = ["Cancelled in time", "One meal not served", "Service issue", "Charged in error", "Goodwill gesture"];
+
+// MOCK: weekly figures BRDRS will report per branch. Weeks run Monday to Sunday, Africa/Lagos.
+export type WeeklyTrend = {
+  weekStart: string; // ISO date, a Monday
+  bookings: number; // completed restaurant reservations
+  gross: number; // whole naira, before fees and refunds
+};
+
+export type Insights = {
+  weeks: WeeklyTrend[]; // the last four complete weeks, oldest first
+  // Completed bookings over those weeks by start time ("19:30") and weekday. Sums to the weeks' bookings.
+  peakDemand: { time: string; bookings: Record<Weekday, number> }[];
+};
+
 export type DocumentType = "business_license" | "tax_id";
 export type DocumentStatus = "not_submitted" | "pending_review" | "approved";
 
@@ -307,8 +357,68 @@ export const tourPackageExamples = [
   { name: "Coastal day tour", pricePerGuest: 45000, guestsPerSlot: 8, details: "8 hours · Departs 08:00 · Hotel pickup in Lagos Island." },
 ];
 
-// MOCK: stand-in until Reviews (22) owns it.
-export type ReviewSummary = { average: number; count: number };
+// A guest's review of a branch, with the vendor's public response.
+export type Review = {
+  id: string;
+  branchId: string;
+  guestName: string;
+  rating: number; // 1–5 stars
+  comment: string;
+  postedAt: string; // ISO date-time
+  response: { text: string; respondedAt: string } | null; // null = awaiting reply
+};
+
+// Vendor alerts (Settings → Notifications), not guest messages (Bookings → Policies & messages).
+export type AlertEvent =
+  | "booking_request"
+  | "group_request"
+  | "cancellation_reply"
+  | "special_request"
+  | "payout_update"
+  | "refund_dispute"
+  | "new_review"
+  | "verification_agreement";
+export type AlertChannel = "inApp" | "email" | "sms";
+
+export type VendorAlerts = {
+  events: Record<AlertEvent, Record<AlertChannel, boolean>>;
+  email: string;
+  smsPhone: string; // "+2348005550142"; "" = none, allowed while no alert goes by SMS
+  timeZone: string; // one of timeZones
+  urgentImmediately: boolean;
+};
+
+// MOCK: Lagos only until BRDRS says which time zones vendors can pick.
+export const timeZones = [{ id: "Africa/Lagos", label: "Africa/Lagos · WAT (UTC+1)" }];
+
+// MOCK: BRDRS's vendor success team, as screen 24 shows it.
+export const vendorSuccess = { email: "support@brdrs.com", phone: "+234 800 555 0199", hours: "Mon–Fri · 09:00–18:00 WAT" };
+
+// MOCK: placeholder topics until BRDRS defines them.
+export const supportTopics = ["Bookings", "Payments & payouts", "Listing & verification", "Staff & account", "Agreement", "Something else"];
+
+export type SupportRequest = {
+  id: string; // "VS-320"
+  topic: string; // one of supportTopics
+  reference: string; // a booking, transaction or payout ID; "" = none
+  subject: string;
+  message: string;
+  attachment: CaseFile | null;
+  sentAt: string; // ISO date-time
+  status: "open" | "resolved"; // BRDRS resolves requests
+};
+
+export type SupportRequestInput = Pick<SupportRequest, "topic" | "reference" | "subject" | "message" | "attachment">;
+
+// The business's signed agreement with BRDRS.
+export type VendorAgreement = {
+  legalName: string;
+  version: string;
+  signedOn: string; // ISO dates
+  renewsOn: string;
+  signatory: string;
+  status: "active"; // the only status the designs show
+};
 
 // Charges are a percentage of the booking value; 0 = no charge.
 export type BookingPolicy = {
@@ -334,7 +444,10 @@ type VendorState = {
   documents: BranchDocument[];
   photos: BranchPhoto[];
   menuItems: MenuItem[];
-  reviewSummary: Record<string, ReviewSummary>; // by branch id; missing = no reviews yet
+  reviews: Review[];
+  vendorAlerts: Record<string, VendorAlerts>; // by branch id
+  supportRequests: SupportRequest[]; // newest first
+  agreement: VendorAgreement;
   bookingPolicy: BookingPolicy;
   bookings: Booking[];
   guestMessages: GuestMessages;
@@ -342,6 +455,8 @@ type VendorState = {
   dateBlocks: DateBlock[];
   payouts: Payout[]; // newest first
   payoutSettings: PayoutSettings;
+  paymentCases: PaymentCase[];
+  insights: Record<string, Insights>; // by branch id; missing = no data yet
   updateBusiness: (profile: BusinessProfile) => void;
   updateBranch: (id: string, edits: Partial<BranchEdits>) => void;
   addBranch: (input: BranchInput) => string; // returns the new branch's id
@@ -362,6 +477,13 @@ type VendorState = {
   saveBankAccount: (currency: Currency, account: BankAccount) => void;
   saveNgnDestination: (destination: PayoutSettings["ngnDestination"]) => void;
   linkMobileWallet: (wallet: MobileWallet) => void;
+  issueRefund: (id: string, amount: number, reason: string) => void;
+  declineRefund: (id: string) => void;
+  respondToDispute: (id: string, response: string, evidence: CaseFile[]) => void;
+  acceptDispute: (id: string) => void;
+  respondToReview: (id: string, text: string) => void; // posts or replaces the public response
+  saveVendorAlerts: (branchId: string, alerts: VendorAlerts) => void;
+  sendSupportRequest: (input: SupportRequestInput) => string; // returns the new request's id
 };
 
 export const selectCurrentBranch = (s: VendorState) => s.branches.find((b) => b.id === s.session.currentBranchId);
@@ -386,6 +508,14 @@ export function lagosDate(offsetDays: number) {
 }
 
 const at = (offsetDays: number, time: string) => `${lagosDate(offsetDays)}T${time}:00+01:00`;
+
+// The Monday starting the week offsetWeeks from this one (Africa/Lagos), as an ISO date.
+function weekStart(offsetWeeks: number) {
+  const sinceMonday = (new Date(`${lagosDate(0)}T00:00:00Z`).getUTCDay() + 6) % 7;
+  return lagosDate(offsetWeeks * 7 - sinceMonday);
+}
+
+const byWeekday = (counts: number[]) => Object.fromEntries(weekdays.map((d, i) => [d, counts[i]])) as Record<Weekday, number>;
 
 // A staff member who leaves, or stops being a manager, no longer manages any branch.
 const withoutManager = (branches: Branch[], staffId: string) =>
@@ -493,7 +623,65 @@ export const useVendorStore = create<VendorState>()((set) => ({
     })),
   saveNgnDestination: (ngnDestination) => set((s) => ({ payoutSettings: { ...s.payoutSettings, ngnDestination } })),
   linkMobileWallet: (mobileWallet) => set((s) => ({ payoutSettings: { ...s.payoutSettings, mobileWallet } })),
+  issueRefund: (id, amount, reason) =>
+    set((s) => ({
+      paymentCases: s.paymentCases.map((c) =>
+        c.id === id && c.kind === "refund" ? { ...c, amount, reason, status: "refunded" } : c,
+      ),
+    })),
+  declineRefund: (id) =>
+    set((s) => ({
+      paymentCases: s.paymentCases.map((c) => (c.id === id && c.kind === "refund" ? { ...c, status: "declined" } : c)),
+    })),
+  respondToDispute: (id, response, evidence) =>
+    set((s) => ({
+      paymentCases: s.paymentCases.map((c) =>
+        c.id === id && c.kind === "dispute"
+          ? { ...c, response, evidence, status: "under_review", respondedAt: new Date().toISOString() }
+          : c,
+      ),
+    })),
+  // The guest gets the charge back, so nothing is held any more: the payment is captured, fully refunded.
+  acceptDispute: (id) =>
+    set((s) => {
+      const dispute = s.paymentCases.find((c) => c.id === id);
+      return {
+        paymentCases: s.paymentCases.map((c) => (c.id === id && c.kind === "dispute" ? { ...c, status: "accepted" } : c)),
+        bookings: s.bookings.map((b) => (b.id === dispute?.bookingId ? { ...b, payment: "captured" } : b)),
+      };
+    }),
+  respondToReview: (id, text) =>
+    set((s) => ({
+      reviews: s.reviews.map((r) => (r.id === id ? { ...r, response: { text, respondedAt: new Date().toISOString() } } : r)),
+    })),
+  saveVendorAlerts: (branchId, alerts) => set((s) => ({ vendorAlerts: { ...s.vendorAlerts, [branchId]: alerts } })),
+  // Nothing is sent: the request is only added to the list, as Open.
+  sendSupportRequest: (input) => {
+    let id = "";
+    set((s) => {
+      id = `VS-${Math.max(0, ...s.supportRequests.map((r) => Number(r.id.slice(3)))) + 1}`;
+      return { supportRequests: [{ ...input, id, sentAt: new Date().toISOString(), status: "open" }, ...s.supportRequests] };
+    });
+    return id;
+  },
   bookings: ([
+    {
+      id: "SK-1035",
+      name: "Ife Bello",
+      email: "ife.bello@example.com",
+      phone: "+234 808 555 0139",
+      startsAt: at(-8, "19:30"),
+      endsAt: at(-8, "21:00"),
+      partySize: 2,
+      status: "confirmed",
+      tables: [{ name: "Table 06", seats: 2 }],
+      requests: { dietary: "", accessibility: "", occasion: "" },
+      items: [{ name: "Dinner set menu", quantity: 2, unit: "guest", unitPrice: 12000 }],
+      payment: "captured",
+      requestedAt: at(-12, "13:10"),
+      requestEmailDelivered: true,
+      decidedAt: at(-12, "13:40"),
+    },
     {
       id: "SK-1039",
       name: "Daniel Mensah",
@@ -527,6 +715,24 @@ export const useVendorStore = create<VendorState>()((set) => ({
       requestedAt: at(-4, "11:15"),
       requestEmailDelivered: true,
       decidedAt: at(-4, "11:48"),
+    },
+    {
+      id: "SK-1041",
+      name: "Sade Afolabi",
+      email: "sade.afolabi@example.com",
+      phone: "+234 804 555 0152",
+      startsAt: at(-3, "19:00"),
+      endsAt: at(-3, "20:30"),
+      partySize: 2,
+      status: "confirmed",
+      tables: [{ name: "Table 09", seats: 2 }],
+      requests: { dietary: "", accessibility: "", occasion: "" },
+      items: [{ name: "Dinner set menu", quantity: 2, unit: "guest", unitPrice: 12000 }],
+      payment: "captured",
+      paymentMethod: "brdrs_wallet",
+      requestedAt: at(-6, "12:30"),
+      requestEmailDelivered: true,
+      decidedAt: at(-6, "13:05"),
     },
     {
       id: "SK-1042",
@@ -730,7 +936,130 @@ export const useVendorStore = create<VendorState>()((set) => ({
       dietary: ["vegetarian", "gluten_free"],
     },
   ] satisfies Omit<MenuItem, "branchId" | "photo">[]).map((item) => ({ ...item, branchId: "lagos-main", photo: null })),
-  reviewSummary: { "lagos-main": { average: 4.8, count: 42 } },
+  // 42 reviews: 34 five-star, 6 four-star, 2 three-star (average 4.8). Only Kofi Owusu's awaits a reply.
+  reviews: (
+    [
+      ["Kofi Owusu", 4, 7, "The suya was excellent and the staff were warm and welcoming. Our main courses took a little longer than expected, but the food was worth the wait. I'd come back with friends."],
+      ["Adele Martins", 5, 2, "Beautiful space, delicious jollof and thoughtful service. The team handled my friend's allergy carefully and made us feel comfortable from the moment we arrived. A lovely lunch in Lagos."],
+      ["Tunde Bakare", 5, 9, "Best jollof I've had in Lagos. Smoky, perfectly spiced and generous portions."],
+      ["Grace Mensah", 5, 12, "We booked the dinner set menu for my mum's birthday. Every course was a hit and the staff brought out a candle without us asking."],
+      ["Ifeanyi Obi", 3, 15, "Food was good but the room was very loud on a Friday night. Hard to hold a conversation."],
+      ["Zainab Lawal", 5, 18, "Weekend brunch is a must. The pastries and fresh juice were lovely."],
+      ["Samuel Adjei", 5, 21, "Friendly staff, quick service and a great terrace for a sunny lunch."],
+      ["Funmi Adeyemi", 4, 24, "Lovely food and atmosphere. Parking nearby was tricky, so come early."],
+      ["Michael Eze", 5, 27, "The suya skewers alone are worth the trip. We ordered a second round."],
+      ["Aisha Bello", 5, 31, "They made sure my vegetarian meal was just as good as everyone else's. Plantain and beans were delicious."],
+      ["David Okafor", 5, 34, "Booked through BRDRS in two minutes and our table was ready on arrival. Smooth from start to finish."],
+      ["Chioma Nnaji", 5, 38, "Warm welcome, beautiful plating and a dessert I'm still thinking about."],
+      ["Yaw Boateng", 5, 41, "Took visiting family here on their first night in Lagos. They loved it."],
+      ["Halima Yusuf", 4, 45, "Great flavours. The set menu could use one more vegetarian option."],
+      ["Emeka Uche", 5, 49, "Consistently good. This is our go-to spot for client lunches."],
+      ["Ngozi Ibe", 5, 53, "The staff remembered us from our last visit. Lovely touch."],
+      ["Kwame Asante", 5, 57, "Perfect jollof, perfect service. Nothing to fault."],
+      ["Bisi Ogunleye", 5, 62, "The step-free entrance and accessible restroom made it easy for my dad to join us."],
+      ["Ola Martins", 5, 66, "Great music, great food and a team that clearly cares."],
+      ["Efua Owusu", 5, 70, "Came for brunch, stayed for lunch. Highly recommend the weekend menu."],
+      ["Segun Alabi", 4, 75, "Tasty food and good value. We waited a while for the bill."],
+      ["Amaka Obi", 5, 80, "Our anniversary dinner was perfect. Thank you for the quiet table by the window."],
+      ["Kojo Mensah", 5, 85, "Generous portions and bold flavours. Will be back next time I'm in Lagos."],
+      ["Ruth Danjuma", 5, 90, "A relaxed lunch with excellent suya and attentive service."],
+      ["Tobi Adewale", 5, 96, "The high chair was ready when we arrived and the staff were great with our toddler."],
+      ["Ama Darko", 5, 102, "Elegant room and food that tastes like home, only better."],
+      ["Uche Nwankwo", 3, 108, "Starters were great but my main came out lukewarm. Staff replaced it quickly."],
+      ["Lola Akande", 5, 114, "Booked for a team dinner of eight. Seamless from booking to dessert."],
+      ["Ebuka Okeke", 5, 121, "The best spot on Lagos Island for West African food. Full stop."],
+      ["Fatima Garba", 5, 128, "Lovely halal-friendly options and a very welcoming team."],
+      ["Nana Agyei", 5, 135, "Tried the jollof on a friend's advice and wasn't disappointed."],
+      ["Peter Afolabi", 5, 143, "Excellent service. Our server talked us through the menu and every pick was spot on."],
+      ["Joy Etim", 4, 151, "Really good food. The terrace gets warm in the afternoon."],
+      ["Musa Ibrahim", 5, 160, "Quick lunch between meetings, in and out in under an hour."],
+      ["Akosua Frimpong", 5, 169, "The flavours took me straight back to my grandmother's kitchen."],
+      ["Chinedu Eze", 5, 178, "We came for the set menu and loved every course."],
+      ["Temi Oladipo", 5, 188, "Lovely décor, friendly staff and amazing plantain."],
+      ["Kofi Annan-Mensah", 5, 198, "Great value for the quality. We'll be regulars."],
+      ["Esther Okon", 5, 209, "Booked a surprise birthday lunch and the team helped keep it a secret."],
+      ["Babajide Cole", 5, 221, "Fresh, flavourful and beautifully presented."],
+      ["Adwoa Sarpong", 4, 234, "Delicious food. Would love a few more dessert choices."],
+      ["Ifeoma Chukwu", 5, 248, "Our first BRDRS booking and it set a high bar. Wonderful evening."],
+    ] satisfies [string, number, number, string][]
+  ).map(([guestName, rating, daysAgo, comment], i) => {
+    const firstName = guestName.split(" ")[0];
+    const reply =
+      rating === 5
+        ? `Thank you, ${firstName}! We're so glad you enjoyed your visit and hope to see you again soon.`
+        : rating === 4
+          ? `Thank you, ${firstName}. We're glad you enjoyed it, and we've shared your feedback with the team.`
+          : `Thank you for the honest feedback, ${firstName}. We've shared it with the team and hope to do better on your next visit.`;
+    return {
+      id: `review-${i + 1}`,
+      branchId: "lagos-main",
+      guestName,
+      rating,
+      comment,
+      postedAt: at(-daysAgo, "21:00"),
+      response:
+        guestName === "Kofi Owusu"
+          ? null
+          : guestName === "Adele Martins"
+            ? {
+                text: "Thank you, Adele! We're happy you enjoyed lunch and felt looked after. We hope to see you again soon.",
+                respondedAt: at(-daysAgo + 1, "10:00"),
+              }
+            : { text: reply, respondedAt: at(-daysAgo + 1, "10:00") },
+    };
+  }),
+  // The same defaults for every branch; each branch then keeps its own.
+  vendorAlerts: Object.fromEntries(
+    ["lagos-main", "abuja-outlet"].map((branchId) => [
+      branchId,
+      {
+        events: {
+          booking_request: { inApp: true, email: true, sms: true },
+          group_request: { inApp: true, email: true, sms: true },
+          cancellation_reply: { inApp: true, email: true, sms: false },
+          special_request: { inApp: true, email: true, sms: false },
+          payout_update: { inApp: true, email: true, sms: false },
+          refund_dispute: { inApp: true, email: true, sms: false },
+          new_review: { inApp: true, email: false, sms: false },
+          verification_agreement: { inApp: true, email: true, sms: false },
+        },
+        email: "olamide@saharakitchen.com",
+        smsPhone: "+2348005550142",
+        timeZone: "Africa/Lagos",
+        urgentImmediately: true,
+      },
+    ]),
+  ),
+  supportRequests: [
+    {
+      id: "VS-320",
+      topic: "Listing & verification",
+      reference: "",
+      subject: "Update branch contact",
+      message: "Please update the contact phone number for Lagos Main to +234 800 555 0142.",
+      attachment: null,
+      sentAt: at(-5, "11:20"),
+      status: "resolved",
+    },
+    {
+      id: "VS-311",
+      topic: "Payments & payouts",
+      reference: "",
+      subject: "Statement download",
+      message: "I can't find where to download last month's payout statement.",
+      attachment: null,
+      sentAt: at(-19, "15:05"),
+      status: "resolved",
+    },
+  ],
+  agreement: {
+    legalName: "Sahara Kitchen Ltd",
+    version: "Vendor agreement v2.4",
+    signedOn: "2026-01-12",
+    renewsOn: "2027-01-12",
+    signatory: "Olamide Samuel",
+    status: "active",
+  },
   bookingPolicy: {
     freeCancellationHours: 24,
     lateCancellationPercent: 50,
@@ -893,5 +1222,57 @@ export const useVendorStore = create<VendorState>()((set) => ({
     },
     mobileWallet: null,
     ngnDestination: "bank",
+  },
+  // Open cases first, as Refunds & disputes lists them.
+  paymentCases: [
+    {
+      kind: "refund",
+      id: "RF-201",
+      bookingId: "SK-1041",
+      openedAt: at(-2, "09:40"),
+      reason: "One meal not served",
+      guestMessage: "We paid for two set menus, but one guest's meal was not served. Please refund that meal.",
+      amount: 12000,
+      status: "requested",
+    },
+    {
+      kind: "dispute",
+      id: "DP-202",
+      bookingId: "SK-1040",
+      openedAt: at(0, "08:15"),
+      reason: "Charge challenged",
+      respondBy: lagosDate(5),
+      status: "response_due",
+      response: "",
+      evidence: [],
+      respondedAt: null,
+    },
+    {
+      kind: "refund",
+      id: "RF-198",
+      bookingId: "SK-1035",
+      openedAt: at(-10, "10:20"),
+      reason: "Cancelled in time",
+      guestMessage: "One of our party can no longer come. Please refund their set menu.",
+      amount: 12000,
+      status: "refunded",
+    },
+  ],
+  insights: {
+    "lagos-main": {
+      weeks: [
+        { weekStart: weekStart(-4), bookings: 14, gross: 168000 },
+        { weekStart: weekStart(-3), bookings: 14, gross: 168000 },
+        { weekStart: weekStart(-2), bookings: 15, gross: 180000 },
+        { weekStart: weekStart(-1), bookings: 18, gross: 216000 },
+      ],
+      // Mon–Sun; 61 bookings in all.
+      peakDemand: [
+        { time: "12:00", bookings: byWeekday([1, 1, 2, 1, 2, 3, 2]) },
+        { time: "15:00", bookings: byWeekday([0, 0, 1, 0, 1, 1, 1]) },
+        { time: "18:00", bookings: byWeekday([1, 1, 1, 2, 3, 4, 3]) },
+        { time: "19:30", bookings: byWeekday([2, 2, 3, 3, 6, 8, 6]) },
+      ],
+    },
   },
 }));

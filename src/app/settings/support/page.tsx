@@ -1,3 +1,13 @@
+import { Suspense } from "react";
+import { Support } from "@/components/settings/support";
+import { RequestTime } from "@/components/shell/request-time";
+
 export default function Page() {
-  return <h1 className="text-[30px] leading-none font-semibold">Support &amp; Agreement</h1>;
+  return (
+    <Suspense>
+      <RequestTime>
+        <Support />
+      </RequestTime>
+    </Suspense>
+  );
 }

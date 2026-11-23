@@ -1,3 +1,13 @@
+import { Suspense } from "react";
+import { Insights } from "@/components/insights/insights";
+import { RequestTime } from "@/components/shell/request-time";
+
 export default function Page() {
-  return <h1 className="text-[30px] leading-none font-semibold">Insights</h1>;
+  return (
+    <Suspense>
+      <RequestTime>
+        <Insights />
+      </RequestTime>
+    </Suspense>
+  );
 }
