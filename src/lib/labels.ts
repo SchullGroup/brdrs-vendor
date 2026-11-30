@@ -3,8 +3,6 @@ import type {
   AlertChannel,
   AlertEvent,
   Amenity,
-  CaseStatus,
-  Currency,
   DiscoveryTag,
   SupportRequest,
   VendorType,
@@ -34,25 +32,11 @@ export const supportStatusLabel: Record<SupportRequest["status"], string> = {
   resolved: "Resolved",
 };
 
-export const caseStatusLabel: Record<CaseStatus, string> = {
-  requested: "Refund requested",
-  refunded: "Refunded",
-  declined: "Refund declined",
-  response_due: "Response due",
-  under_review: "Under review",
-  accepted: "Dispute accepted",
-};
-
 export const payoutStatusLabel: Record<PayoutStatus, string> = {
   PENDING: "Pending",
   PROCESSING: "Processing",
   COMPLETED: "Completed",
   FAILED: "Failed",
-};
-
-export const currencyLabel: Record<Currency, string> = {
-  NGN: "Nigerian naira",
-  USD: "US dollar",
 };
 
 export const vendorTypeLabel: Record<VendorType, string> = {

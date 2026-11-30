@@ -3,9 +3,6 @@ import { create } from "zustand";
 // MOCK: holds dummy data until a backend/API exists. Slices are added per
 // screen as their data shapes are agreed.
 
-// "declined" isn't in the designs: it's where Decline request on 11 leaves a booking.
-export type BookingStatus = "requested" | "group_request" | "confirmed" | "no_show" | "declined";
-
 export type Session = {
   currentBranchId: string; // fixed to the main branch; no branch switcher
   user: { name: string; initials: string };
@@ -62,63 +59,7 @@ export type Branch = {
   tags: DiscoveryTag[];
 };
 
-// Authorized while the booking is a request; captured when the vendor accepts;
-// released when they decline. A captured payment can later be disputed by the guest.
-export type PaymentStatus = "authorized" | "captured" | "released" | "disputed";
-
-// MOCK: the designs' illustrative BRDRS fee, as a percentage of the booking value. It is not a
-// BRDRS commission policy: the real fee will come from BRDRS with each transaction. Always show
-// fees worked out from it as illustrative.
-export const illustrativeFeePercent = 10;
-
-export type BookingItem = {
-  name: string;
-  quantity: number;
-  unit: "guest" | "portion";
-  unitPrice: number; // whole naira, as booked
-};
-
 export type Table = { name: string; seats: number }; // "Table 04"
-
-// A new time the vendor offered for a request. The booking keeps its own time until the guest accepts.
-export type RescheduleProposal = {
-  startsAt: string;
-  endsAt: string;
-  tables: Table[];
-  reason: string; // "" = none given
-  message: string | null; // null = the guest wasn't notified
-  sentAt: string;
-};
-
-// A booking made through a BRDRS Group Trip. "Group request" is its status while pending.
-export type GroupDetails = {
-  tripId: string; // "GT-208"
-  tripName: string;
-  organizer: string;
-  area: string | null; // null = not assigned yet
-  kitchenNote: string;
-};
-
-export type Booking = {
-  id: string; // "SK-1048"
-  branchId: string;
-  name: string; // guest name, or the group name for group requests
-  email: string;
-  phone: string;
-  startsAt: string; // ISO date-time, Africa/Lagos
-  endsAt: string;
-  partySize: number;
-  status: BookingStatus;
-  tables: Table[]; // [] = none assigned yet; a group can take several
-  requests: { dietary: string; accessibility: string; occasion: string }; // "" = none
-  items: BookingItem[]; // the payment amount is their total
-  payment: PaymentStatus;
-  requestedAt: string; // ISO date-time the guest sent the request
-  requestEmailDelivered: boolean;
-  decidedAt: string | null; // ISO date-time the vendor accepted or declined
-  proposal: RescheduleProposal | null;
-  group: GroupDetails | null;
-};
 
 export type Service = "lunch" | "dinner";
 
@@ -129,49 +70,12 @@ export type Availability = {
   tables: Table[];
 };
 
-export type Currency = "NGN" | "USD";
-export const currencies: Currency[] = ["NGN", "USD"];
-
 // MOCK: placeholder lists until BRDRS lists the banks and wallets it pays out to.
 export const banks = ["Access Bank", "First Bank", "GTBank", "Kuda", "UBA", "Wema Bank", "Zenith Bank"];
 export const walletProviders = ["Moniepoint", "MTN MoMo", "OPay", "PalmPay"];
 
 // A file the vendor attached. fileUrl is an object URL, only for files picked this session.
 export type CaseFile = { fileName: string; fileSize: number; fileUrl: string | null };
-
-// A guest asks the vendor for money back on a captured payment.
-export type RefundCase = {
-  kind: "refund";
-  id: string; // "RF-201"
-  bookingId: string;
-  openedAt: string; // ISO date-time
-  reason: string; // one of refundReasons
-  guestMessage: string;
-  amount: number; // whole naira: what the guest asked for, then what was refunded
-  status: "requested" | "refunded" | "declined";
-};
-
-// A guest challenges a captured charge with their bank. The payment is disputed and its net
-// held out of payouts while the case is open. The whole booking value is in dispute.
-export type DisputeCase = {
-  kind: "dispute";
-  id: string; // "DP-202"
-  bookingId: string;
-  openedAt: string;
-  reason: string;
-  respondBy: string; // ISO date
-  // Under review once the vendor responds; nothing in the portal decides it. Accepted gives the guest their money back.
-  status: "response_due" | "under_review" | "accepted";
-  response: string; // "" until the vendor responds
-  evidence: CaseFile[];
-  respondedAt: string | null;
-};
-
-export type PaymentCase = RefundCase | DisputeCase;
-export type CaseStatus = PaymentCase["status"];
-
-// MOCK: placeholder refund reasons until BRDRS defines them.
-export const refundReasons = ["Cancelled in time", "One meal not served", "Service issue", "Charged in error", "Goodwill gesture"];
 
 // MOCK: weekly figures BRDRS will report per branch. Weeks run Monday to Sunday, Africa/Lagos.
 export type WeeklyTrend = {
@@ -269,14 +173,8 @@ type VendorState = {
   vendorAlerts: Record<string, VendorAlerts>; // by branch id
   supportRequests: SupportRequest[]; // newest first
   agreement: VendorAgreement;
-  bookings: Booking[];
   availability: Record<string, Availability>; // by branch id
-  paymentCases: PaymentCase[];
   insights: Record<string, Insights>; // by branch id; missing = no data yet
-  issueRefund: (id: string, amount: number, reason: string) => void;
-  declineRefund: (id: string) => void;
-  respondToDispute: (id: string, response: string, evidence: CaseFile[]) => void;
-  acceptDispute: (id: string) => void;
   respondToReview: (id: string, text: string) => void; // posts or replaces the public response
   saveVendorAlerts: (branchId: string, alerts: VendorAlerts) => void;
   sendSupportRequest: (input: SupportRequestInput) => string; // returns the new request's id
@@ -308,33 +206,6 @@ const allDays = (hours: OpeningHours) =>
   Object.fromEntries(weekdays.map((d) => [d, hours])) as Branch["hours"];
 
 export const useVendorStore = create<VendorState>()((set) => ({
-  issueRefund: (id, amount, reason) =>
-    set((s) => ({
-      paymentCases: s.paymentCases.map((c) =>
-        c.id === id && c.kind === "refund" ? { ...c, amount, reason, status: "refunded" } : c,
-      ),
-    })),
-  declineRefund: (id) =>
-    set((s) => ({
-      paymentCases: s.paymentCases.map((c) => (c.id === id && c.kind === "refund" ? { ...c, status: "declined" } : c)),
-    })),
-  respondToDispute: (id, response, evidence) =>
-    set((s) => ({
-      paymentCases: s.paymentCases.map((c) =>
-        c.id === id && c.kind === "dispute"
-          ? { ...c, response, evidence, status: "under_review", respondedAt: new Date().toISOString() }
-          : c,
-      ),
-    })),
-  // The guest gets the charge back, so nothing is held any more: the payment is captured, fully refunded.
-  acceptDispute: (id) =>
-    set((s) => {
-      const dispute = s.paymentCases.find((c) => c.id === id);
-      return {
-        paymentCases: s.paymentCases.map((c) => (c.id === id && c.kind === "dispute" ? { ...c, status: "accepted" } : c)),
-        bookings: s.bookings.map((b) => (b.id === dispute?.bookingId ? { ...b, payment: "captured" } : b)),
-      };
-    }),
   respondToReview: (id, text) =>
     set((s) => ({
       reviews: s.reviews.map((r) => (r.id === id ? { ...r, response: { text, respondedAt: new Date().toISOString() } } : r)),
@@ -349,158 +220,6 @@ export const useVendorStore = create<VendorState>()((set) => ({
     });
     return id;
   },
-  bookings: ([
-    {
-      id: "SK-1035",
-      name: "Ife Bello",
-      email: "ife.bello@example.com",
-      phone: "+234 808 555 0139",
-      startsAt: at(-8, "19:30"),
-      endsAt: at(-8, "21:00"),
-      partySize: 2,
-      status: "confirmed",
-      tables: [{ name: "Table 06", seats: 2 }],
-      requests: { dietary: "", accessibility: "", occasion: "" },
-      items: [{ name: "Dinner set menu", quantity: 2, unit: "guest", unitPrice: 12000 }],
-      payment: "captured",
-      requestedAt: at(-12, "13:10"),
-      requestEmailDelivered: true,
-      decidedAt: at(-12, "13:40"),
-    },
-    {
-      id: "SK-1039",
-      name: "Daniel Mensah",
-      email: "daniel.mensah@example.com",
-      phone: "+234 805 555 0161",
-      startsAt: at(-2, "19:00"),
-      endsAt: at(-2, "20:30"),
-      partySize: 2,
-      status: "no_show",
-      tables: [{ name: "Table 07", seats: 2 }],
-      requests: { dietary: "", accessibility: "", occasion: "" },
-      items: [{ name: "Dinner set menu", quantity: 2, unit: "guest", unitPrice: 12000 }],
-      payment: "captured",
-      requestedAt: at(-5, "14:20"),
-      requestEmailDelivered: true,
-      decidedAt: at(-5, "15:02"),
-    },
-    {
-      id: "SK-1040",
-      name: "Daniel Okoro",
-      email: "daniel.okoro@example.com",
-      phone: "+234 806 555 0175",
-      startsAt: at(-1, "19:30"),
-      endsAt: at(-1, "21:00"),
-      partySize: 2,
-      status: "confirmed",
-      tables: [{ name: "Table 08", seats: 2 }],
-      requests: { dietary: "", accessibility: "", occasion: "" },
-      items: [{ name: "Dinner set menu", quantity: 2, unit: "guest", unitPrice: 12000 }],
-      payment: "disputed",
-      requestedAt: at(-4, "11:15"),
-      requestEmailDelivered: true,
-      decidedAt: at(-4, "11:48"),
-    },
-    {
-      id: "SK-1041",
-      name: "Sade Afolabi",
-      email: "sade.afolabi@example.com",
-      phone: "+234 804 555 0152",
-      startsAt: at(-3, "19:00"),
-      endsAt: at(-3, "20:30"),
-      partySize: 2,
-      status: "confirmed",
-      tables: [{ name: "Table 09", seats: 2 }],
-      requests: { dietary: "", accessibility: "", occasion: "" },
-      items: [{ name: "Dinner set menu", quantity: 2, unit: "guest", unitPrice: 12000 }],
-      payment: "captured",
-      requestedAt: at(-6, "12:30"),
-      requestEmailDelivered: true,
-      decidedAt: at(-6, "13:05"),
-    },
-    {
-      id: "SK-1042",
-      name: "Adele Martins",
-      email: "adele.martins@example.com",
-      phone: "+234 809 555 0127",
-      startsAt: at(0, "12:30"),
-      endsAt: at(0, "14:00"),
-      partySize: 4,
-      status: "confirmed",
-      tables: [{ name: "Table 02", seats: 4 }],
-      requests: { dietary: "", accessibility: "", occasion: "" },
-      items: [{ name: "Jollof rice bowl", quantity: 4, unit: "portion", unitPrice: 6500 }],
-      payment: "captured",
-      requestedAt: at(-3, "10:05"),
-      requestEmailDelivered: true,
-      decidedAt: at(-3, "10:40"),
-    },
-    {
-      id: "SK-1043",
-      name: "Kofi Owusu",
-      email: "kofi.owusu@example.com",
-      phone: "+234 807 555 0193",
-      startsAt: at(0, "19:00"),
-      endsAt: at(0, "20:30"),
-      partySize: 2,
-      status: "confirmed",
-      tables: [{ name: "Table 07", seats: 2 }],
-      requests: { dietary: "", accessibility: "", occasion: "Anniversary dinner." },
-      items: [{ name: "Dinner set menu", quantity: 2, unit: "guest", unitPrice: 12000 }],
-      payment: "captured",
-      requestedAt: at(-1, "18:30"),
-      requestEmailDelivered: true,
-      decidedAt: at(-1, "19:10"),
-    },
-    {
-      id: "SK-1048",
-      name: "Nneoma Ibe",
-      email: "nneoma.ibe@example.com",
-      phone: "+234 803 555 0184",
-      startsAt: at(2, "19:30"),
-      endsAt: at(2, "21:00"),
-      partySize: 6,
-      status: "requested",
-      tables: [{ name: "Table 04", seats: 6 }],
-      requests: {
-        dietary: "One guest has a nut allergy. Please confirm a nut-free preparation area.",
-        accessibility: "Step-free route to the table and a high chair ready on arrival.",
-        occasion: "Birthday dinner. “A quiet table near the window would be lovely.”",
-      },
-      items: [{ name: "Dinner set menu", quantity: 6, unit: "guest", unitPrice: 12000 }],
-      payment: "authorized",
-      requestedAt: at(-1, "09:12"),
-      requestEmailDelivered: true,
-      decidedAt: null,
-    },
-    {
-      id: "SK-1051",
-      name: "Lagos Homecoming",
-      email: "amara.okafor@example.com",
-      phone: "+234 802 555 0117",
-      startsAt: at(3, "13:00"),
-      endsAt: at(3, "14:30"),
-      partySize: 12,
-      status: "group_request",
-      tables: [],
-      requests: {
-        dietary: "2 vegetarian meals · 1 nut allergy",
-        accessibility: "Step-free access for one guest",
-        occasion: "“Please seat the group together. This is our first lunch after arriving in Lagos.”",
-      },
-      items: [{ name: "Jollof rice bowl", quantity: 12, unit: "portion", unitPrice: 6500 }],
-      payment: "authorized",
-      requestedAt: at(-1, "16:45"),
-      requestEmailDelivered: true,
-      decidedAt: null,
-      group: { tripId: "GT-208", tripName: "Lagos Homecoming", organizer: "Amara Okafor", area: null, kitchenNote: "" },
-    },
-  ] satisfies (Omit<Booking, "branchId" | "proposal" | "group"> & Partial<Pick<Booking, "group">>)[]).map((b) => ({
-    proposal: null,
-    group: null,
-    ...b,
-    branchId: "lagos-main",
-  })),
   availability: {
     "lagos-main": {
       durationMinutes: 90,
@@ -686,41 +405,6 @@ export const useVendorStore = create<VendorState>()((set) => ({
       verifiedOn: null,
       amenities: [],
       tags: [],
-    },
-  ],
-  // Open cases first, as Refunds & disputes lists them.
-  paymentCases: [
-    {
-      kind: "refund",
-      id: "RF-201",
-      bookingId: "SK-1041",
-      openedAt: at(-2, "09:40"),
-      reason: "One meal not served",
-      guestMessage: "We paid for two set menus, but one guest's meal was not served. Please refund that meal.",
-      amount: 12000,
-      status: "requested",
-    },
-    {
-      kind: "dispute",
-      id: "DP-202",
-      bookingId: "SK-1040",
-      openedAt: at(0, "08:15"),
-      reason: "Charge challenged",
-      respondBy: lagosDate(5),
-      status: "response_due",
-      response: "",
-      evidence: [],
-      respondedAt: null,
-    },
-    {
-      kind: "refund",
-      id: "RF-198",
-      bookingId: "SK-1035",
-      openedAt: at(-10, "10:20"),
-      reason: "Cancelled in time",
-      guestMessage: "One of our party can no longer come. Please refund their set menu.",
-      amount: 12000,
-      status: "refunded",
     },
   ],
   insights: {

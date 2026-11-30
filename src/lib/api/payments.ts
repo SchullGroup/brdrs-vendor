@@ -267,3 +267,183 @@ export function nextPayoutDate(today: string, schedule: PayoutSchedule, payoutDa
   }
   return d.toISOString().slice(0, 10);
 }
+
+// Refunds & disputes (BRDRS-BACKEND vendorCaseService) ----------------------------------------
+
+export type CaseKind = "REFUND" | "DISPUTE";
+export type CaseStatus =
+  | "REQUESTED" // refund
+  | "REFUNDED"
+  | "DECLINED"
+  | "RESPONSE_DUE" // dispute
+  | "UNDER_REVIEW"
+  | "ACCEPTED"
+  | "WON"
+  | "LOST";
+
+export type CaseRow = {
+  id: string;
+  reference: string; // "RF-201", "DP-202"
+  kind: CaseKind;
+  bookingId: string;
+  bookingReference: string;
+  guestName: string;
+  amount: number; // asked for, then refunded; for a dispute, the amount in dispute
+  currency: Currency;
+  reason: string;
+  status: CaseStatus;
+  statusLabel: string; // "Refund requested"
+  isOpen: boolean;
+  respondBy: string | null; // date-time, disputes only
+};
+
+export type Evidence = { name: string; url: string };
+
+type CaseBase = CaseRow & {
+  booking: { id: string; reference: string; date: string };
+  transaction: { id: string; reference: string; gross: number; refunded: number; status: PaymentStatus };
+  customerNote: string | null;
+  decidedAt: string | null;
+};
+
+export type CaseDetail =
+  | (CaseBase & {
+      kind: "REFUND";
+      refund: {
+        requestedAmount: number;
+        reasonOptions: string[];
+        remainingBookingValue: number; // after the requested amount
+        declineReason: string | null;
+        note: string;
+      };
+    })
+  | (CaseBase & {
+      kind: "DISPUTE";
+      dispute: {
+        respondBy: string | null;
+        heldAmount: number;
+        banner: string; // "NGN 21,600 net is held while this case is open."
+        response: string | null;
+        evidence: Evidence[];
+        canRespond: boolean; // waiting for a response, before the deadline
+      };
+    });
+
+export type CaseList = { cases: CaseRow[]; pagination: Pagination };
+
+export function useCases(params: { filter: "all" | "open" | "closed"; page: number; limit: number }) {
+  return useQuery({
+    queryKey: ["payments", "cases", params],
+    queryFn: () => api.get<CaseList>("/vendor/payments/cases", { query: params }),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useCase(id: string) {
+  return useQuery({
+    queryKey: ["payments", "case", id],
+    queryFn: () => api.get<CaseDetail>(`/vendor/payments/cases/${id}`),
+  });
+}
+
+export type CaseAction =
+  | { action: "refund"; body: { amount: number; reason?: string } }
+  | { action: "decline-refund"; body: { reason: string } }
+  | { action: "response"; body: { response: string; evidence?: Evidence[] } }
+  | { action: "accept-dispute"; body?: undefined };
+
+// A decision changes the case, the transaction, any pending payout and the overview.
+export function useCaseAction(id: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ action, body }: CaseAction) => api.post<CaseDetail>(`/vendor/payments/cases/${id}/${action}`, body),
+    onSuccess: (detail) => {
+      queryClient.setQueryData(["payments", "case", id], detail);
+      return Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["payments"] }),
+        queryClient.invalidateQueries({ queryKey: ["overview"] }),
+      ]);
+    },
+  });
+}
+
+// Financial reports ------------------------------------------------------------------------------
+
+export type ReportType = "TRANSACTIONS_PAYOUTS" | "TRANSACTIONS" | "REFUNDS_DISPUTES";
+
+export type ReportParams = {
+  from: string;
+  to: string;
+  currency?: Currency; // none: every currency, with separate totals
+  type: ReportType;
+  branchId?: string;
+};
+
+export type Report = {
+  vendorName: string;
+  generatedAt: string;
+  period: { from: string; to: string };
+  type: ReportType;
+  feeRatePercent: number;
+  note: string;
+  excluded: { authorizedBookings: string[]; openRefundRequests: string[] }; // references
+  feeNote: string;
+  // Captured payments, by capture date. NGN and USD always, and any other currency with payments.
+  currencies: {
+    currency: Currency;
+    summary: {
+      capturedBookings: number;
+      grossValue: number;
+      brdrsFee: number;
+      netBeforeAdjustments: number;
+      completedRefunds: number;
+      disputedNetHeld: number;
+      availableNet: number;
+    };
+    transactions: {
+      transactionReference: string;
+      bookingReference: string;
+      guestName: string;
+      gross: number;
+      fee: number;
+      net: number;
+      adjustment: string; // "None", "Refund requested", "Disputed net held", …
+    }[];
+  }[];
+  payouts: {
+    reference: string;
+    currency: Currency;
+    periodStart: string;
+    periodEnd: string;
+    netAmount: number;
+    status: PayoutStatus;
+  }[]; // TRANSACTIONS_PAYOUTS only
+  cases: {
+    reference: string;
+    kind: CaseKind;
+    bookingReference: string;
+    guestName: string;
+    amount: number;
+    currency: Currency;
+    status: CaseStatus;
+  }[]; // REFUNDS_DISPUTES only
+};
+
+export function useReport(params: ReportParams) {
+  return useQuery({
+    queryKey: ["payments", "report", params],
+    queryFn: () => api.get<Report>("/vendor/payments/reports", { query: params }),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useExportReport() {
+  return useMutation({
+    mutationFn: async (params: ReportParams) =>
+      saveFile(
+        `report-${params.from}-to-${params.to}.csv`,
+        await api.text("/vendor/payments/reports/export", { query: params }),
+        "text/csv",
+      ),
+  });
+}
