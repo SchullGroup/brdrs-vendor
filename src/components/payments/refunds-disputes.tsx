@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import Link from "next/link";
 import { CircleAlert, Upload, X } from "lucide-react";
-import { total } from "@/components/bookings/booking-details";
+import { total } from "@/lib/bookings";
 import { Field, Select, control, inputClass } from "@/components/listing/form-controls";
 import { formatDate, formatFileSize, formatMoney } from "@/lib/format";
 import { caseStatusLabel, currencyLabel } from "@/lib/labels";

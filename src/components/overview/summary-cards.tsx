@@ -1,10 +1,8 @@
 "use client";
 
+import type { Overview, OverviewPayout } from "@/lib/api/overview";
 import { formatMoney, formatShortDate } from "@/lib/format";
-import { pendingRequests, todaysBookings } from "@/lib/bookings";
 import { payoutStatusLabel } from "@/lib/labels";
-import { payoutAccount, payoutDate, payoutInProgress } from "@/lib/payments";
-import { useVendorStore } from "@/store/vendor-store";
 
 function Card({ label, value, note }: { label: string; value: string; note: string }) {
   return (
@@ -16,34 +14,32 @@ function Card({ label, value, note }: { label: string; value: string; note: stri
   );
 }
 
-export function SummaryCards() {
-  const bookings = useVendorStore((s) => s.bookings);
-  const branchId = useVendorStore((s) => s.session.currentBranchId);
-  const payout = useVendorStore((s) => payoutInProgress(s.payouts));
-  const payoutSettings = useVendorStore((s) => s.payoutSettings);
-  const today = todaysBookings(bookings, branchId);
-  // No-shows aren't expected any more.
-  const guests = today.filter((b) => b.status === "confirmed").reduce((sum, b) => sum + b.partySize, 0);
-  const requests = pendingRequests(bookings, branchId);
-  const group = requests.filter((b) => b.status === "group_request").length;
+// The destination reads "GTBank · Sahara Kitchen Ltd · ending 4821 · NGN"; the card has room for the bank only.
+const payoutNote = (payout: OverviewPayout) => {
+  const status = payoutStatusLabel[payout.status.toLowerCase() as Lowercase<OverviewPayout["status"]>];
+  return payout.destination ? `${status} to ${payout.destination.split(" · ")[0]}` : status;
+};
+
+export function SummaryCards({ overview }: { overview: Overview }) {
+  const { bookingsToday: today, requestsToReview: requests, nextPayout: payout } = overview;
 
   return (
     <div className="mt-6 grid gap-5 md:grid-cols-3">
       <Card
         label="Bookings today"
-        value={String(today.length)}
-        note={`${guests} ${guests === 1 ? "guest" : "guests"} expected`}
+        value={String(today.count)}
+        note={`${today.guestsExpected} ${today.guestsExpected === 1 ? "guest" : "guests"} expected`}
       />
       <Card
         label="Requests to review"
-        value={String(requests.length)}
-        note={`${requests.length - group} individual · ${group} group`}
+        value={String(requests.count)}
+        note={`${requests.individual} individual · ${requests.group} group`}
       />
       {payout && (
         <Card
-          label={`Next payout · ${formatShortDate(payoutDate(payout, payoutSettings))}`}
-          value={formatMoney(payout.gross - payout.fee)}
-          note={`${payoutStatusLabel[payout.status]} to ${payoutAccount(payout, payoutSettings).name}`}
+          label={payout.date ? `Next payout · ${formatShortDate(payout.date)}` : "Next payout"}
+          value={formatMoney(payout.amount, payout.currency)}
+          note={payoutNote(payout)}
         />
       )}
     </div>

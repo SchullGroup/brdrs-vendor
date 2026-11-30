@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import Link from "next/link";
 import { ChevronDown, Download, Search } from "lucide-react";
-import { total } from "@/components/bookings/booking-details";
+import { total } from "@/lib/bookings";
 import { bookingHref } from "@/components/bookings/status";
 import { formatDate, formatDateRange, formatMoney, formatTime, lagosDay } from "@/lib/format";
 import { paymentMethodLabel, paymentStatusLabel, payoutStatusLabel } from "@/lib/labels";
@@ -298,7 +298,8 @@ function SelectedTransaction({
             <button type="button" disabled className={`${buttonClass} disabled:cursor-not-allowed disabled:text-muted`}>
               Download receipt
             </button>
-            <Link href={bookingHref(booking)} className={buttonClass}>
+            {/* A mock id: this opens "Booking not found" until Transactions is moved to the API (slice 8). */}
+            <Link href={bookingHref({ id: booking.id, type: booking.group ? "GROUP" : "INDIVIDUAL" })} className={buttonClass}>
               Open booking
             </Link>
           </div>

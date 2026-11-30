@@ -4,16 +4,19 @@ import { useLayoutEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import Link from "next/link";
 import { MapPin } from "lucide-react";
-import { groupHours } from "@/lib/hours";
-import { vendorTypeLabel } from "@/lib/labels";
+import { errorMessage } from "@/lib/api/client";
 import {
-  countries,
-  selectCurrentBranch,
-  useVendorStore,
-  vendorCategories,
-  type Branch,
+  useProfile,
+  useSaveProfile,
+  type Day,
+  type OpeningHoursRow,
+  type Profile as ProfileData,
+  type ProfileInput,
   type VendorType,
-} from "@/store/vendor-store";
+} from "@/lib/api/listing";
+import { useCurrentBranch } from "@/lib/api/me";
+import { groupHours } from "@/lib/hours";
+import { weekdays, type Branch } from "@/store/vendor-store";
 import { AddressMap, type LatLng } from "./address-map";
 import { control, Field, inputClass, Select } from "./form-controls";
 import {
@@ -27,9 +30,39 @@ import {
 
 const buttonClass = "rounded-md border border-line bg-white px-4 py-2.5 text-[15px] font-medium hover:bg-subtle";
 
+const vendorTypeLabel: Record<VendorType, string> = { RESTAURANT: "Restaurant", HOTEL: "Hotel", TOUR: "Tour" };
+
+// Only Nigeria until BRDRS lists the countries it operates in. A saved country outside it is kept.
+const countries = ["Nigeria"];
+
+// API rows ({ days: ["MON", "TUE"], opens, closes }) ↔ one entry per weekday, as the hours editor uses.
+function toWeekHours(rows: OpeningHoursRow[]): Branch["hours"] {
+  return Object.fromEntries(
+    weekdays.map((d) => {
+      const row = rows.find((r) => r.days.includes(d.toUpperCase() as Day));
+      return [d, row ? { opensAt: row.opens, closesAt: row.closes } : null];
+    }),
+  ) as Branch["hours"];
+}
+
+function toRows(hours: Branch["hours"]): OpeningHoursRow[] {
+  const rows = new Map<string, OpeningHoursRow>();
+  for (const d of weekdays) {
+    const h = hours[d];
+    if (!h) continue;
+    const key = `${h.opensAt}-${h.closesAt}`;
+    const row = rows.get(key) ?? { days: [], opens: h.opensAt, closes: h.closesAt };
+    row.days.push(d.toUpperCase() as Day);
+    rows.set(key, row);
+  }
+  return [...rows.values()];
+}
+
 export function Profile() {
-  const branch = useVendorStore(selectCurrentBranch);
-  // Bumped on Save and Discard, so the form remounts with the stored values.
+  const branchId = useCurrentBranch()?.id;
+  const profile = useProfile(branchId);
+  const save = useSaveProfile();
+  // Bumped on Save and Discard, so the form remounts with the saved values.
   const [resets, setResets] = useState(0);
   const [saved, setSaved] = useState(false);
   // Next keeps this page alive while hidden after navigating away (docs: guides/preserving-ui-state).
@@ -45,16 +78,38 @@ export function Profile() {
         </Link>
       </div>
 
-      {branch && (
+      {profile.isError ? (
+        <div role="alert" className="mt-6 rounded-lg border border-line bg-white p-6">
+          <p className="text-[15px]">{errorMessage(profile.error, "We couldn't load your profile.")}</p>
+          <button type="button" onClick={() => profile.refetch()} className={`mt-4 ${buttonClass}`}>
+            Try again
+          </button>
+        </div>
+      ) : !profile.data ? (
+        <p role="status" className="mt-6 text-[15px] text-muted">
+          Loading your profile…
+        </p>
+      ) : (
         <ProfileForm
           key={resets}
-          branch={branch}
+          profile={profile.data}
           onEdit={() => setSaved(false)}
-          onSaved={() => {
-            setResets((n) => n + 1);
-            setSaved(true);
+          onSubmit={(input) => {
+            setSaved(false);
+            save.mutate(input, {
+              onSuccess: () => {
+                setResets((n) => n + 1);
+                setSaved(true);
+              },
+            });
           }}
         />
+      )}
+
+      {save.error && (
+        <p role="alert" className="mt-6 text-right text-sm text-red-600">
+          {errorMessage(save.error, "We couldn't save your changes. Try again.")}
+        </p>
       )}
 
       {/* Outside the form, so the status survives the remount on Save and is announced. */}
@@ -68,6 +123,7 @@ export function Profile() {
           onClick={() => {
             setResets((n) => n + 1);
             setSaved(false);
+            save.reset();
           }}
         >
           Discard changes
@@ -75,9 +131,10 @@ export function Profile() {
         <button
           type="submit"
           form="profile-form"
-          className="rounded-md bg-brand px-4 py-2.5 text-[15px] font-medium text-white hover:bg-brand/90"
+          disabled={!profile.data || save.isPending}
+          className="rounded-md bg-brand px-4 py-2.5 text-[15px] font-medium text-white hover:bg-brand/90 disabled:cursor-not-allowed disabled:opacity-60"
         >
-          Save changes
+          {save.isPending ? "Saving…" : "Save changes"}
         </button>
       </div>
     </>
@@ -115,7 +172,7 @@ function parsePosition(lat: string, lng: string): LatLng | null {
 
 function validate(v: Values): Errors {
   const errors: Errors = {};
-  if (!v.name.trim()) errors.name = "Enter the business name.";
+  if (v.name.trim().length < 2) errors.name = "Enter the business name.";
   if (!v.description.trim()) errors.description = "Enter a description.";
   if (!v.phone.trim()) errors.phone = "Enter a phone number.";
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.email.trim())) errors.email = "Enter an email address, like hello@example.com.";
@@ -129,24 +186,42 @@ function validate(v: Values): Errors {
   return errors;
 }
 
-function ProfileForm({ branch, onEdit, onSaved }: { branch: Branch; onEdit: () => void; onSaved: () => void }) {
-  const business = useVendorStore((s) => s.business);
-  const updateBusiness = useVendorStore((s) => s.updateBusiness);
-  const updateBranch = useVendorStore((s) => s.updateBranch);
+function ProfileForm({
+  profile,
+  onEdit,
+  onSubmit,
+}: {
+  profile: ProfileData;
+  onEdit: () => void;
+  onSubmit: (input: ProfileInput) => void;
+}) {
+  const { business, branch } = profile;
+  const savedHours = toWeekHours(branch.openingHours);
+  const savedPin = branch.latitude !== null && branch.longitude !== null ? { lat: branch.latitude, lng: branch.longitude } : null;
 
   const [values, setValues] = useState<Values>(() => ({
-    ...business,
-    ...branch.address,
-    lat: branch.coordinates?.lat.toFixed(4) ?? "",
-    lng: branch.coordinates?.lng.toFixed(4) ?? "",
+    name: business.name,
+    vendorType: business.type,
+    category: business.category ?? "",
+    description: business.description ?? "",
+    phone: business.phone ?? "",
+    email: business.email ?? "",
+    street: branch.streetAddress ?? "",
+    city: branch.city ?? "",
+    country: branch.country ?? countries[0],
+    lat: savedPin?.lat.toFixed(4) ?? "",
+    lng: savedPin?.lng.toFixed(4) ?? "",
   }));
-  const [hours, setHours] = useState<HoursDraft>(() => toHoursDraft(branch.hours));
+  const [hours, setHours] = useState<HoursDraft>(() => toHoursDraft(savedHours));
+  // Hours are only checked and sent once they're being edited, so a branch without hours can still save the rest.
   const [editingHours, setEditingHours] = useState(false);
   // The last valid coordinates, so a half-typed value leaves the pin where it is.
-  const [pin, setPin] = useState<LatLng | null>(branch.coordinates);
+  const [pin, setPin] = useState<LatLng | null>(savedPin);
   const [movingPin, setMovingPin] = useState(false);
   const [errors, setErrors] = useState<Errors>({});
   const [hoursErrors, setHoursErrors] = useState<HoursErrors>({});
+
+  const countryOptions = countries.includes(values.country) ? countries : [values.country, ...countries];
 
   function change(patch: Partial<Values>) {
     const next = { ...values, ...patch };
@@ -167,7 +242,7 @@ function ProfileForm({ branch, onEdit, onSaved }: { branch: Branch; onEdit: () =
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const found = validate(values);
-    const foundHours = validateHours(hours);
+    const foundHours = editingHours ? validateHours(hours) : {};
     // Render the errors now, so focus can move to the first one.
     flushSync(() => {
       setErrors(found);
@@ -178,35 +253,42 @@ function ProfileForm({ branch, onEdit, onSaved }: { branch: Branch; onEdit: () =
       return;
     }
 
-    updateBusiness({
-      name: values.name.trim(),
-      vendorType: values.vendorType,
-      category: values.category,
-      description: values.description.trim(),
-      phone: values.phone.trim(),
-      email: values.email.trim(),
+    const position = parsePosition(values.lat, values.lng);
+    onSubmit({
+      business: {
+        name: values.name.trim(),
+        type: values.vendorType,
+        category: values.category.trim() || null,
+        description: values.description.trim(),
+        phone: values.phone.trim(),
+        email: values.email.trim(),
+      },
+      branch: {
+        id: branch.id,
+        streetAddress: values.street.trim(),
+        city: values.city.trim(),
+        country: values.country,
+        latitude: position?.lat ?? null,
+        longitude: position?.lng ?? null,
+        ...(editingHours ? { openingHours: toRows(fromHoursDraft(hours)) } : {}),
+      },
     });
-    updateBranch(branch.id, {
-      hours: fromHoursDraft(hours),
-      address: { street: values.street.trim(), city: values.city.trim(), country: values.country },
-      coordinates: parsePosition(values.lat, values.lng),
-    });
-    onSaved();
   }
 
   return (
-    <form
-      id="profile-form"
-      noValidate
-      onSubmit={handleSubmit}
-      className="mt-6 grid items-start gap-5 xl:grid-cols-2"
-    >
+    <form id="profile-form" noValidate onSubmit={handleSubmit} className="mt-6 grid items-start gap-5 xl:grid-cols-2">
       <div className="flex min-w-0 flex-col gap-5">
         <section className="rounded-lg border border-line bg-white p-6">
           <h2 className="text-lg font-semibold">Business details</h2>
           <div className="mt-5 flex flex-col gap-5">
             <Field id="profile-name" label="Business name" error={errors.name}>
-              <input {...control("profile-name", errors.name)} className={inputClass} value={values.name} onChange={set("name")} />
+              <input
+                {...control("profile-name", errors.name)}
+                maxLength={120}
+                className={inputClass}
+                value={values.name}
+                onChange={set("name")}
+              />
             </Field>
 
             <div className="grid gap-5 sm:grid-cols-2">
@@ -214,10 +296,7 @@ function ProfileForm({ branch, onEdit, onSaved }: { branch: Branch; onEdit: () =
                 <Select
                   id="profile-type"
                   value={values.vendorType}
-                  onChange={(e) => {
-                    const vendorType = e.target.value as VendorType;
-                    change({ vendorType, category: vendorCategories[vendorType][0] });
-                  }}
+                  onChange={(e) => change({ vendorType: e.target.value as VendorType })}
                 >
                   {Object.entries(vendorTypeLabel).map(([value, label]) => (
                     <option key={value} value={value}>
@@ -226,12 +305,16 @@ function ProfileForm({ branch, onEdit, onSaved }: { branch: Branch; onEdit: () =
                   ))}
                 </Select>
               </Field>
+              {/* Free text: BRDRS has no category list yet. */}
               <Field id="profile-category" label="Category">
-                <Select id="profile-category" value={values.category} onChange={set("category")}>
-                  {vendorCategories[values.vendorType].map((c) => (
-                    <option key={c}>{c}</option>
-                  ))}
-                </Select>
+                <input
+                  id="profile-category"
+                  maxLength={100}
+                  placeholder="West African dining"
+                  className={inputClass}
+                  value={values.category}
+                  onChange={set("category")}
+                />
               </Field>
             </div>
 
@@ -239,6 +322,7 @@ function ProfileForm({ branch, onEdit, onSaved }: { branch: Branch; onEdit: () =
               <textarea
                 {...control("profile-description", errors.description)}
                 rows={3}
+                maxLength={2000}
                 className="field-sizing-content min-h-24 w-full rounded-md border border-line bg-white px-3 py-2.5 text-[15px] aria-invalid:border-red-600"
                 value={values.description}
                 onChange={set("description")}
@@ -251,6 +335,7 @@ function ProfileForm({ branch, onEdit, onSaved }: { branch: Branch; onEdit: () =
                   {...control("profile-phone", errors.phone)}
                   type="tel"
                   autoComplete="tel"
+                  maxLength={30}
                   className={inputClass}
                   value={values.phone}
                   onChange={set("phone")}
@@ -261,6 +346,7 @@ function ProfileForm({ branch, onEdit, onSaved }: { branch: Branch; onEdit: () =
                   {...control("profile-email", errors.email)}
                   type="email"
                   autoComplete="email"
+                  maxLength={150}
                   className={inputClass}
                   value={values.email}
                   onChange={set("email")}
@@ -289,9 +375,13 @@ function ProfileForm({ branch, onEdit, onSaved }: { branch: Branch; onEdit: () =
             </div>
           ) : (
             <>
-              <HoursTable hours={branch.hours} />
+              {branch.openingHours.length === 0 ? (
+                <p className="mt-5 rounded-md border border-line p-4 text-[15px] text-muted">No opening hours set yet.</p>
+              ) : (
+                <HoursTable hours={savedHours} />
+              )}
               <button type="button" onClick={() => setEditingHours(true)} className={`mt-5 ${buttonClass}`}>
-                Edit hours
+                {branch.openingHours.length === 0 ? "Add hours" : "Edit hours"}
               </button>
             </>
           )}
@@ -306,6 +396,7 @@ function ProfileForm({ branch, onEdit, onSaved }: { branch: Branch; onEdit: () =
               <input
                 {...control("profile-street", errors.street)}
                 autoComplete="street-address"
+                maxLength={250}
                 className={inputClass}
                 value={values.street}
                 onChange={set("street")}
@@ -314,11 +405,17 @@ function ProfileForm({ branch, onEdit, onSaved }: { branch: Branch; onEdit: () =
 
             <div className="grid gap-5 sm:grid-cols-2">
               <Field id="profile-city" label="City" error={errors.city}>
-                <input {...control("profile-city", errors.city)} className={inputClass} value={values.city} onChange={set("city")} />
+                <input
+                  {...control("profile-city", errors.city)}
+                  maxLength={100}
+                  className={inputClass}
+                  value={values.city}
+                  onChange={set("city")}
+                />
               </Field>
               <Field id="profile-country" label="Country">
                 <Select id="profile-country" value={values.country} onChange={set("country")}>
-                  {countries.map((c) => (
+                  {countryOptions.map((c) => (
                     <option key={c}>{c}</option>
                   ))}
                 </Select>

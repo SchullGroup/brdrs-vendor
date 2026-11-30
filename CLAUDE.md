@@ -59,7 +59,13 @@ Every page must work down to phone width (~360px).
 - **Time:** default time zone is Africa/Lagos (WAT, UTC+1). Dates are written like `Wed, 7 Oct 2026` and times in 24-hour format.
 - There are two kinds of notifications: vendor alerts (Settings → Notifications: in-app, email or SMS for each event) and guest messages (Bookings → Policies & messages). Keep them separate.
 
-There is no backend, API, auth or data layer yet. Don't invent endpoints. Ask, or keep data behind a clearly marked mock.
+### Backend (being integrated screen by screen)
+
+- Endpoints: `docs/api-endpoints.md`. Swagger documents requests but not responses, so take response shapes from the backend source (`BRDRS-BACKEND`, branch `dev`, `src/modules/vendor/*Service.ts`) and type them in `src/lib/api/<area>.ts`. Don't invent endpoints or fields.
+- `src/lib/api/client.ts` unwraps the `{ success, message, data }` envelope, refreshes on 401 and throws `ApiError`; show failures with `errorMessage()`. Server state goes through TanStack Query (`src/components/providers.tsx`), not the zustand store.
+- Auth is client-side: tokens in `localStorage` ("Keep me signed in") or `sessionStorage` (`src/lib/api/session.ts`). `AuthGate` wraps the portal, sends users to `/login` or `/change-password`, and provides `/vendor/me` through `useMe()` / `useCurrentBranch()`.
+- Env: `NEXT_PUBLIC_API_BASE_URL` (up to `/api/v1`) and `NEXT_PUBLIC_UPLOAD_BASE_URL` in `.env`.
+- Screens not yet integrated still read the mock store (`src/store/vendor-store.ts`). Progress is tracked in `.scratch/api-integration/map.md`.
 
 ## Agent skills
 

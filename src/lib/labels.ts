@@ -3,7 +3,6 @@ import type {
   AlertChannel,
   AlertEvent,
   Amenity,
-  BookingStatus,
   BranchStatus,
   CaseStatus,
   Currency,
@@ -72,14 +71,6 @@ export const payoutFrequencyLabel: Record<PayoutFrequency, string> = {
 export const currencyLabel: Record<Currency, string> = {
   NGN: "Nigerian naira",
   USD: "US dollar",
-};
-
-export const bookingStatusLabel: Record<BookingStatus, string> = {
-  requested: "Requested",
-  group_request: "Group request",
-  confirmed: "Confirmed",
-  no_show: "No-show",
-  declined: "Declined",
 };
 
 export const paymentStatusLabel: Record<PaymentStatus, string> = {

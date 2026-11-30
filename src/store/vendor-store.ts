@@ -14,21 +14,13 @@ export type Session = {
 
 export type VendorType = "restaurant" | "lounge" | "event_venue";
 
-// MOCK: placeholder lists until BRDRS defines its vendor types and categories.
-// The first category is the default when the vendor type changes.
-export const vendorCategories: Record<VendorType, string[]> = {
-  restaurant: ["West African dining", "Continental", "Asian", "Seafood", "Grill & barbecue", "Café & brunch"],
-  lounge: ["Cocktail bar", "Rooftop lounge", "Wine bar"],
-  event_venue: ["Banquet hall", "Garden venue", "Private dining room"],
-};
-
 // MOCK: only Nigeria until BRDRS lists the countries it operates in.
 export const countries = ["Nigeria"];
 
 export type BusinessProfile = {
   name: string;
   vendorType: VendorType;
-  category: string; // one of vendorCategories[vendorType]
+  category: string;
   description: string;
   phone: string;
   email: string;
@@ -167,12 +159,6 @@ export type Booking = {
   group: GroupDetails | null;
 };
 
-// Guest messages (Bookings → Policies & messages), not vendor alerts (Settings → Notifications).
-export type GuestMessages = {
-  confirmation: { enabled: boolean; email: boolean; inApp: boolean; message: string };
-  reminder: { enabled: boolean; hoursBefore: number; email: boolean; inApp: boolean; sms: boolean; message: string };
-};
-
 export type Service = "lunch" | "dinner";
 
 // A branch's bookable inventory. Guests per slot is the branch's capacityPerSlot.
@@ -181,22 +167,6 @@ export type Availability = {
   slots: Record<Service, string[]>; // start times, "18:00", Africa/Lagos
   tables: Table[];
 };
-
-export type DateBlock = {
-  id: string;
-  branchId: string;
-  from: string; // ISO dates, inclusive
-  to: string;
-  times: { from: string; to: string } | null; // null = the whole day
-  reason: string;
-};
-
-// MOCK: placeholder dining areas until branches have their own.
-export const diningAreas = ["Main dining room", "Outdoor terrace", "Private dining room"];
-
-// MOCK: static example of the hotel room block screen 14 shows. Display only: BRDRS has no
-// hotel vendor type yet.
-export const hotelGroupExample = { roomType: "Standard double", rooms: 6, guests: 12 };
 
 // Where a payout goes: "Access Bank · Sahara Kitchen Ltd · Account ending 8821".
 export type PayoutAccount = { kind: "bank" | "mobile_money"; name: string; holder: string; last4: string };
@@ -450,29 +420,18 @@ type VendorState = {
   agreement: VendorAgreement;
   bookingPolicy: BookingPolicy;
   bookings: Booking[];
-  guestMessages: GuestMessages;
   availability: Record<string, Availability>; // by branch id
-  dateBlocks: DateBlock[];
   payouts: Payout[]; // newest first
   payoutSettings: PayoutSettings;
   paymentCases: PaymentCase[];
   insights: Record<string, Insights>; // by branch id; missing = no data yet
-  updateBusiness: (profile: BusinessProfile) => void;
   updateBranch: (id: string, edits: Partial<BranchEdits>) => void;
   addBranch: (input: BranchInput) => string; // returns the new branch's id
   submitDocument: (branchId: string, type: DocumentType, referenceNumber: string, file: File) => void;
-  replacePhotos: (branchId: string, photos: BranchPhoto[]) => void;
   saveMenuItem: (item: MenuItem) => void; // adds it, or replaces the stored item with its id
   updateStaff: (id: string, edits: StaffEdits) => void;
   inviteStaff: (email: string, role: Exclude<StaffRole, "owner">) => void;
   deactivateStaff: (id: string) => void;
-  acceptBooking: (id: string, allocation?: Partial<Pick<Booking, "tables" | "group">>) => void;
-  declineBooking: (id: string) => void;
-  proposeReschedule: (id: string, proposal: RescheduleProposal) => void;
-  saveAvailability: (branchId: string, capacityPerSlot: number, availability: Availability) => void;
-  addDateBlock: (block: Omit<DateBlock, "id">) => void;
-  removeDateBlock: (id: string) => void;
-  saveBookingSettings: (policy: BookingPolicy, messages: GuestMessages) => void;
   savePayoutSchedule: (schedule: PayoutSchedule) => void;
   saveBankAccount: (currency: Currency, account: BankAccount) => void;
   saveNgnDestination: (destination: PayoutSettings["ngnDestination"]) => void;
@@ -527,7 +486,6 @@ const allDays = (hours: OpeningHours) =>
   Object.fromEntries(weekdays.map((d) => [d, hours])) as Branch["hours"];
 
 export const useVendorStore = create<VendorState>()((set) => ({
-  updateBusiness: (profile) => set({ business: profile }),
   updateBranch: (id, edits) =>
     set((s) => ({ branches: s.branches.map((b) => (b.id === id ? { ...b, ...edits } : b)) })),
   addBranch: (input) => {
@@ -556,15 +514,6 @@ export const useVendorStore = create<VendorState>()((set) => ({
         };
       }),
     })),
-  replacePhotos: (branchId, photos) =>
-    set((s) => {
-      const kept = new Set(photos.map((p) => p.id));
-      for (const p of s.photos) {
-        // A removed photo's file can't be shown any more.
-        if (p.branchId === branchId && !kept.has(p.id) && p.fileUrl) URL.revokeObjectURL(p.fileUrl);
-      }
-      return { photos: [...s.photos.filter((p) => p.branchId !== branchId), ...photos] };
-    }),
   saveMenuItem: (item) =>
     set((s) => {
       const old = s.menuItems.find((m) => m.id === item.id);
@@ -588,34 +537,6 @@ export const useVendorStore = create<VendorState>()((set) => ({
     })),
   deactivateStaff: (id) =>
     set((s) => ({ staff: s.staff.filter((m) => m.id !== id), branches: withoutManager(s.branches, id) })),
-  // Deciding at the booked time ends any open reschedule proposal.
-  acceptBooking: (id, allocation) =>
-    set((s) => ({
-      bookings: s.bookings.map((b) =>
-        b.id === id
-          ? { ...b, ...allocation, status: "confirmed", payment: "captured", decidedAt: new Date().toISOString(), proposal: null }
-          : b,
-      ),
-    })),
-  declineBooking: (id) =>
-    set((s) => ({
-      bookings: s.bookings.map((b) =>
-        b.id === id
-          ? { ...b, status: "declined", payment: "released", decidedAt: new Date().toISOString(), proposal: null }
-          : b,
-      ),
-    })),
-  proposeReschedule: (id, proposal) =>
-    set((s) => ({ bookings: s.bookings.map((b) => (b.id === id ? { ...b, proposal } : b)) })),
-  saveAvailability: (branchId, capacityPerSlot, availability) =>
-    set((s) => ({
-      branches: s.branches.map((b) => (b.id === branchId ? { ...b, capacityPerSlot } : b)),
-      availability: { ...s.availability, [branchId]: availability },
-    })),
-  addDateBlock: (block) =>
-    set((s) => ({ dateBlocks: [...s.dateBlocks, { ...block, id: `block-${crypto.randomUUID()}` }] })),
-  removeDateBlock: (id) => set((s) => ({ dateBlocks: s.dateBlocks.filter((b) => b.id !== id) })),
-  saveBookingSettings: (policy, messages) => set({ bookingPolicy: policy, guestMessages: messages }),
   savePayoutSchedule: (schedule) => set((s) => ({ payoutSettings: { ...s.payoutSettings, schedule } })),
   saveBankAccount: (currency, account) =>
     set((s) => ({
@@ -820,24 +741,6 @@ export const useVendorStore = create<VendorState>()((set) => ({
     ...b,
     branchId: "lagos-main",
   })),
-  guestMessages: {
-    confirmation: {
-      enabled: true,
-      email: true,
-      inApp: true,
-      message:
-        "Hi {first_name}, your table for {party_size} at Sahara Kitchen is confirmed for {date} at {time}. Find us at 12 Marina, Lagos Island. View or cancel your booking in BRDRS.",
-    },
-    reminder: {
-      enabled: true,
-      hoursBefore: 24,
-      email: true,
-      inApp: true,
-      sms: false,
-      message:
-        "We look forward to welcoming you tomorrow at {time}. Your booking is {booking_id}. Let us know if your plans change.",
-    },
-  },
   availability: {
     "lagos-main": {
       durationMinutes: 90,
@@ -851,24 +754,6 @@ export const useVendorStore = create<VendorState>()((set) => ({
     },
     "abuja-outlet": noAvailability,
   },
-  dateBlocks: [
-    {
-      id: "block-private-lunch",
-      branchId: "lagos-main",
-      from: lagosDate(11),
-      to: lagosDate(11),
-      times: { from: "12:00", to: "16:30" },
-      reason: "Private lunch",
-    },
-    {
-      id: "block-holiday",
-      branchId: "lagos-main",
-      from: lagosDate(31),
-      to: lagosDate(33),
-      times: null,
-      reason: "Holiday closure",
-    },
-  ],
   menuItems: ([
     {
       id: "jollof-rice-bowl",

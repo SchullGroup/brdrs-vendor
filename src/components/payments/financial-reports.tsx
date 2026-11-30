@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Download, Info } from "lucide-react";
-import { total } from "@/components/bookings/booking-details";
+import { total } from "@/lib/bookings";
 import { Field, Select, control, inputClass } from "@/components/listing/form-controls";
 import { downloadCsv } from "@/lib/csv";
 import { formatMoney, lagosDay } from "@/lib/format";

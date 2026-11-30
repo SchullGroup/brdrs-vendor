@@ -23,8 +23,8 @@ const isoDay = new Intl.DateTimeFormat("en-CA", { timeZone });
 const time = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone });
 
 // 194400 → "NGN 194,400"
-export function formatMoney(amount: number) {
-  return `NGN ${amount.toLocaleString("en-US")}`;
+export function formatMoney(amount: number, currency = "NGN") {
+  return `${currency} ${amount.toLocaleString("en-US")}`;
 }
 
 // ISO date or date-time → "9 Oct"

@@ -1,0 +1,117 @@
+"use client";
+
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api } from "./client";
+
+// Shapes from BRDRS-BACKEND vendorAvailabilityService. Only the restaurant setup is built, so
+// screens always ask for type RESTAURANT. Dates are "YYYY-MM-DD", times "HH:mm".
+
+export type DateBlock = {
+  id: string;
+  branchId: string;
+  offeringId: string | null; // set when only one offering is blocked
+  fromDate: string;
+  toDate: string;
+  startTime: string | null; // both null = the whole day
+  endTime: string | null;
+  scope: string; // "All slots" or "12:00–16:30"
+  reason: string | null;
+};
+
+export type SlotCapacity = { time: string; capacity: number; booked: number; available: number; blocked: boolean };
+
+export type TableType = { id: string; name: string; tableCount: number; seatsEach: number; totalSeats: number };
+
+export type RestaurantAvailability = {
+  type: "RESTAURANT";
+  branchId: string;
+  branchName: string;
+  date: string;
+  blocks: DateBlock[]; // ended blocks included, earliest first
+  settings: {
+    guestsPerSlot: number;
+    reservationDurationMinutes: number;
+    lunchSlots: string[];
+    dinnerSlots: string[];
+  };
+  tableTypes: TableType[]; // smallest first
+  day: { date: string; label: string; slots: SlotCapacity[] }; // confirmed bookings only
+  note: string;
+};
+
+const getAvailability = (branchId: string | undefined, date?: string) =>
+  api.get<RestaurantAvailability>("/vendor/availability", { query: { branchId, type: "RESTAURANT", date } });
+
+// Settings, tables and blocks for the branch.
+export function useAvailability(branchId: string | undefined) {
+  return useQuery({
+    queryKey: ["availability", branchId],
+    queryFn: () => getAvailability(branchId),
+  });
+}
+
+// Confirmed capacity per slot on one day.
+export function useDayCapacity(branchId: string | undefined, date: string) {
+  return useQuery({
+    queryKey: ["availability", branchId, "day", date],
+    queryFn: () => getAvailability(branchId, date),
+    select: (data) => data.day,
+    placeholderData: keepPreviousData,
+  });
+}
+
+// Capacity and blocks also feed the booking decision and reschedule checks.
+function useInvalidateAvailability() {
+  const queryClient = useQueryClient();
+  return () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["availability"] }),
+      queryClient.invalidateQueries({ queryKey: ["bookings"] }),
+    ]);
+}
+
+export type AvailabilityInput = {
+  guestsPerSlot: number;
+  reservationDurationMinutes: number;
+  lunchSlots: string[];
+  dinnerSlots: string[];
+};
+
+// id left out: a new table type. Types left out of the list are deleted.
+export type TableTypeInput = { id?: string; name: string; tableCount: number; seatsEach: number };
+
+// Saves the settings, then the table inventory when it was edited.
+export function useSaveAvailability(branchId: string | undefined) {
+  const invalidate = useInvalidateAvailability();
+  return useMutation({
+    mutationFn: async ({ settings, tableTypes }: { settings: AvailabilityInput; tableTypes: TableTypeInput[] | null }) => {
+      await api.put("/vendor/availability", { type: "RESTAURANT", branchId, ...settings });
+      if (tableTypes) await api.put("/vendor/availability/tables", { branchId, tableTypes });
+    },
+    // Settled, not success: the settings may have saved even if the tables didn't.
+    onSettled: invalidate,
+  });
+}
+
+export type BlockInput = { fromDate: string; toDate: string; reason?: string };
+
+// Existing bookings in the period aren't cancelled; the answer says how many there are.
+export function useAddDateBlock(branchId: string | undefined) {
+  const invalidate = useInvalidateAvailability();
+  return useMutation({
+    mutationFn: (input: BlockInput) =>
+      api.post<{ id: string; affectedBookings: number; warning: string | null }>("/vendor/availability/blocks", {
+        branchId,
+        ...input,
+      }),
+    onSuccess: invalidate,
+  });
+}
+
+export function useRemoveDateBlock() {
+  const invalidate = useInvalidateAvailability();
+  return useMutation({
+    mutationFn: (id: string) => api.delete(`/vendor/availability/blocks/${id}`),
+    onSuccess: invalidate,
+  });
+}
