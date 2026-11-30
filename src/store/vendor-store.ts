@@ -8,19 +8,8 @@ export type Session = {
   user: { name: string; initials: string };
 };
 
-export type VendorType = "restaurant" | "lounge" | "event_venue";
-
 // MOCK: only Nigeria until BRDRS lists the countries it operates in.
 export const countries = ["Nigeria"];
-
-export type BusinessProfile = {
-  name: string;
-  vendorType: VendorType;
-  category: string;
-  description: string;
-  phone: string;
-  email: string;
-};
 
 export type Weekday = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
 export const weekdays: Weekday[] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
@@ -59,36 +48,12 @@ export type Branch = {
   tags: DiscoveryTag[];
 };
 
-export type Table = { name: string; seats: number }; // "Table 04"
-
-export type Service = "lunch" | "dinner";
-
-// A branch's bookable inventory. Guests per slot is the branch's capacityPerSlot.
-export type Availability = {
-  durationMinutes: number; // how long a reservation holds its seats
-  slots: Record<Service, string[]>; // start times, "18:00", Africa/Lagos
-  tables: Table[];
-};
-
 // MOCK: placeholder lists until BRDRS lists the banks and wallets it pays out to.
 export const banks = ["Access Bank", "First Bank", "GTBank", "Kuda", "UBA", "Wema Bank", "Zenith Bank"];
 export const walletProviders = ["Moniepoint", "MTN MoMo", "OPay", "PalmPay"];
 
 // A file the vendor attached. fileUrl is an object URL, only for files picked this session.
 export type CaseFile = { fileName: string; fileSize: number; fileUrl: string | null };
-
-// MOCK: weekly figures BRDRS will report per branch. Weeks run Monday to Sunday, Africa/Lagos.
-export type WeeklyTrend = {
-  weekStart: string; // ISO date, a Monday
-  bookings: number; // completed restaurant reservations
-  gross: number; // whole naira, before fees and refunds
-};
-
-export type Insights = {
-  weeks: WeeklyTrend[]; // the last four complete weeks, oldest first
-  // Completed bookings over those weeks by start time ("19:30") and weekday. Sums to the weeks' bookings.
-  peakDemand: { time: string; bookings: Record<Weekday, number> }[];
-};
 
 // MOCK: static examples of the Hotel and Tour setups screens 04 and 05 show. Display only:
 // BRDRS has no hotel or tour vendor types yet (.scratch/listing-products/spec.md).
@@ -100,17 +65,6 @@ export const tourPackageExamples = [
   { name: "Lagos heritage walk", pricePerGuest: 25000, guestsPerSlot: 12, details: "2 hours · Departs 09:00 / 14:00 · Meet at Freedom Park. Includes a local guide." },
   { name: "Coastal day tour", pricePerGuest: 45000, guestsPerSlot: 8, details: "8 hours · Departs 08:00 · Hotel pickup in Lagos Island." },
 ];
-
-// A guest's review of a branch, with the vendor's public response.
-export type Review = {
-  id: string;
-  branchId: string;
-  guestName: string;
-  rating: number; // 1–5 stars
-  comment: string;
-  postedAt: string; // ISO date-time
-  response: { text: string; respondedAt: string } | null; // null = awaiting reply
-};
 
 // Vendor alerts (Settings → Notifications), not guest messages (Bookings → Policies & messages).
 export type AlertEvent =
@@ -167,20 +121,12 @@ export type VendorAgreement = {
 // Charges are a percentage of the booking value; 0 = no charge.
 type VendorState = {
   session: Session;
-  business: BusinessProfile;
-  branches: Branch[];
-  reviews: Review[];
   vendorAlerts: Record<string, VendorAlerts>; // by branch id
   supportRequests: SupportRequest[]; // newest first
   agreement: VendorAgreement;
-  availability: Record<string, Availability>; // by branch id
-  insights: Record<string, Insights>; // by branch id; missing = no data yet
-  respondToReview: (id: string, text: string) => void; // posts or replaces the public response
   saveVendorAlerts: (branchId: string, alerts: VendorAlerts) => void;
   sendSupportRequest: (input: SupportRequestInput) => string; // returns the new request's id
 };
-
-export const selectCurrentBranch = (s: VendorState) => s.branches.find((b) => b.id === s.session.currentBranchId);
 
 // Dummy dates are relative to the real today in Lagos, so the overview always has data.
 export function lagosDate(offsetDays: number) {
@@ -192,24 +138,7 @@ export function lagosDate(offsetDays: number) {
 
 const at = (offsetDays: number, time: string) => `${lagosDate(offsetDays)}T${time}:00+01:00`;
 
-// The Monday starting the week offsetWeeks from this one (Africa/Lagos), as an ISO date.
-function weekStart(offsetWeeks: number) {
-  const sinceMonday = (new Date(`${lagosDate(0)}T00:00:00Z`).getUTCDay() + 6) % 7;
-  return lagosDate(offsetWeeks * 7 - sinceMonday);
-}
-
-const byWeekday = (counts: number[]) => Object.fromEntries(weekdays.map((d, i) => [d, counts[i]])) as Record<Weekday, number>;
-
-const noAvailability: Availability = { durationMinutes: 90, slots: { lunch: [], dinner: [] }, tables: [] };
-
-const allDays = (hours: OpeningHours) =>
-  Object.fromEntries(weekdays.map((d) => [d, hours])) as Branch["hours"];
-
 export const useVendorStore = create<VendorState>()((set) => ({
-  respondToReview: (id, text) =>
-    set((s) => ({
-      reviews: s.reviews.map((r) => (r.id === id ? { ...r, response: { text, respondedAt: new Date().toISOString() } } : r)),
-    })),
   saveVendorAlerts: (branchId, alerts) => set((s) => ({ vendorAlerts: { ...s.vendorAlerts, [branchId]: alerts } })),
   // Nothing is sent: the request is only added to the list, as Open.
   sendSupportRequest: (input) => {
@@ -220,91 +149,6 @@ export const useVendorStore = create<VendorState>()((set) => ({
     });
     return id;
   },
-  availability: {
-    "lagos-main": {
-      durationMinutes: 90,
-      slots: { lunch: ["12:00", "13:30", "15:00"], dinner: ["18:00", "19:30", "21:00"] },
-      // Numbered as the bookings use them: four-person 01–03, six-person 04–05, two-person 06–09.
-      tables: [
-        ...["01", "02", "03"].map((n) => ({ name: `Table ${n}`, seats: 4 })),
-        ...["04", "05"].map((n) => ({ name: `Table ${n}`, seats: 6 })),
-        ...["06", "07", "08", "09"].map((n) => ({ name: `Table ${n}`, seats: 2 })),
-      ],
-    },
-    "abuja-outlet": noAvailability,
-  },
-  // 42 reviews: 34 five-star, 6 four-star, 2 three-star (average 4.8). Only Kofi Owusu's awaits a reply.
-  reviews: (
-    [
-      ["Kofi Owusu", 4, 7, "The suya was excellent and the staff were warm and welcoming. Our main courses took a little longer than expected, but the food was worth the wait. I'd come back with friends."],
-      ["Adele Martins", 5, 2, "Beautiful space, delicious jollof and thoughtful service. The team handled my friend's allergy carefully and made us feel comfortable from the moment we arrived. A lovely lunch in Lagos."],
-      ["Tunde Bakare", 5, 9, "Best jollof I've had in Lagos. Smoky, perfectly spiced and generous portions."],
-      ["Grace Mensah", 5, 12, "We booked the dinner set menu for my mum's birthday. Every course was a hit and the staff brought out a candle without us asking."],
-      ["Ifeanyi Obi", 3, 15, "Food was good but the room was very loud on a Friday night. Hard to hold a conversation."],
-      ["Zainab Lawal", 5, 18, "Weekend brunch is a must. The pastries and fresh juice were lovely."],
-      ["Samuel Adjei", 5, 21, "Friendly staff, quick service and a great terrace for a sunny lunch."],
-      ["Funmi Adeyemi", 4, 24, "Lovely food and atmosphere. Parking nearby was tricky, so come early."],
-      ["Michael Eze", 5, 27, "The suya skewers alone are worth the trip. We ordered a second round."],
-      ["Aisha Bello", 5, 31, "They made sure my vegetarian meal was just as good as everyone else's. Plantain and beans were delicious."],
-      ["David Okafor", 5, 34, "Booked through BRDRS in two minutes and our table was ready on arrival. Smooth from start to finish."],
-      ["Chioma Nnaji", 5, 38, "Warm welcome, beautiful plating and a dessert I'm still thinking about."],
-      ["Yaw Boateng", 5, 41, "Took visiting family here on their first night in Lagos. They loved it."],
-      ["Halima Yusuf", 4, 45, "Great flavours. The set menu could use one more vegetarian option."],
-      ["Emeka Uche", 5, 49, "Consistently good. This is our go-to spot for client lunches."],
-      ["Ngozi Ibe", 5, 53, "The staff remembered us from our last visit. Lovely touch."],
-      ["Kwame Asante", 5, 57, "Perfect jollof, perfect service. Nothing to fault."],
-      ["Bisi Ogunleye", 5, 62, "The step-free entrance and accessible restroom made it easy for my dad to join us."],
-      ["Ola Martins", 5, 66, "Great music, great food and a team that clearly cares."],
-      ["Efua Owusu", 5, 70, "Came for brunch, stayed for lunch. Highly recommend the weekend menu."],
-      ["Segun Alabi", 4, 75, "Tasty food and good value. We waited a while for the bill."],
-      ["Amaka Obi", 5, 80, "Our anniversary dinner was perfect. Thank you for the quiet table by the window."],
-      ["Kojo Mensah", 5, 85, "Generous portions and bold flavours. Will be back next time I'm in Lagos."],
-      ["Ruth Danjuma", 5, 90, "A relaxed lunch with excellent suya and attentive service."],
-      ["Tobi Adewale", 5, 96, "The high chair was ready when we arrived and the staff were great with our toddler."],
-      ["Ama Darko", 5, 102, "Elegant room and food that tastes like home, only better."],
-      ["Uche Nwankwo", 3, 108, "Starters were great but my main came out lukewarm. Staff replaced it quickly."],
-      ["Lola Akande", 5, 114, "Booked for a team dinner of eight. Seamless from booking to dessert."],
-      ["Ebuka Okeke", 5, 121, "The best spot on Lagos Island for West African food. Full stop."],
-      ["Fatima Garba", 5, 128, "Lovely halal-friendly options and a very welcoming team."],
-      ["Nana Agyei", 5, 135, "Tried the jollof on a friend's advice and wasn't disappointed."],
-      ["Peter Afolabi", 5, 143, "Excellent service. Our server talked us through the menu and every pick was spot on."],
-      ["Joy Etim", 4, 151, "Really good food. The terrace gets warm in the afternoon."],
-      ["Musa Ibrahim", 5, 160, "Quick lunch between meetings, in and out in under an hour."],
-      ["Akosua Frimpong", 5, 169, "The flavours took me straight back to my grandmother's kitchen."],
-      ["Chinedu Eze", 5, 178, "We came for the set menu and loved every course."],
-      ["Temi Oladipo", 5, 188, "Lovely décor, friendly staff and amazing plantain."],
-      ["Kofi Annan-Mensah", 5, 198, "Great value for the quality. We'll be regulars."],
-      ["Esther Okon", 5, 209, "Booked a surprise birthday lunch and the team helped keep it a secret."],
-      ["Babajide Cole", 5, 221, "Fresh, flavourful and beautifully presented."],
-      ["Adwoa Sarpong", 4, 234, "Delicious food. Would love a few more dessert choices."],
-      ["Ifeoma Chukwu", 5, 248, "Our first BRDRS booking and it set a high bar. Wonderful evening."],
-    ] satisfies [string, number, number, string][]
-  ).map(([guestName, rating, daysAgo, comment], i) => {
-    const firstName = guestName.split(" ")[0];
-    const reply =
-      rating === 5
-        ? `Thank you, ${firstName}! We're so glad you enjoyed your visit and hope to see you again soon.`
-        : rating === 4
-          ? `Thank you, ${firstName}. We're glad you enjoyed it, and we've shared your feedback with the team.`
-          : `Thank you for the honest feedback, ${firstName}. We've shared it with the team and hope to do better on your next visit.`;
-    return {
-      id: `review-${i + 1}`,
-      branchId: "lagos-main",
-      guestName,
-      rating,
-      comment,
-      postedAt: at(-daysAgo, "21:00"),
-      response:
-        guestName === "Kofi Owusu"
-          ? null
-          : guestName === "Adele Martins"
-            ? {
-                text: "Thank you, Adele! We're happy you enjoyed lunch and felt looked after. We hope to see you again soon.",
-                respondedAt: at(-daysAgo + 1, "10:00"),
-              }
-            : { text: reply, respondedAt: at(-daysAgo + 1, "10:00") },
-    };
-  }),
   // The same defaults for every branch; each branch then keeps its own.
   vendorAlerts: Object.fromEntries(
     ["lagos-main", "abuja-outlet"].map((branchId) => [
@@ -360,68 +204,5 @@ export const useVendorStore = create<VendorState>()((set) => ({
   session: {
     currentBranchId: "lagos-main",
     user: { name: "Olamide Samuel", initials: "OS" },
-  },
-  business: {
-    name: "Sahara Kitchen",
-    vendorType: "restaurant",
-    category: "West African dining",
-    description:
-      "Modern West African dining with seasonal small plates, fire-grilled suya and weekend brunch. Join us for lunch or dinner in the heart of Lagos Island.",
-    phone: "+234 800 555 0142",
-    email: "hello@saharakitchen.com",
-  },
-  branches: [
-    {
-      // The main branch: the business profile registered through BRDRS vendor registration.
-      id: "lagos-main",
-      name: "Lagos Main",
-      address: { street: "12 Marina, Lagos Island", city: "Lagos", country: "Nigeria" },
-      coordinates: { lat: 6.449, lng: 3.395 },
-      status: "live",
-      hours: {
-        mon: { opensAt: "11:00", closesAt: "22:00" },
-        tue: { opensAt: "11:00", closesAt: "22:00" },
-        wed: { opensAt: "11:00", closesAt: "22:00" },
-        thu: { opensAt: "11:00", closesAt: "22:00" },
-        fri: { opensAt: "11:00", closesAt: "23:00" },
-        sat: { opensAt: "11:00", closesAt: "23:00" },
-        sun: { opensAt: "12:00", closesAt: "21:00" },
-      },
-      capacityPerSlot: 32, // the seats at its tables
-      managerId: "tolu",
-      verifiedOn: "2026-01-14",
-      amenities: ["step_free_access", "accessible_restroom", "high_chairs", "outdoor_seating", "wifi"],
-      tags: ["family_friendly", "diaspora_owned", "vegetarian_options", "local_cuisine"],
-    },
-    {
-      id: "abuja-outlet",
-      name: "Abuja Outlet",
-      address: { street: "Plot 7, Wuse II", city: "Abuja", country: "Nigeria" },
-      coordinates: null,
-      status: "draft",
-      hours: { ...allDays({ opensAt: "11:00", closesAt: "22:00" }), mon: null },
-      capacityPerSlot: 24,
-      managerId: null,
-      verifiedOn: null,
-      amenities: [],
-      tags: [],
-    },
-  ],
-  insights: {
-    "lagos-main": {
-      weeks: [
-        { weekStart: weekStart(-4), bookings: 14, gross: 168000 },
-        { weekStart: weekStart(-3), bookings: 14, gross: 168000 },
-        { weekStart: weekStart(-2), bookings: 15, gross: 180000 },
-        { weekStart: weekStart(-1), bookings: 18, gross: 216000 },
-      ],
-      // Mon–Sun; 61 bookings in all.
-      peakDemand: [
-        { time: "12:00", bookings: byWeekday([1, 1, 2, 1, 2, 3, 2]) },
-        { time: "15:00", bookings: byWeekday([0, 0, 1, 0, 1, 1, 1]) },
-        { time: "18:00", bookings: byWeekday([1, 1, 1, 2, 3, 4, 3]) },
-        { time: "19:30", bookings: byWeekday([2, 2, 3, 3, 6, 8, 6]) },
-      ],
-    },
   },
 }));

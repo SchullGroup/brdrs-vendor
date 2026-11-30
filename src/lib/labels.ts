@@ -5,7 +5,6 @@ import type {
   Amenity,
   DiscoveryTag,
   SupportRequest,
-  VendorType,
   Weekday,
 } from "@/store/vendor-store";
 
@@ -37,12 +36,6 @@ export const payoutStatusLabel: Record<PayoutStatus, string> = {
   PROCESSING: "Processing",
   COMPLETED: "Completed",
   FAILED: "Failed",
-};
-
-export const vendorTypeLabel: Record<VendorType, string> = {
-  restaurant: "Restaurant",
-  lounge: "Lounge & bar",
-  event_venue: "Event venue",
 };
 
 export const weekdayLabel: Record<Weekday, string> = {
