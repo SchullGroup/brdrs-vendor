@@ -63,17 +63,6 @@ export type Branch = {
   tags: DiscoveryTag[];
 };
 
-// A branch's photos are in display order; its first image is the cover.
-export type BranchPhoto = {
-  id: string;
-  branchId: string;
-  kind: "image" | "video";
-  caption: string;
-  fileName: string | null;
-  fileSize: number | null; // bytes
-  fileUrl: string | null; // object URL, only for files picked this session
-};
-
 export type StaffRole = "owner" | "manager" | "front_desk";
 
 export type StaffMember = {
@@ -266,56 +255,6 @@ export type Insights = {
   peakDemand: { time: string; bookings: Record<Weekday, number> }[];
 };
 
-export type DocumentType = "business_license" | "tax_id";
-export type DocumentStatus = "not_submitted" | "pending_review" | "approved";
-
-export type BranchDocument = {
-  branchId: string;
-  type: DocumentType;
-  status: DocumentStatus;
-  referenceNumber: string | null; // registration number / TIN entered on upload
-  fileName: string | null;
-  fileSize: number | null; // bytes
-  fileUrl: string | null; // object URL, only for files picked this session
-  uploadedOn: string | null; // ISO date
-};
-
-// Every branch needs these, in this order.
-export const requiredDocuments: DocumentType[] = ["business_license", "tax_id"];
-
-export type VerificationStatus = "approved" | "awaiting_submission" | "in_review";
-
-// A branch's verification follows from its documents (see .scratch/listing/spec.md).
-export function verificationStatus(docs: BranchDocument[]): VerificationStatus {
-  if (docs.every((d) => d.status === "approved")) return "approved";
-  if (docs.some((d) => d.status === "not_submitted")) return "awaiting_submission";
-  return "in_review";
-}
-
-// MOCK: placeholder menu categories until BRDRS defines them.
-export type MenuCategory = "starter" | "main_course" | "set_menu" | "dessert" | "drinks";
-export type DietaryTag = "vegetarian" | "gluten_free" | "spicy";
-
-// Set menus are priced and limited per guest; everything else per portion (screen 04's footnote).
-export const pricedPerGuest = (category: MenuCategory) => category === "set_menu";
-
-export type MenuItem = {
-  id: string;
-  branchId: string; // each item belongs to one branch
-  name: string;
-  category: MenuCategory;
-  description: string;
-  price: number; // whole naira, per guest or per portion (pricedPerGuest)
-  limit: number; // guests per slot, or portions per day (pricedPerGuest)
-  days: Weekday[]; // the days it's served
-  preOrder: boolean;
-  status: "active" | "draft"; // "Show on public menu": active = shown
-  allergens: string;
-  dietary: DietaryTag[];
-  // Only for photos picked this session: the file stays in the browser, behind an object URL.
-  photo: { fileName: string; fileSize: number; fileUrl: string } | null;
-};
-
 // MOCK: static examples of the Hotel and Tour setups screens 04 and 05 show. Display only:
 // BRDRS has no hotel or tour vendor types yet (.scratch/listing-products/spec.md).
 export const roomTypeExamples = [
@@ -391,43 +330,21 @@ export type VendorAgreement = {
 };
 
 // Charges are a percentage of the booking value; 0 = no charge.
-export type BookingPolicy = {
-  freeCancellationHours: number;
-  lateCancellationPercent: number;
-  noShowPercent: number;
-  noShowGraceMinutes: number;
-  customerPolicy: string; // the wording guests see
-  showBeforeBooking: boolean;
-  group: { freeCancellationHours: number; lateCancellationPercent: number; minGuests: number };
-};
-
-// What the vendor edits on a branch; status and verification come from BRDRS.
-export type BranchEdits = Omit<Branch, "id" | "status" | "verifiedOn">;
-// What the Locations form fills in for a new branch; the rest starts empty.
-export type BranchInput = Omit<BranchEdits, "coordinates" | "amenities" | "tags">;
-
 type VendorState = {
   session: Session;
   business: BusinessProfile;
   branches: Branch[];
   staff: StaffMember[];
-  documents: BranchDocument[];
-  photos: BranchPhoto[];
-  menuItems: MenuItem[];
   reviews: Review[];
   vendorAlerts: Record<string, VendorAlerts>; // by branch id
   supportRequests: SupportRequest[]; // newest first
   agreement: VendorAgreement;
-  bookingPolicy: BookingPolicy;
   bookings: Booking[];
   availability: Record<string, Availability>; // by branch id
   payouts: Payout[]; // newest first
   payoutSettings: PayoutSettings;
   paymentCases: PaymentCase[];
   insights: Record<string, Insights>; // by branch id; missing = no data yet
-  updateBranch: (id: string, edits: Partial<BranchEdits>) => void;
-  addBranch: (input: BranchInput) => string; // returns the new branch's id
-  submitDocument: (branchId: string, type: DocumentType, referenceNumber: string, file: File) => void;
   updateStaff: (id: string, edits: StaffEdits) => void;
   inviteStaff: (email: string, role: Exclude<StaffRole, "owner">) => void;
   deactivateStaff: (id: string) => void;
@@ -445,17 +362,6 @@ type VendorState = {
 };
 
 export const selectCurrentBranch = (s: VendorState) => s.branches.find((b) => b.id === s.session.currentBranchId);
-
-const unsubmitted = (branchId: string, type: DocumentType): BranchDocument => ({
-  branchId,
-  type,
-  status: "not_submitted",
-  referenceNumber: null,
-  fileName: null,
-  fileSize: null,
-  fileUrl: null,
-  uploadedOn: null,
-});
 
 // Dummy dates are relative to the real today in Lagos, so the overview always has data.
 export function lagosDate(offsetDays: number) {
@@ -485,34 +391,6 @@ const allDays = (hours: OpeningHours) =>
   Object.fromEntries(weekdays.map((d) => [d, hours])) as Branch["hours"];
 
 export const useVendorStore = create<VendorState>()((set) => ({
-  updateBranch: (id, edits) =>
-    set((s) => ({ branches: s.branches.map((b) => (b.id === id ? { ...b, ...edits } : b)) })),
-  addBranch: (input) => {
-    const id = `branch-${Date.now()}`;
-    set((s) => ({
-      branches: [...s.branches, { ...input, id, coordinates: null, status: "draft", verifiedOn: null, amenities: [], tags: [] }],
-      documents: [...s.documents, ...requiredDocuments.map((type) => unsubmitted(id, type))],
-      availability: { ...s.availability, [id]: noAvailability },
-    }));
-    return id;
-  },
-  // Nothing is uploaded: the file stays in the browser, behind an object URL.
-  submitDocument: (branchId, type, referenceNumber, file) =>
-    set((s) => ({
-      documents: s.documents.map((d) => {
-        if (d.branchId !== branchId || d.type !== type) return d;
-        if (d.fileUrl) URL.revokeObjectURL(d.fileUrl); // the replaced file can't be opened any more
-        return {
-          ...d,
-          status: "pending_review",
-          referenceNumber,
-          fileName: file.name,
-          fileSize: file.size,
-          fileUrl: URL.createObjectURL(file),
-          uploadedOn: lagosDate(0),
-        };
-      }),
-    })),
   updateStaff: (id, edits) =>
     set((s) => ({
       staff: s.staff.map((m) => (m.id === id ? { ...m, ...edits } : m)),
@@ -746,73 +624,6 @@ export const useVendorStore = create<VendorState>()((set) => ({
     },
     "abuja-outlet": noAvailability,
   },
-  menuItems: ([
-    {
-      id: "jollof-rice-bowl",
-      name: "Jollof rice bowl",
-      category: "main_course",
-      description: "Smoky tomato jollof rice with grilled chicken and fried plantain.",
-      price: 6500,
-      limit: 40,
-      days: weekdays,
-      preOrder: true,
-      status: "active",
-      allergens: "Contains soy. Prepared in a kitchen that handles nuts.",
-      dietary: ["spicy"],
-    },
-    {
-      id: "suya-skewers",
-      name: "Suya skewers",
-      category: "starter",
-      description: "Fire-grilled beef suya with yaji spice, sliced onion and tomato.",
-      price: 4000,
-      limit: 30,
-      days: weekdays,
-      preOrder: true,
-      status: "active",
-      allergens: "Contains peanuts.",
-      dietary: ["gluten_free", "spicy"],
-    },
-    {
-      id: "dinner-set-menu",
-      name: "Dinner set menu",
-      category: "set_menu",
-      description: "Three courses chosen by the chef, served from 18:00.",
-      price: 12000,
-      limit: 32,
-      days: weekdays,
-      preOrder: false,
-      status: "active",
-      allergens: "Ask staff about allergens in the day's courses.",
-      dietary: [],
-    },
-    {
-      id: "weekend-brunch",
-      name: "Weekend brunch",
-      category: "set_menu",
-      description: "Small plates, pastries and fresh juice, served 11:00–15:00.",
-      price: 12000,
-      limit: 32,
-      days: ["sat", "sun"],
-      preOrder: false,
-      status: "active",
-      allergens: "Contains gluten, eggs and dairy.",
-      dietary: [],
-    },
-    {
-      id: "plantain-and-beans",
-      name: "Plantain & beans",
-      category: "main_course",
-      description: "Slow-cooked honey beans with fried sweet plantain.",
-      price: 5500,
-      limit: 20,
-      days: weekdays,
-      preOrder: true,
-      status: "draft",
-      allergens: "",
-      dietary: ["vegetarian", "gluten_free"],
-    },
-  ] satisfies Omit<MenuItem, "branchId" | "photo">[]).map((item) => ({ ...item, branchId: "lagos-main", photo: null })),
   // 42 reviews: 34 five-star, 6 four-star, 2 three-star (average 4.8). Only Kofi Owusu's awaits a reply.
   reviews: (
     [
@@ -937,53 +748,6 @@ export const useVendorStore = create<VendorState>()((set) => ({
     signatory: "Olamide Samuel",
     status: "active",
   },
-  bookingPolicy: {
-    freeCancellationHours: 24,
-    lateCancellationPercent: 50,
-    noShowPercent: 50,
-    noShowGraceMinutes: 15,
-    customerPolicy:
-      "Cancel free of charge up to 24 hours before your reservation. Later cancellations or a no-show incur 50% of the booking value. We'll hold your table for 15 minutes.",
-    showBeforeBooking: true,
-    group: { freeCancellationHours: 72, lateCancellationPercent: 50, minGuests: 10 },
-  },
-  photos: [
-    ["dining-room", "Dining room"],
-    ["jollof", "Jollof rice bowl"],
-    ["suya", "Suya skewers"],
-    ["terrace", "Outdoor terrace"],
-  ].map(([id, caption]) => ({
-    id: `photo-${id}`,
-    branchId: "lagos-main",
-    kind: "image",
-    caption,
-    fileName: null,
-    fileSize: null,
-    fileUrl: null,
-  })),
-  documents: [
-    {
-      branchId: "lagos-main",
-      type: "business_license",
-      status: "approved",
-      referenceNumber: "RC 1847629",
-      fileName: "sahara-license.pdf",
-      fileSize: null,
-      fileUrl: null,
-      uploadedOn: "2026-01-12",
-    },
-    {
-      branchId: "lagos-main",
-      type: "tax_id",
-      status: "approved",
-      referenceNumber: null,
-      fileName: "sahara-tax-id.pdf",
-      fileSize: null,
-      fileUrl: null,
-      uploadedOn: "2026-01-12",
-    },
-    ...requiredDocuments.map((type) => unsubmitted("abuja-outlet", type)),
-  ],
   session: {
     currentBranchId: "lagos-main",
     user: { name: "Olamide Samuel", initials: "OS" },

@@ -1,5 +1,5 @@
 import { weekdayShortLabel } from "@/lib/labels";
-import { weekdays, type Branch, type Weekday } from "@/store/vendor-store";
+import { weekdays, type Weekday } from "@/store/vendor-store";
 
 const timeZone = "Africa/Lagos";
 
@@ -102,7 +102,3 @@ export function formatDays(days: Weekday[]) {
     .join(", ");
 }
 
-// → "12 Marina, Lagos Island, Lagos, Nigeria"
-export function formatAddress({ street, city, country }: Branch["address"]) {
-  return [street, city, country].filter(Boolean).join(", ");
-}

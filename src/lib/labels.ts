@@ -3,12 +3,9 @@ import type {
   AlertChannel,
   AlertEvent,
   Amenity,
-  BranchStatus,
   CaseStatus,
   Currency,
   DiscoveryTag,
-  DocumentStatus,
-  DocumentType,
   PaymentMethod,
   PaymentStatus,
   PayoutFrequency,
@@ -17,7 +14,6 @@ import type {
   StaffRole,
   SupportRequest,
   VendorType,
-  VerificationStatus,
   Weekday,
 } from "@/store/vendor-store";
 
@@ -94,32 +90,10 @@ export const accessLevelLabel: Record<AccessLevel, string> = {
   none: "No access",
 };
 
-export const branchStatusLabel: Record<BranchStatus, string> = {
-  live: "Live",
-  draft: "Draft",
-};
-
 export const staffRoleLabel: Record<StaffRole, string> = {
   owner: "Owner",
   manager: "Manager",
   front_desk: "Front-desk",
-};
-
-export const documentTypeLabel: Record<DocumentType, string> = {
-  business_license: "Business license",
-  tax_id: "Tax ID",
-};
-
-export const documentStatusLabel: Record<DocumentStatus, string> = {
-  not_submitted: "Not submitted",
-  pending_review: "Pending review",
-  approved: "Approved",
-};
-
-export const verificationStatusLabel: Record<VerificationStatus, string> = {
-  approved: "Approved",
-  awaiting_submission: "Awaiting submission",
-  in_review: "In review",
 };
 
 export const vendorTypeLabel: Record<VendorType, string> = {

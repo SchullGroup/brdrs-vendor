@@ -161,3 +161,39 @@ export function useSaveAmenities() {
     onSuccess: (amenities) => queryClient.setQueryData(["amenities"], amenities),
   });
 }
+
+// What guests will see for one branch, built from everything saved on the Listing tabs.
+export type Preview = {
+  banner: { tone: "info" | "warning"; message: string };
+  branch: {
+    id: string;
+    name: string;
+    status: "DRAFT" | "LIVE" | "PAUSED";
+    verificationStatus: "NOT_SUBMITTED" | "PENDING" | "APPROVED" | "REJECTED";
+    hasUnpublishedChanges: boolean;
+    publishedAt: string | null;
+  };
+  publish: { canPublish: boolean; blockers: string[] }; // e.g. "Upload at least one photo"
+  listing: {
+    name: string;
+    category: string | null;
+    type: VendorType;
+    area: string | null; // the branch's city
+    rating: { average: number | null; reviewCount: number };
+    description: string | null;
+    tags: string[]; // discovery tags, then amenities, as labels
+    photos: { id: string; url: string; type: "PHOTO" | "VIDEO"; isCover: boolean }[]; // up to 3, cover first
+    highlights: { id: string; name: string; label: string }[]; // "Jollof rice bowl: NGN 6,500"
+    visit: { address: string | null; today: string; cancellationPolicy: string | null }; // today: "Today · 11:00–22:00"
+  };
+  otherBranchNotes: string[]; // one line per other unverified branch
+};
+
+// Always refetched on visit: it depends on every Listing tab, so it would go stale after any save.
+export function usePreview(branchId: string | undefined) {
+  return useQuery({
+    queryKey: ["preview", branchId],
+    queryFn: () => api.get<Preview>("/vendor/listing/preview", { query: { branchId } }),
+    staleTime: 0,
+  });
+}

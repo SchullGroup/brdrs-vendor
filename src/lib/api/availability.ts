@@ -115,3 +115,22 @@ export function useRemoveDateBlock() {
     onSuccess: invalidate,
   });
 }
+
+export type AvailabilityCheck = {
+  available: boolean;
+  closed: boolean;
+  seatsAvailable: number;
+  suggestedTables: string[];
+  headline: string; // "T4 + T5 available", "Not enough capacity"
+  message: string;
+};
+
+// null: nothing to check yet.
+export function useAvailabilityCheck(params: { branchId: string; date: string; time: string; guests: number } | null) {
+  return useQuery({
+    queryKey: ["availability", params?.branchId, "check", params],
+    queryFn: () => api.get<AvailabilityCheck>("/vendor/availability/check", { query: params ?? {} }),
+    enabled: params !== null,
+    staleTime: 0,
+  });
+}

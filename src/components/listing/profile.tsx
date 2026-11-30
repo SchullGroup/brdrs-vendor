@@ -8,21 +8,21 @@ import { errorMessage } from "@/lib/api/client";
 import {
   useProfile,
   useSaveProfile,
-  type Day,
-  type OpeningHoursRow,
   type Profile as ProfileData,
   type ProfileInput,
   type VendorType,
 } from "@/lib/api/listing";
 import { useCurrentBranch } from "@/lib/api/me";
 import { groupHours } from "@/lib/hours";
-import { weekdays, type Branch } from "@/store/vendor-store";
+import type { Branch } from "@/store/vendor-store";
 import { AddressMap, type LatLng } from "./address-map";
 import { control, Field, inputClass, Select } from "./form-controls";
 import {
   fromHoursDraft,
   HoursEditor,
   toHoursDraft,
+  toRows,
+  toWeekHours,
   validateHours,
   type HoursDraft,
   type HoursErrors,
@@ -34,29 +34,6 @@ const vendorTypeLabel: Record<VendorType, string> = { RESTAURANT: "Restaurant", 
 
 // Only Nigeria until BRDRS lists the countries it operates in. A saved country outside it is kept.
 const countries = ["Nigeria"];
-
-// API rows ({ days: ["MON", "TUE"], opens, closes }) ↔ one entry per weekday, as the hours editor uses.
-function toWeekHours(rows: OpeningHoursRow[]): Branch["hours"] {
-  return Object.fromEntries(
-    weekdays.map((d) => {
-      const row = rows.find((r) => r.days.includes(d.toUpperCase() as Day));
-      return [d, row ? { opensAt: row.opens, closesAt: row.closes } : null];
-    }),
-  ) as Branch["hours"];
-}
-
-function toRows(hours: Branch["hours"]): OpeningHoursRow[] {
-  const rows = new Map<string, OpeningHoursRow>();
-  for (const d of weekdays) {
-    const h = hours[d];
-    if (!h) continue;
-    const key = `${h.opensAt}-${h.closesAt}`;
-    const row = rows.get(key) ?? { days: [], opens: h.opensAt, closes: h.closesAt };
-    row.days.push(d.toUpperCase() as Day);
-    rows.set(key, row);
-  }
-  return [...rows.values()];
-}
 
 export function Profile() {
   const branchId = useCurrentBranch()?.id;

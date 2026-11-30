@@ -1,18 +1,18 @@
 "use client";
 
-import { formatAddress } from "@/lib/format";
-import { branchStatusLabel } from "@/lib/labels";
-import { useVendorStore } from "@/store/vendor-store";
+import type { Branch, BranchStatus } from "@/lib/api/branches";
+
+const statusLabel: Record<BranchStatus, string> = { DRAFT: "Draft", LIVE: "Live", PAUSED: "Paused" };
 
 export function BranchesTable({
+  branches,
   selectedId,
   onEdit,
 }: {
+  branches: Branch[];
   selectedId: string | null;
   onEdit: (id: string) => void;
 }) {
-  const branches = useVendorStore((s) => s.branches);
-
   return (
     <section className="rounded-lg border border-line bg-white p-6">
       <h2 className="text-lg font-semibold">Your branches</h2>
@@ -39,11 +39,13 @@ export function BranchesTable({
                 }`}
               >
                 <td className="col-span-2 font-medium md:px-4 md:py-3.5 md:font-normal">{branch.name}</td>
-                <td className="col-span-2 md:px-4 md:py-3.5">{formatAddress(branch.address)}</td>
+                <td className="col-span-2 md:px-4 md:py-3.5">
+                  {[branch.streetAddress, branch.city, branch.country].filter(Boolean).join(", ") || "No address yet"}
+                </td>
                 <td
-                  className={`text-sm md:px-4 md:py-3.5 ${branch.status === "live" ? "text-success" : "text-muted"}`}
+                  className={`text-sm md:px-4 md:py-3.5 ${branch.status === "LIVE" ? "text-success" : "text-muted"}`}
                 >
-                  {branchStatusLabel[branch.status]}
+                  {statusLabel[branch.status]}
                 </td>
                 <td className="text-right md:px-4 md:py-3.5 md:text-left">
                   {branch.id === selectedId ? (

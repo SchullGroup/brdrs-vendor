@@ -1,23 +1,23 @@
 "use client";
 
 import { useState } from "react";
-import {
-  countries,
-  useVendorStore,
-  verificationStatus,
-  weekdays,
-  type Branch,
-  type BranchInput,
-} from "@/store/vendor-store";
+import { useBranchAccess, useSaveBranch, type Branch, type BranchInput } from "@/lib/api/branches";
+import { errorMessage } from "@/lib/api/client";
+import { weekdays, type Branch as WeekHours } from "@/store/vendor-store";
 import {
   fromHoursDraft,
   HoursEditor,
   toHoursDraft,
+  toRows,
+  toWeekHours,
   validateHours,
   type HoursDraft,
   type HoursErrors,
 } from "./hours-editor";
 import { control, Field, inputClass, Select } from "./form-controls";
+
+// Only Nigeria until BRDRS lists the countries it operates in. A saved country outside it is kept.
+const countries = ["Nigeria"];
 
 type Values = {
   name: string;
@@ -32,7 +32,7 @@ type Errors = Partial<Record<keyof Values, string>>;
 
 function validate(v: Values): Errors {
   const errors: Errors = {};
-  if (!v.name.trim()) errors.name = "Enter a branch name.";
+  if (v.name.trim().length < 2) errors.name = "Enter a branch name.";
   if (!v.street.trim()) errors.street = "Enter the street address.";
   if (!v.city.trim()) errors.city = "Enter the city.";
   if (!/^\d+$/.test(v.capacity) || Number(v.capacity) < 1) errors.capacity = "Enter at least 1 guest.";
@@ -41,40 +41,42 @@ function validate(v: Values): Errors {
 
 // A new branch starts open 11:00–22:00 every day, for the vendor to adjust.
 const newBranchHours = toHoursDraft(
-  Object.fromEntries(weekdays.map((d) => [d, { opensAt: "11:00", closesAt: "22:00" }])) as Branch["hours"],
+  Object.fromEntries(weekdays.map((d) => [d, { opensAt: "11:00", closesAt: "22:00" }])) as WeekHours["hours"],
 );
 
 export function BranchForm({
-  branchId,
+  branch,
   onSaved,
   onCancel,
 }: {
-  branchId: string | null; // null = adding a new branch
+  branch: Branch | null; // null = adding a new branch
   onSaved: (id: string) => void;
   onCancel: () => void;
 }) {
-  const branch = useVendorStore((s) => s.branches.find((b) => b.id === branchId));
-  const staff = useVendorStore((s) => s.staff);
-  const documents = useVendorStore((s) => s.documents);
-  const updateBranch = useVendorStore((s) => s.updateBranch);
-  const addBranch = useVendorStore((s) => s.addBranch);
+  const staff = useBranchAccess();
+  const save = useSaveBranch();
 
   const [values, setValues] = useState<Values>(() => ({
     name: branch?.name ?? "",
-    street: branch?.address.street ?? "",
-    city: branch?.address.city ?? "",
-    country: branch?.address.country ?? countries[0],
-    capacity: branch ? String(branch.capacityPerSlot) : "",
-    managerId: branch?.managerId ?? "",
+    street: branch?.streetAddress ?? "",
+    city: branch?.city ?? "",
+    country: branch?.country ?? countries[0],
+    capacity: branch ? String(branch.guestsPerSlot) : "",
+    managerId: branch?.managerStaffId ?? "",
   }));
-  const [hours, setHours] = useState<HoursDraft>(() => (branch ? toHoursDraft(branch.hours) : newBranchHours));
+  const [hours, setHours] = useState<HoursDraft>(() =>
+    branch ? toHoursDraft(toWeekHours(branch.openingHours)) : newBranchHours,
+  );
   const [errors, setErrors] = useState<Errors>({});
   const [hoursErrors, setHoursErrors] = useState<HoursErrors>({});
 
-  const managers = staff.filter((m) => m.role === "manager" && m.status === "active");
+  // Active managers. The saved manager stays an option if they're no longer one, so saving doesn't drop them.
+  const managers = (staff.data ?? []).filter((m) => m.role === "MANAGER").map(({ id, name }) => ({ id, name }));
+  const saved = branch?.manager;
+  if (saved && !managers.some((m) => m.id === saved.id)) managers.push(saved);
+  const countryOptions = countries.includes(values.country) ? countries : [values.country, ...countries];
   // A new branch has no documents yet, so it needs verification too.
-  const needsVerification =
-    !branch || verificationStatus(documents.filter((d) => d.branchId === branch.id)) !== "approved";
+  const needsVerification = !branch || branch.verificationStatus !== "APPROVED";
 
   const set = (key: keyof Values) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
     setValues((v) => ({ ...v, [key]: e.target.value }));
@@ -89,17 +91,14 @@ export function BranchForm({
 
     const input: BranchInput = {
       name: values.name.trim(),
-      address: { street: values.street.trim(), city: values.city.trim(), country: values.country },
-      hours: fromHoursDraft(hours),
-      capacityPerSlot: Number(values.capacity),
-      managerId: values.managerId || null,
+      streetAddress: values.street.trim(),
+      city: values.city.trim(),
+      country: values.country,
+      openingHours: toRows(fromHoursDraft(hours)),
+      guestsPerSlot: Number(values.capacity),
+      managerStaffId: values.managerId || null,
     };
-    if (branch) {
-      updateBranch(branch.id, input);
-      onSaved(branch.id);
-    } else {
-      onSaved(addBranch(input));
-    }
+    save.mutate({ id: branch?.id ?? null, input }, { onSuccess: (saved) => onSaved(saved.id) });
   }
 
   return (
@@ -108,12 +107,19 @@ export function BranchForm({
 
       <form noValidate onSubmit={handleSubmit} className="mt-5 flex flex-col gap-5">
         <Field id="branch-name" label="Branch name" error={errors.name}>
-          <input {...control("branch-name", errors.name)} className={inputClass} value={values.name} onChange={set("name")} />
+          <input
+            {...control("branch-name", errors.name)}
+            maxLength={120}
+            className={inputClass}
+            value={values.name}
+            onChange={set("name")}
+          />
         </Field>
 
         <Field id="branch-street" label="Street address" error={errors.street}>
           <input
             {...control("branch-street", errors.street)}
+            maxLength={250}
             className={inputClass}
             value={values.street}
             onChange={set("street")}
@@ -122,11 +128,17 @@ export function BranchForm({
 
         <div className="grid grid-cols-2 gap-5">
           <Field id="branch-city" label="City" error={errors.city}>
-            <input {...control("branch-city", errors.city)} className={inputClass} value={values.city} onChange={set("city")} />
+            <input
+              {...control("branch-city", errors.city)}
+              maxLength={100}
+              className={inputClass}
+              value={values.city}
+              onChange={set("city")}
+            />
           </Field>
           <Field id="branch-country" label="Country">
             <Select id="branch-country" value={values.country} onChange={set("country")}>
-              {countries.map((c) => (
+              {countryOptions.map((c) => (
                 <option key={c}>{c}</option>
               ))}
             </Select>
@@ -147,6 +159,7 @@ export function BranchForm({
               className={`${inputClass} pr-32`}
               type="number"
               min={1}
+              max={5000}
               step={1}
               value={values.capacity}
               onChange={set("capacity")}
@@ -168,13 +181,20 @@ export function BranchForm({
           </Select>
         </Field>
 
-        {/* The design's "Use the Lagos menu" checkbox goes here. Left out: it assumes the vendor sells food (spec, Decisions). */}
+        {/* The design's "Use the Lagos menu" checkbox goes here. Left out: the backend stores
+            useMainOfferings but nothing reads it yet. */}
 
         {needsVerification && (
           <div>
             <p className="text-sm font-medium text-warning">Verification required</p>
             <p className="mt-3 text-sm text-muted">Upload this branch&apos;s documents before publishing.</p>
           </div>
+        )}
+
+        {save.error && (
+          <p role="alert" className="text-sm text-red-600">
+            {errorMessage(save.error, "We couldn't save this branch. Try again.")}
+          </p>
         )}
 
         <div className="flex justify-end gap-3">
@@ -187,9 +207,10 @@ export function BranchForm({
           </button>
           <button
             type="submit"
-            className="rounded-md bg-brand px-4 py-2.5 text-[15px] font-medium text-white hover:bg-brand/90"
+            disabled={save.isPending}
+            className="rounded-md bg-brand px-4 py-2.5 text-[15px] font-medium text-white hover:bg-brand/90 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            Save branch
+            {save.isPending ? "Saving…" : "Save branch"}
           </button>
         </div>
       </form>
