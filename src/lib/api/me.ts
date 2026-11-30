@@ -40,6 +40,16 @@ export function useMe() {
   return me;
 }
 
+const levelRank: Record<AccessLevelCode, number> = { NONE: 0, VIEW: 1, EDIT: 2, FULL: 3 };
+
+// can("PAYMENTS") or can("LISTING", "EDIT"): whether the user's role allows that level on an area.
+// The same check the API makes (BRDRS-BACKEND vendorAccess), from /vendor/me → permissions.
+export function useCan() {
+  const { permissions } = useMe();
+  return (area: AccessArea, min: AccessLevelCode = "VIEW") =>
+    levelRank[permissions.find((p) => p.area === area)?.level ?? "NONE"] >= levelRank[min];
+}
+
 // There's no branch switcher, so the current branch is the user's first: the main branch when they can see it.
 export function useCurrentBranch() {
   const me = useMe();

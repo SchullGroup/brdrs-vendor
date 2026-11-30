@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { Plus } from "lucide-react";
 import { errorMessage } from "@/lib/api/client";
-import { useCurrentBranch } from "@/lib/api/me";
+import { useCan, useCurrentBranch } from "@/lib/api/me";
 import { useMenuItems, type Offering, type OfferingStatus } from "@/lib/api/offerings";
 import { formatDays, formatMoney } from "@/lib/format";
 import { roomTypeExamples, tourPackageExamples, weekdays, type Weekday } from "@/store/vendor-store";
@@ -29,18 +29,21 @@ function availability(item: Offering) {
 export function Products() {
   const branch = useCurrentBranch();
   const items = useMenuItems(branch?.id);
+  const can = useCan();
 
   return (
     <>
       <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
         <h1 className="text-[30px] leading-none font-semibold">Products &amp; Pricing</h1>
-        <Link
-          href="/listing/products/new"
-          className="flex items-center gap-2 rounded-md bg-brand px-4 py-2.5 text-[15px] font-medium text-white hover:bg-brand/90"
-        >
-          <Plus className="size-4" aria-hidden />
-          Add offering
-        </Link>
+        {can("LISTING", "EDIT") && (
+          <Link
+            href="/listing/products/new"
+            className="flex items-center gap-2 rounded-md bg-brand px-4 py-2.5 text-[15px] font-medium text-white hover:bg-brand/90"
+          >
+            <Plus className="size-4" aria-hidden />
+            Add offering
+          </Link>
+        )}
       </div>
 
       <div className="mt-6">

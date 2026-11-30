@@ -1,7 +1,7 @@
 import { SectionTabs } from "@/components/shell/section-tabs";
 
 const tabs = [
-  { href: "/insights", label: "Trends" },
+  { href: "/insights", label: "Trends", area: "PAYMENTS" as const },
   { href: "/insights/reviews", label: "Reviews" },
 ];
 

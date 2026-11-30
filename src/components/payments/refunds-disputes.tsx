@@ -4,7 +4,9 @@ import { useRef, useState } from "react";
 import Link from "next/link";
 import { CircleAlert, Upload, X } from "lucide-react";
 import { Field, Select, control, inputClass } from "@/components/listing/form-controls";
+import { ViewOnlyNote } from "@/components/shell/access";
 import { errorMessage } from "@/lib/api/client";
+import { useCan } from "@/lib/api/me";
 import {
   useCase,
   useCaseAction,
@@ -61,6 +63,8 @@ export function RefundsDisputes() {
           View transactions
         </Link>
       </div>
+
+      <ViewOnlyNote area="PAYMENTS" min="FULL" className="mt-4" />
 
       <section className={`mt-6 ${card}`}>
         {/* The design says "Open cases" but lists a refunded one too, so this lists every case, newest first. */}
@@ -229,6 +233,7 @@ function RefundDecision({
   onDecided: () => void;
 }) {
   const action = useCaseAction(refund.id);
+  const canDecide = useCan()("PAYMENTS", "FULL");
   const [amountText, setAmountText] = useState(refund.amount.toLocaleString("en-US"));
   const [reason, setReason] = useState(refund.reason);
   const [error, setError] = useState<string | null>(null);
@@ -276,6 +281,8 @@ function RefundDecision({
             ? `${m(refund.amount)} refunded to ${refund.guestName}. ${refund.refund.note}`
             : `Refund declined${refund.refund.declineReason ? `: ${refund.refund.declineReason}` : "."}`}
         </p>
+      ) : !canDecide ? (
+        <p className="mt-5 text-[15px] text-muted">Waiting for the business owner to issue or decline this refund.</p>
       ) : (
         <form onSubmit={handleSubmit} noValidate className="mt-5 flex flex-col gap-5">
           <div className="grid gap-5 sm:grid-cols-2">
@@ -377,6 +384,7 @@ function DisputeDecision({
   onDecided: () => void;
 }) {
   const action = useCaseAction(dispute.id);
+  const canDecide = useCan()("PAYMENTS", "FULL");
   const fileInput = useRef<HTMLInputElement>(null);
   const [response, setResponse] = useState("");
   const [files, setFiles] = useState<File[]>([]);
@@ -470,6 +478,8 @@ function DisputeDecision({
             )}
           </div>
         </div>
+      ) : !canDecide ? (
+        <p className="mt-5 text-[15px] text-muted">Waiting for the business owner to respond to or accept this dispute.</p>
       ) : (
         <form onSubmit={handleSubmit} noValidate className="mt-5 flex flex-col gap-5">
           {d.canRespond ? (

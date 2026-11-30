@@ -5,6 +5,7 @@ import { flushSync } from "react-dom";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { control, Field, inputClass, Select } from "@/components/listing/form-controls";
 import { SetupTabs } from "@/components/listing/setup-tabs";
+import { Editable, ViewOnlyNote } from "@/components/shell/access";
 import {
   useAddDateBlock,
   useAvailability,
@@ -43,16 +44,19 @@ export function AvailabilityPage() {
           <p role="status" className="text-sm text-success">
             {saved && "Availability saved"}
           </p>
-          <button
-            type="submit"
-            form="availability-form"
-            disabled={!availability.data || save.isPending}
-            className="rounded-md bg-brand px-4 py-2.5 text-[15px] font-medium text-white hover:bg-brand/90 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {save.isPending ? "Saving…" : "Save availability"}
-          </button>
+          <Editable area="LISTING" min="EDIT">
+            <button
+              type="submit"
+              form="availability-form"
+              disabled={!availability.data || save.isPending}
+              className="rounded-md bg-brand px-4 py-2.5 text-[15px] font-medium text-white hover:bg-brand/90 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {save.isPending ? "Saving…" : "Save availability"}
+            </button>
+          </Editable>
         </div>
       </div>
+      <ViewOnlyNote area="LISTING" min="EDIT" className="mt-4" />
       {save.error && (
         <p role="alert" className="mt-3 text-sm text-red-600 sm:text-right">
           {errorMessage(save.error, "We couldn't save availability. Try again.")}
@@ -85,22 +89,24 @@ export function AvailabilityPage() {
         // Two columns from xl: below that the table inventory needs the full width.
         <div className="mt-6 grid items-start gap-5 xl:grid-cols-[1fr_360px]">
           <div className="flex min-w-0 flex-col gap-5">
-            <CapacityForm
-              key={resets}
-              availability={availability.data}
-              onEdit={() => setSaved(false)}
-              onSubmit={async (values) => {
-                setSaved(false);
-                try {
-                  await save.mutateAsync(values);
-                } catch {
-                  return; // shown under the Save button
-                }
-                setResets((n) => n + 1);
-                setSaved(true);
-              }}
-            />
-            <BlockDates branchId={branchId} blocks={availability.data.blocks} />
+            <Editable area="LISTING" min="EDIT">
+              <CapacityForm
+                key={resets}
+                availability={availability.data}
+                onEdit={() => setSaved(false)}
+                onSubmit={async (values) => {
+                  setSaved(false);
+                  try {
+                    await save.mutateAsync(values);
+                  } catch {
+                    return; // shown under the Save button
+                  }
+                  setResets((n) => n + 1);
+                  setSaved(true);
+                }}
+              />
+              <BlockDates branchId={branchId} blocks={availability.data.blocks} />
+            </Editable>
           </div>
           <div className="flex flex-col gap-5">
             <DayCapacity branchId={branchId} note={availability.data.note} />

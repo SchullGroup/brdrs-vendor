@@ -5,7 +5,8 @@ import { flushSync } from "react-dom";
 import { control, Field, inputClass, Select } from "@/components/listing/form-controls";
 import { errorMessage } from "@/lib/api/client";
 import { useRespondToReview, useReviews, type Review, type ReviewFilter, type ReviewList } from "@/lib/api/insights";
-import { useMe } from "@/lib/api/me";
+import { useCan, useMe } from "@/lib/api/me";
+import { ViewOnlyNote } from "@/components/shell/access";
 import { formatDate } from "@/lib/format";
 
 const card = "rounded-lg border border-line bg-white p-4 sm:p-6";
@@ -57,6 +58,7 @@ export function Reviews() {
         )}
       </div>
 
+      <ViewOnlyNote area="LISTING" min="EDIT" className="mt-4" />
       {list.isError ? (
         <div role="alert" className={`mt-6 ${card}`}>
           <p className="text-[15px]">{errorMessage(list.error, "We couldn't load your reviews.")}</p>
@@ -184,6 +186,7 @@ function RatingSummary({ summary }: { summary: ReviewList["summary"] }) {
 }
 
 function ReviewCard({ review }: { review: Review }) {
+  const canRespond = useCan()("LISTING", "EDIT");
   const respond = useRespondToReview();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
@@ -241,25 +244,27 @@ function ReviewCard({ review }: { review: Review }) {
             </p>
             <p className="mt-2.5 text-sm leading-relaxed whitespace-pre-line">{review.response.text}</p>
           </div>
-          <div className="mt-5 flex flex-wrap items-center gap-4">
-            <button
-              ref={editButton}
-              type="button"
-              onClick={() => {
-                setDraft(review.response!.text);
-                setPosted(false);
-                setEditing(true);
-              }}
-              className={buttonClass}
-            >
-              Edit response<span className="sr-only"> to {review.authorName}</span>
-            </button>
-            <p role="status" className="text-sm text-success">
-              {posted && "Response posted"}
-            </p>
-          </div>
+          {canRespond && (
+            <div className="mt-5 flex flex-wrap items-center gap-4">
+              <button
+                ref={editButton}
+                type="button"
+                onClick={() => {
+                  setDraft(review.response!.text);
+                  setPosted(false);
+                  setEditing(true);
+                }}
+                className={buttonClass}
+              >
+                Edit response<span className="sr-only"> to {review.authorName}</span>
+              </button>
+              <p role="status" className="text-sm text-success">
+                {posted && "Response posted"}
+              </p>
+            </div>
+          )}
         </>
-      ) : (
+      ) : !canRespond ? null : (
         <form onSubmit={handleSubmit} noValidate className="mt-5">
           <Field id={id} label="Your public response" error={error || undefined}>
             <textarea

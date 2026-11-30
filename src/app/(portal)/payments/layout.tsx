@@ -1,3 +1,4 @@
+import { Restricted } from "@/components/shell/access";
 import { SectionTabs } from "@/components/shell/section-tabs";
 
 const tabs = [
@@ -10,9 +11,9 @@ const tabs = [
 
 export default function PaymentsLayout({ children }: LayoutProps<"/payments">) {
   return (
-    <>
+    <Restricted area="PAYMENTS">
       <SectionTabs label="Payments" tabs={tabs} />
       <div className="mt-7">{children}</div>
-    </>
+    </Restricted>
   );
 }

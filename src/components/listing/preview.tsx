@@ -9,6 +9,7 @@ import { errorMessage } from "@/lib/api/client";
 import { usePreview, type Preview as PreviewData } from "@/lib/api/listing";
 import { useCurrentBranch, useMe } from "@/lib/api/me";
 import { formatDate } from "@/lib/format";
+import { Editable, ViewOnlyNote } from "@/components/shell/access";
 import { weekdays, type Branch as WeekHours, type OpeningHours } from "@/store/vendor-store";
 import { Field, Select } from "./form-controls";
 import { toWeekHours } from "./hours-editor";
@@ -58,24 +59,27 @@ export function Preview() {
           <p role="status" className="order-last w-full text-sm text-success sm:order-first sm:w-auto">
             {message}
           </p>
-          {/* MOCK: every Listing tab already saves as it goes, so there's no draft to save. */}
-          <button type="button" className={buttonClass} disabled={!data} onClick={() => setMessage("Draft saved")}>
-            Save draft
-          </button>
-          <button
-            type="button"
-            className={primaryClass}
-            disabled={!data?.publish.canPublish || publish.isPending}
-            onClick={() => {
-              if (!data) return;
-              setMessage(null);
-              publish.mutate(data.branch.id, { onSuccess: () => setMessage("Changes published") });
-            }}
-          >
-            {publish.isPending ? "Publishing…" : "Publish changes"}
-          </button>
+          <Editable area="LISTING" min="EDIT">
+            {/* MOCK: every Listing tab already saves as it goes, so there's no draft to save. */}
+            <button type="button" className={buttonClass} disabled={!data} onClick={() => setMessage("Draft saved")}>
+              Save draft
+            </button>
+            <button
+              type="button"
+              className={primaryClass}
+              disabled={!data?.publish.canPublish || publish.isPending}
+              onClick={() => {
+                if (!data) return;
+                setMessage(null);
+                publish.mutate(data.branch.id, { onSuccess: () => setMessage("Changes published") });
+              }}
+            >
+              {publish.isPending ? "Publishing…" : "Publish changes"}
+            </button>
+          </Editable>
         </div>
       </div>
+      <ViewOnlyNote area="LISTING" min="EDIT" className="mt-4" />
 
       {publish.error && (
         <p role="alert" className="mt-4 text-sm text-red-600">
