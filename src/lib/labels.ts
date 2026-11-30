@@ -1,35 +1,9 @@
 import type { PayoutStatus } from "@/lib/api/payments";
 import type {
-  AlertChannel,
-  AlertEvent,
   Amenity,
   DiscoveryTag,
-  SupportRequest,
   Weekday,
 } from "@/store/vendor-store";
-
-// In the order screen 23 lists them.
-export const alertEventLabel: Record<AlertEvent, string> = {
-  booking_request: "New booking requests",
-  group_request: "Group booking requests",
-  cancellation_reply: "Cancellations & reschedule replies",
-  special_request: "Guest special requests",
-  payout_update: "Payout updates",
-  refund_dispute: "Refunds & disputes",
-  new_review: "New reviews",
-  verification_agreement: "Verification & agreement updates",
-};
-
-export const alertChannelLabel: Record<AlertChannel, string> = {
-  inApp: "In-app",
-  email: "Email",
-  sms: "SMS",
-};
-
-export const supportStatusLabel: Record<SupportRequest["status"], string> = {
-  open: "Open",
-  resolved: "Resolved",
-};
 
 export const payoutStatusLabel: Record<PayoutStatus, string> = {
   PENDING: "Pending",

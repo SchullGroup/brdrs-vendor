@@ -2,19 +2,29 @@
 
 import { useLayoutEffect, useState } from "react";
 import { flushSync } from "react-dom";
-import Link from "next/link";
 import { control, Field, inputClass, Select } from "@/components/listing/form-controls";
-import { alertChannelLabel, alertEventLabel } from "@/lib/labels";
-import { timeZones, useVendorStore, type AlertChannel, type AlertEvent, type VendorAlerts } from "@/store/vendor-store";
+import { errorMessage } from "@/lib/api/client";
+import {
+  useNotificationSettings,
+  useSaveNotificationSettings,
+  type AlertChannel,
+  type NotificationSettings,
+} from "@/lib/api/settings";
+import { timeZones } from "@/store/vendor-store";
 import { isEmail } from "./staff-form";
 
 const card = "rounded-lg border border-line bg-white p-4 sm:p-6";
-const channels = Object.keys(alertChannelLabel) as AlertChannel[];
-const events = Object.keys(alertEventLabel) as AlertEvent[];
+const buttonClass = "rounded-md border border-line bg-white px-4 py-2.5 text-[15px] font-medium hover:bg-subtle";
+const channels: { channel: AlertChannel; label: string }[] = [
+  { channel: "IN_APP", label: "In-app" },
+  { channel: "EMAIL", label: "Email" },
+  { channel: "SMS", label: "SMS" },
+];
 
 export function Notifications() {
-  const branchId = useVendorStore((s) => s.session.currentBranchId);
-  // Bumped on Save, so the form remounts with the stored values.
+  const settings = useNotificationSettings();
+  const save = useSaveNotificationSettings();
+  // Bumped on Save, so the form remounts with the saved values.
   const [resets, setResets] = useState(0);
   const [saved, setSaved] = useState(false);
   // Next keeps this page alive while hidden (docs: guides/preserving-ui-state); a "saved" from before would be stale.
@@ -28,9 +38,10 @@ export function Notifications() {
           <button
             type="submit"
             form="notifications-form"
-            className="rounded-md bg-brand px-4 py-2.5 text-[15px] font-medium text-white hover:bg-brand/90"
+            disabled={!settings.data || save.isPending}
+            className="rounded-md bg-brand px-4 py-2.5 text-[15px] font-medium text-white hover:bg-brand/90 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            Save preferences
+            {save.isPending ? "Saving…" : "Save preferences"}
           </button>
           {/* After the button in the DOM, so while empty its gap doesn't indent the button on phones. */}
           <p role="status" className="text-sm text-success sm:order-first">
@@ -39,61 +50,100 @@ export function Notifications() {
         </div>
       </div>
 
-      <NotificationsForm
-        key={`${branchId}-${resets}`}
-        branchId={branchId}
-        onEdit={() => setSaved(false)}
-        onSaved={() => {
-          setResets((n) => n + 1);
-          setSaved(true);
-        }}
-      />
+      {settings.isError ? (
+        <div role="alert" className={`mt-6 ${card}`}>
+          <p className="text-[15px]">{errorMessage(settings.error, "We couldn't load your notification settings.")}</p>
+          <button type="button" onClick={() => settings.refetch()} className={`mt-4 ${buttonClass}`}>
+            Try again
+          </button>
+        </div>
+      ) : !settings.data ? (
+        <p role="status" className="mt-6 text-[15px] text-muted">
+          Loading notification settings…
+        </p>
+      ) : (
+        <NotificationsForm
+          key={resets}
+          settings={settings.data}
+          save={save}
+          onEdit={() => setSaved(false)}
+          onSaved={() => {
+            setResets((n) => n + 1);
+            setSaved(true);
+          }}
+        />
+      )}
     </>
   );
 }
 
 type Errors = Partial<Record<"email" | "phone", string>>;
 
-// "+2348005550142" → "800 555 0142", the digits after +234
-const nationalNumber = (phone: string) => phone.slice(4).replace(/^(\d{3})(\d{3})(\d{4})$/, "$1 $2 $3");
-
-function NotificationsForm({ branchId, onEdit, onSaved }: { branchId: string; onEdit: () => void; onSaved: () => void }) {
-  const stored = useVendorStore((s) => s.vendorAlerts[branchId]);
-  const saveVendorAlerts = useVendorStore((s) => s.saveVendorAlerts);
-  const [alerts, setAlerts] = useState(stored);
-  const [phone, setPhone] = useState(() => nationalNumber(stored.smsPhone));
+function NotificationsForm({
+  settings,
+  save,
+  onEdit,
+  onSaved,
+}: {
+  settings: NotificationSettings;
+  save: ReturnType<typeof useSaveNotificationSettings>;
+  onEdit: () => void;
+  onSaved: () => void;
+}) {
+  const [events, setEvents] = useState(settings.events);
+  const [email, setEmail] = useState(settings.delivery.email ?? "");
+  const [phone, setPhone] = useState(settings.delivery.smsPhone ?? "");
+  const [timeZone, setTimeZone] = useState(settings.delivery.timeZone);
+  const [urgent, setUrgent] = useState(settings.delivery.urgentAlertsImmediate);
   const [errors, setErrors] = useState<Errors>({});
+  // A saved time zone stays in the list even when it isn't one of ours.
+  const zones = timeZones.some((tz) => tz.id === timeZone) ? timeZones : [{ id: timeZone, label: timeZone }, ...timeZones];
 
-  function change(patch: Partial<VendorAlerts>) {
-    setAlerts((a) => ({ ...a, ...patch }));
-    onEdit();
+  function edit<T>(set: (value: T) => void) {
+    return (value: T) => {
+      set(value);
+      onEdit();
+    };
   }
-  function toggle(event: AlertEvent, channel: AlertChannel) {
-    const current = alerts.events[event];
-    change({ events: { ...alerts.events, [event]: { ...current, [channel]: !current[channel] } } });
+  function toggle(key: string, channel: AlertChannel) {
+    setEvents((all) =>
+      all.map((e) => (e.key === key ? { ...e, channels: { ...e.channels, [channel]: !e.channels[channel] } } : e)),
+    );
+    onEdit();
   }
 
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const email = alerts.email.trim();
-    const digits = phone.replace(/\s/g, "").replace(/^0(?=\d{10}$)/, "");
-    const uses = (channel: AlertChannel) => events.some((event) => alerts.events[event][channel]);
-    // Each is needed only while an alert uses it, but must be valid once entered.
+    const address = email.trim();
+    const number = phone.replace(/[\s()-]/g, "");
+    const usesSms = events.some((event) => event.channels.SMS);
     const found: Errors = {};
-    if ((email || uses("email")) && !isEmail(email)) found.email = "Enter an email address, like name@example.com.";
-    if ((digits || uses("sms")) && !/^\d{10}$/.test(digits)) found.phone = "Enter the 10 digits after +234.";
+    // Empty sends email alerts to the sign-in email.
+    if (address && !isEmail(address)) found.email = "Enter an email address, like name@example.com.";
+    if (number && !/^\+?[1-9]\d{6,14}$/.test(number)) found.phone = "Enter the number with its country code, like +234 800 555 0142.";
+    else if (!number && usesSms) found.phone = "Add an SMS phone number, or turn off SMS alerts.";
     // Render the errors now, so focus can move to the first one.
     flushSync(() => setErrors(found));
     if (Object.keys(found).length > 0) {
       e.currentTarget.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
       return;
     }
-    saveVendorAlerts(branchId, { ...alerts, email, smsPhone: digits && `+234${digits}` });
-    onSaved();
+    save.mutate(
+      {
+        events: Object.fromEntries(events.map((event) => [event.key, event.channels])),
+        delivery: { email: address || null, smsPhone: number || null, timeZone, urgentAlertsImmediate: urgent },
+      },
+      { onSuccess: onSaved },
+    );
   }
 
   return (
     <form id="notifications-form" noValidate onSubmit={handleSubmit} className="mt-6 flex flex-col gap-5">
+      {save.error && (
+        <p role="alert" className="text-sm text-red-600">
+          {errorMessage(save.error, "We couldn't save your preferences. Try again.")}
+        </p>
+      )}
       <section className={card}>
         <h2 className="text-lg font-semibold">Notifications for your team</h2>
 
@@ -103,8 +153,8 @@ function NotificationsForm({ branchId, onEdit, onSaved }: { branchId: string; on
             <tr>
               <th className="px-4 py-3 font-normal">Event</th>
               {channels.map((c) => (
-                <th key={c} className="w-36 px-4 py-3 font-normal">
-                  {alertChannelLabel[c]}
+                <th key={c.channel} className="w-36 px-4 py-3 font-normal">
+                  {c.label}
                 </th>
               ))}
             </tr>
@@ -112,22 +162,22 @@ function NotificationsForm({ branchId, onEdit, onSaved }: { branchId: string; on
           <tbody className="flex flex-col gap-3 md:table-row-group">
             {events.map((event) => (
               <tr
-                key={event}
+                key={event.key}
                 className="flex flex-col gap-3 rounded-md border border-line p-4 md:table-row md:rounded-none md:border-0 md:border-b md:p-0"
               >
                 <th scope="row" className="font-medium md:px-4 md:py-3.5 md:font-normal">
-                  {alertEventLabel[event]}
+                  {event.label}
                 </th>
-                {channels.map((channel) => (
+                {channels.map(({ channel, label }) => (
                   <td key={channel} className="flex items-center justify-between md:table-cell md:px-4 md:py-3.5">
                     {/* No column header on the card, so name the channel. */}
                     <span aria-hidden className="text-sm text-muted md:hidden">
-                      {alertChannelLabel[channel]}
+                      {label}
                     </span>
                     <Switch
-                      label={`${alertEventLabel[event]} by ${alertChannelLabel[channel]}`}
-                      checked={alerts.events[event][channel]}
-                      onChange={() => toggle(event, channel)}
+                      label={`${event.label} by ${label}`}
+                      checked={event.channels[channel]}
+                      onChange={() => toggle(event.key, channel)}
                     />
                   </td>
                 ))}
@@ -147,46 +197,34 @@ function NotificationsForm({ branchId, onEdit, onSaved }: { branchId: string; on
                 {...control("alert-email", errors.email)}
                 type="email"
                 autoComplete="email"
+                maxLength={150}
                 className={inputClass}
-                value={alerts.email}
-                onChange={(e) => change({ email: e.target.value })}
+                value={email}
+                onChange={(e) => edit(setEmail)(e.target.value)}
               />
             </Field>
             <Field id="alert-phone" label="SMS phone" error={errors.phone}>
-              <div className="relative">
-                <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-[15px]" aria-hidden>
-                  +234
-                </span>
-                <input
-                  {...control("alert-phone", errors.phone)}
-                  type="tel"
-                  inputMode="numeric"
-                  autoComplete="tel-national"
-                  className={`${inputClass} pl-14`}
-                  value={phone}
-                  onChange={(e) => {
-                    setPhone(e.target.value);
-                    onEdit();
-                  }}
-                />
-              </div>
+              <input
+                {...control("alert-phone", errors.phone)}
+                type="tel"
+                autoComplete="tel"
+                placeholder="+234 800 555 0142"
+                className={inputClass}
+                value={phone}
+                onChange={(e) => edit(setPhone)(e.target.value)}
+              />
+              {!errors.phone && <p className="mt-1.5 text-sm text-muted">{settings.notes.sms}</p>}
             </Field>
           </div>
-          <p className="mt-5 text-sm text-muted">
-            These preferences are for vendor alerts. Guest confirmations and reminders are managed in{" "}
-            <Link href="/bookings/policies" className="text-brand hover:underline">
-              Booking Policies &amp; Messages
-            </Link>
-            .
-          </p>
+          <p className="mt-5 text-sm text-muted">{settings.notes.delivery}</p>
         </section>
 
         <section className={card}>
           <h2 className="text-lg font-semibold">Delivery schedule</h2>
           <div className="mt-5">
             <Field id="alert-time-zone" label="Time zone">
-              <Select id="alert-time-zone" value={alerts.timeZone} onChange={(e) => change({ timeZone: e.target.value })}>
-                {timeZones.map((tz) => (
+              <Select id="alert-time-zone" value={timeZone} onChange={(e) => edit(setTimeZone)(e.target.value)}>
+                {zones.map((tz) => (
                   <option key={tz.id} value={tz.id}>
                     {tz.label}
                   </option>
@@ -198,15 +236,9 @@ function NotificationsForm({ branchId, onEdit, onSaved }: { branchId: string; on
             <span id="urgent-alerts" className="text-[15px]">
               Send urgent booking alerts immediately
             </span>
-            <Switch
-              labelledBy="urgent-alerts"
-              checked={alerts.urgentImmediately}
-              onChange={() => change({ urgentImmediately: !alerts.urgentImmediately })}
-            />
+            <Switch labelledBy="urgent-alerts" checked={urgent} onChange={() => edit(setUrgent)(!urgent)} />
           </div>
-          <p className="mt-5 text-sm text-muted">
-            Other alerts are delivered as they occur. Notifications are scoped to your assigned branches.
-          </p>
+          <p className="mt-5 text-sm text-muted">{settings.notes.schedule}</p>
         </section>
       </div>
     </form>
