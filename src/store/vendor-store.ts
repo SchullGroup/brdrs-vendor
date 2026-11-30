@@ -428,7 +428,6 @@ type VendorState = {
   updateBranch: (id: string, edits: Partial<BranchEdits>) => void;
   addBranch: (input: BranchInput) => string; // returns the new branch's id
   submitDocument: (branchId: string, type: DocumentType, referenceNumber: string, file: File) => void;
-  saveMenuItem: (item: MenuItem) => void; // adds it, or replaces the stored item with its id
   updateStaff: (id: string, edits: StaffEdits) => void;
   inviteStaff: (email: string, role: Exclude<StaffRole, "owner">) => void;
   deactivateStaff: (id: string) => void;
@@ -514,13 +513,6 @@ export const useVendorStore = create<VendorState>()((set) => ({
         };
       }),
     })),
-  saveMenuItem: (item) =>
-    set((s) => {
-      const old = s.menuItems.find((m) => m.id === item.id);
-      // A replaced photo's file can't be shown any more.
-      if (old?.photo && old.photo.fileUrl !== item.photo?.fileUrl) URL.revokeObjectURL(old.photo.fileUrl);
-      return { menuItems: old ? s.menuItems.map((m) => (m.id === item.id ? item : m)) : [...s.menuItems, item] };
-    }),
   updateStaff: (id, edits) =>
     set((s) => ({
       staff: s.staff.map((m) => (m.id === id ? { ...m, ...edits } : m)),

@@ -2,17 +2,11 @@
 
 import Link from "next/link";
 import { Plus } from "lucide-react";
+import { errorMessage } from "@/lib/api/client";
+import { useCurrentBranch } from "@/lib/api/me";
+import { useMenuItems, type Offering, type OfferingStatus } from "@/lib/api/offerings";
 import { formatDays, formatMoney } from "@/lib/format";
-import { menuCategoryLabel, menuItemStatusLabel } from "@/lib/labels";
-import {
-  pricedPerGuest,
-  roomTypeExamples,
-  selectCurrentBranch,
-  tourPackageExamples,
-  useVendorStore,
-  weekdays,
-  type MenuItem,
-} from "@/store/vendor-store";
+import { roomTypeExamples, tourPackageExamples, weekdays, type Weekday } from "@/store/vendor-store";
 import { SetupTabs } from "./setup-tabs";
 
 const cell = "md:px-4 md:py-3.5";
@@ -21,16 +15,20 @@ const headCell = "px-4 py-3 font-normal";
 const rowClass =
   "grid grid-cols-2 gap-x-4 gap-y-2 rounded-md border border-line p-4 md:table-row md:rounded-none md:border-0 md:border-t md:p-0";
 
+const statusLabel: Record<OfferingStatus, string> = { ACTIVE: "Active", DRAFT: "Draft", ARCHIVED: "Archived" };
+
 // "40 portions / day", "32 guests / slot", or "Sat–Sun · 32 guests / slot" if not served every day.
-function availability(item: MenuItem) {
-  const limit = pricedPerGuest(item.category) ? `${item.limit} guests / slot` : `${item.limit} portions / day`;
-  return item.days.length === weekdays.length ? limit : `${formatDays(item.days)} · ${limit}`;
+function availability(item: Offering) {
+  const days = item.availableDays.map((d) => d.toLowerCase() as Weekday);
+  const limit =
+    item.capacity === null ? null : item.priceUnit === "PER_GUEST" ? `${item.capacity} guests / slot` : `${item.capacity} portions / day`;
+  const served = days.length === weekdays.length || days.length === 0 ? null : formatDays(days);
+  return [served, limit].filter(Boolean).join(" · ") || "—";
 }
 
 export function Products() {
-  const branch = useVendorStore(selectCurrentBranch);
-  const allItems = useVendorStore((s) => s.menuItems);
-  const items = allItems.filter((m) => m.branchId === branch?.id);
+  const branch = useCurrentBranch();
+  const items = useMenuItems(branch?.id);
 
   return (
     <>
@@ -62,7 +60,22 @@ export function Products() {
           {branch && <p className="text-[15px] font-medium text-brand">NGN · {branch.name}</p>}
         </div>
 
-        {items.length === 0 ? (
+        {items.isError ? (
+          <div role="alert" className="mt-5 rounded-md border border-line p-4">
+            <p className="text-[15px]">{errorMessage(items.error, "We couldn't load your menu.")}</p>
+            <button
+              type="button"
+              onClick={() => items.refetch()}
+              className="mt-4 rounded-md border border-line bg-white px-4 py-2.5 text-[15px] font-medium hover:bg-subtle"
+            >
+              Try again
+            </button>
+          </div>
+        ) : !items.data ? (
+          <p role="status" className="mt-5 text-[15px] text-muted">
+            Loading your menu…
+          </p>
+        ) : items.data.length === 0 ? (
           <p className="mt-5 rounded-md border border-line p-4 text-[15px] text-muted">
             No offerings yet. Add your first dish or set menu.
           </p>
@@ -82,14 +95,14 @@ export function Products() {
                 </tr>
               </thead>
               <tbody className="flex flex-col gap-3 md:table-row-group">
-                {items.map((item) => (
+                {items.data.map((item) => (
                   <tr key={item.id} className={rowClass}>
                     <td className={`col-span-2 font-medium md:font-normal ${cell}`}>{item.name}</td>
-                    <td className={`text-muted md:text-ink ${cell}`}>{menuCategoryLabel[item.category]}</td>
-                    <td className={`text-right md:text-left ${cell}`}>{formatMoney(item.price)}</td>
+                    <td className={`text-muted md:text-ink ${cell}`}>{item.category ?? "—"}</td>
+                    <td className={`text-right md:text-left ${cell}`}>{formatMoney(item.price, item.currency)}</td>
                     <td className={`col-span-2 ${cell}`}>{availability(item)}</td>
-                    <td className={`text-sm ${item.status === "active" ? "text-success" : "text-muted"} ${cell}`}>
-                      {menuItemStatusLabel[item.status]}
+                    <td className={`text-sm ${item.status === "ACTIVE" ? "text-success" : "text-muted"} ${cell}`}>
+                      {statusLabel[item.status]}
                     </td>
                     <td className={`text-right md:text-left ${cell}`}>
                       <Link href={`/listing/products/edit?id=${item.id}`} className="hover:text-brand">

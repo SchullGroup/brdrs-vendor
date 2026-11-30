@@ -5,38 +5,37 @@ import { flushSync } from "react-dom";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ImageIcon, Upload } from "lucide-react";
-import { dietaryTagLabel, menuCategoryLabel, weekdayLabel, weekdayShortLabel } from "@/lib/labels";
-import {
-  pricedPerGuest,
-  roomTypeExamples,
-  tourPackageExamples,
-  useVendorStore,
-  weekdays,
-  type DietaryTag,
-  type MenuCategory,
-  type MenuItem,
-  type Weekday,
-} from "@/store/vendor-store";
+import { ApiError, errorMessage } from "@/lib/api/client";
+import type { Day } from "@/lib/api/listing";
+import { useCurrentBranch, useMe } from "@/lib/api/me";
+import { useOffering, useSaveMenuItem, type MenuItemInput, type Offering } from "@/lib/api/offerings";
+import { weekdayLabel, weekdayShortLabel } from "@/lib/labels";
+import { uploadFile, UploadError } from "@/lib/upload";
+import { roomTypeExamples, tourPackageExamples, weekdays, type Weekday } from "@/store/vendor-store";
 import { control, Field, inputClass, Select } from "./form-controls";
 import { SetupTabs } from "./setup-tabs";
 
 const buttonClass = "rounded-md border border-line bg-white px-4 py-2.5 text-[15px] font-medium hover:bg-subtle";
 const checkboxClass = "size-4 shrink-0 accent-brand";
 
-// /listing/products/edit?id=jollof-rice-bowl
+// The backend stores the category as free text. A saved category outside this list is kept.
+const categories = ["Starter", "Main course", "Set menu", "Dessert", "Drinks"];
+// Set menus are priced and limited per guest; everything else per portion (screen 04's footnote).
+const perGuestCategory = "Set menu";
+
+const dietaryTags = [
+  { key: "vegetarian", label: "Vegetarian" },
+  { key: "glutenFree", label: "Gluten-free" },
+  { key: "spicy", label: "Spicy" },
+] as const;
+type DietaryTag = (typeof dietaryTags)[number]["key"];
+
+// /listing/products/edit?id=<offering uuid>
 export function EditOffering() {
-  return <OfferingEditor itemId={useSearchParams().get("id") ?? ""} />;
-}
+  const id = useSearchParams().get("id") ?? "";
+  const offering = useOffering(id);
 
-export function OfferingEditor({ itemId }: { itemId: string | null }) {
-  const item = useVendorStore((s) => s.menuItems.find((m) => m.id === itemId));
-  const router = useRouter();
-  // Bumped on Save and Cancel. Next keeps this page alive after leaving it
-  // (docs: guides/preserving-ui-state), so the next visit starts from the stored values.
-  const [resets, setResets] = useState(0);
-
-  // An item added this session is gone after a reload.
-  if (itemId !== null && !item) {
+  if (id === "" || (offering.error instanceof ApiError && offering.error.status === 404)) {
     return (
       <>
         <h1 className="text-[30px] leading-none font-semibold">Offering not found</h1>
@@ -47,6 +46,31 @@ export function OfferingEditor({ itemId }: { itemId: string | null }) {
       </>
     );
   }
+  if (offering.isError) {
+    return (
+      <div role="alert">
+        <p className="text-[15px]">{errorMessage(offering.error, "We couldn't load this offering.")}</p>
+        <button type="button" onClick={() => offering.refetch()} className={`mt-4 ${buttonClass}`}>
+          Try again
+        </button>
+      </div>
+    );
+  }
+  if (!offering.data) {
+    return (
+      <p role="status" className="text-[15px] text-muted">
+        Loading the offering…
+      </p>
+    );
+  }
+  return <OfferingEditor item={offering.data} />;
+}
+
+export function OfferingEditor({ item }: { item: Offering | null }) {
+  const router = useRouter();
+  // Bumped on Save and Cancel. Next keeps this page alive after leaving it
+  // (docs: guides/preserving-ui-state), so the next visit starts from the saved values.
+  const [resets, setResets] = useState(0);
 
   function done() {
     setResets((n) => n + 1);
@@ -77,23 +101,24 @@ export function OfferingEditor({ itemId }: { itemId: string | null }) {
       </div>
 
       {/* The edit page stays mounted while ?id= changes, so a new id needs a fresh form. */}
-      <OfferingForm key={`${itemId}-${resets}`} item={item ?? null} onDone={done} />
+      <OfferingForm key={`${item?.id}-${resets}`} item={item} onDone={done} />
     </>
   );
 }
 
 type Values = {
   name: string;
-  category: MenuCategory;
+  category: string;
   description: string;
   price: string;
   limit: string;
-  branchId: string;
+  branchId: string; // "" = all branches
   days: Weekday[];
   preOrder: boolean;
   showOnMenu: boolean;
   allergens: string;
   dietary: DietaryTag[];
+  imageUrl: string | null;
 };
 
 type Errors = Partial<Record<"name" | "price" | "limit" | "days", string>>;
@@ -103,7 +128,7 @@ const parsePrice = (price: string) => Number(price.replace(/[,\s]/g, ""));
 
 function validate(v: Values): Errors {
   const errors: Errors = {};
-  if (!v.name.trim()) errors.name = "Enter the item name.";
+  if (v.name.trim().length < 2) errors.name = "Enter the item name.";
   if (!/^\d+$/.test(v.price.replace(/[,\s]/g, "")) || parsePrice(v.price) < 1)
     errors.price = "Enter a price in whole naira, like 6,500.";
   if (!/^\d+$/.test(v.limit) || Number(v.limit) < 1) errors.limit = "Enter at least 1.";
@@ -111,50 +136,78 @@ function validate(v: Values): Errors {
   return errors;
 }
 
+function toInput(v: Values): MenuItemInput {
+  return {
+    name: v.name.trim(),
+    category: v.category || null,
+    description: v.description.trim() || null,
+    price: parsePrice(v.price),
+    priceUnit: v.category === perGuestCategory ? "PER_GUEST" : "PER_PORTION",
+    imageUrl: v.imageUrl,
+    capacity: Number(v.limit),
+    availableDays: weekdays.filter((d) => v.days.includes(d)).map((d) => d.toUpperCase() as Day), // in week order
+    allowPreOrder: v.preOrder,
+    // The design has one checkbox, so it sets both: draft items stay off the public menu.
+    showOnPublic: v.showOnMenu,
+    status: v.showOnMenu ? "ACTIVE" : "DRAFT",
+    branchId: v.branchId || null,
+    details: {
+      allergens: v.allergens.trim(),
+      vegetarian: v.dietary.includes("vegetarian"),
+      glutenFree: v.dietary.includes("glutenFree"),
+      spicy: v.dietary.includes("spicy"),
+    },
+  };
+}
+
 // Same rules as the Photos tab.
 const imageTypes = ["image/jpeg", "image/png"];
 const maxImageSize = 10 * 1024 * 1024;
 
-function OfferingForm({ item, onDone }: { item: MenuItem | null; onDone: () => void }) {
-  const currentBranchId = useVendorStore((s) => s.session.currentBranchId);
-  const branches = useVendorStore((s) => s.branches);
-  const saveMenuItem = useVendorStore((s) => s.saveMenuItem);
+function OfferingForm({ item, onDone }: { item: Offering | null; onDone: () => void }) {
+  const { branches } = useMe();
+  const currentBranchId = useCurrentBranch()?.id ?? "";
+  const save = useSaveMenuItem();
 
   const [values, setValues] = useState<Values>(() => ({
     name: item?.name ?? "",
-    category: item?.category ?? "main_course",
+    category: item ? (item.category ?? "") : "Main course",
     description: item?.description ?? "",
     price: item ? item.price.toLocaleString("en-US") : "",
-    limit: item ? String(item.limit) : "",
-    branchId: item?.branchId ?? currentBranchId,
-    days: item?.days ?? weekdays,
-    preOrder: item?.preOrder ?? false,
-    showOnMenu: item ? item.status === "active" : true,
-    allergens: item?.allergens ?? "",
-    dietary: item?.dietary ?? [],
+    limit: item?.capacity != null ? String(item.capacity) : "",
+    branchId: item ? (item.branchId ?? "") : currentBranchId,
+    days: item ? item.availableDays.map((d) => d.toLowerCase() as Weekday) : weekdays,
+    preOrder: item?.allowPreOrder ?? false,
+    showOnMenu: item ? item.status === "ACTIVE" && item.showOnPublic : true,
+    allergens: item?.details.allergens ?? "",
+    dietary: dietaryTags.filter((t) => item?.details[t.key]).map((t) => t.key),
+    imageUrl: item?.imageUrl ?? null,
   }));
   const [errors, setErrors] = useState<Errors>({});
-  const [photo, setPhoto] = useState(item?.photo ?? null);
+  const [uploadPercent, setUploadPercent] = useState<number | null>(null);
   const [photoError, setPhotoError] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
 
-  // Files picked in this draft. Save and Cancel release the ones that aren't kept.
-  const created = useRef<string[]>([]);
-  const releaseUnsaved = (kept?: string) =>
-    created.current.filter((u) => u !== kept).forEach((u) => URL.revokeObjectURL(u));
-
-  const perGuest = pricedPerGuest(values.category);
+  const perGuest = values.category === perGuestCategory;
+  const currency = item?.currency ?? "NGN";
+  const categoryOptions = categories.includes(values.category) ? categories : [values.category, ...categories];
   const change = (patch: Partial<Values>) => setValues((v) => ({ ...v, ...patch }));
-  const set = (key: "name" | "description" | "price" | "limit" | "branchId" | "allergens") =>
+  const set = (key: "name" | "category" | "description" | "price" | "limit" | "branchId" | "allergens") =>
     (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => change({ [key]: e.target.value });
 
-  function pickPhoto(file: File) {
+  async function pickPhoto(file: File) {
     if (!imageTypes.includes(file.type)) return setPhotoError("Choose a JPG or PNG file.");
     if (file.size > maxImageSize) return setPhotoError("Photos can be up to 10 MB.");
-    const url = URL.createObjectURL(file);
-    created.current.push(url);
-    setPhoto({ fileName: file.name, fileSize: file.size, fileUrl: url });
     setPhotoError("");
+    setUploadPercent(0);
+    try {
+      const url = await uploadFile(file, { folder: "vendorOfferings", onProgress: setUploadPercent });
+      change({ imageUrl: url });
+    } catch (error) {
+      setPhotoError(error instanceof UploadError ? error.message : "The upload failed. Try again.");
+    } finally {
+      setUploadPercent(null);
+    }
   }
 
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
@@ -166,25 +219,10 @@ function OfferingForm({ item, onDone }: { item: MenuItem | null; onDone: () => v
       e.currentTarget.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
       return;
     }
-
-    releaseUnsaved(photo?.fileUrl);
-    saveMenuItem({
-      id: item?.id ?? `item-${crypto.randomUUID()}`,
-      branchId: values.branchId,
-      name: values.name.trim(),
-      category: values.category,
-      description: values.description.trim(),
-      price: parsePrice(values.price),
-      limit: Number(values.limit),
-      days: weekdays.filter((d) => values.days.includes(d)), // in week order
-      preOrder: values.preOrder,
-      status: values.showOnMenu ? "active" : "draft",
-      allergens: values.allergens.trim(),
-      dietary: values.dietary,
-      photo,
-    });
-    onDone();
+    save.mutate({ id: item?.id ?? null, input: toInput(values) }, { onSuccess: onDone });
   }
+
+  const uploading = uploadPercent !== null;
 
   return (
     <form noValidate onSubmit={handleSubmit} className="mt-6">
@@ -195,17 +233,19 @@ function OfferingForm({ item, onDone }: { item: MenuItem | null; onDone: () => v
             <div className="mt-5 flex flex-col gap-5">
               <div className="grid gap-5 sm:grid-cols-2">
                 <Field id="item-name" label="Item name" error={errors.name}>
-                  <input {...control("item-name", errors.name)} className={inputClass} value={values.name} onChange={set("name")} />
+                  <input
+                    {...control("item-name", errors.name)}
+                    maxLength={120}
+                    className={inputClass}
+                    value={values.name}
+                    onChange={set("name")}
+                  />
                 </Field>
                 <Field id="item-category" label="Category">
-                  <Select
-                    id="item-category"
-                    value={values.category}
-                    onChange={(e) => change({ category: e.target.value as MenuCategory })}
-                  >
-                    {Object.entries(menuCategoryLabel).map(([value, label]) => (
-                      <option key={value} value={value}>
-                        {label}
+                  <Select id="item-category" value={values.category} onChange={set("category")}>
+                    {categoryOptions.map((c) => (
+                      <option key={c} value={c}>
+                        {c || "No category"}
                       </option>
                     ))}
                   </Select>
@@ -216,6 +256,7 @@ function OfferingForm({ item, onDone }: { item: MenuItem | null; onDone: () => v
                 <textarea
                   id="item-description"
                   rows={3}
+                  maxLength={1000}
                   className="field-sizing-content min-h-24 w-full rounded-md border border-line bg-white px-3 py-2.5 text-[15px]"
                   value={values.description}
                   onChange={set("description")}
@@ -232,10 +273,10 @@ function OfferingForm({ item, onDone }: { item: MenuItem | null; onDone: () => v
                     onChange={set("price")}
                   />
                 </Field>
-                {/* NGN only, and not stored (spec, Decisions). */}
+                {/* Not sent: new items are NGN (the backend's default), and the form doesn't change an item's currency. */}
                 <Field id="item-currency" label="Currency">
-                  <Select id="item-currency" defaultValue="NGN">
-                    <option value="NGN">NGN — Nigerian naira</option>
+                  <Select id="item-currency" defaultValue={currency}>
+                    <option value={currency}>{currency === "NGN" ? "NGN — Nigerian naira" : currency}</option>
                   </Select>
                 </Field>
               </div>
@@ -254,6 +295,7 @@ function OfferingForm({ item, onDone }: { item: MenuItem | null; onDone: () => v
                 </Field>
                 <Field id="item-branch" label="Available at">
                   <Select id="item-branch" value={values.branchId} onChange={set("branchId")}>
+                    <option value="">All branches</option>
                     {branches.map((b) => (
                       <option key={b.id} value={b.id}>
                         {b.name}
@@ -316,24 +358,30 @@ function OfferingForm({ item, onDone }: { item: MenuItem | null; onDone: () => v
             <h2 className="text-lg font-semibold">Dietary &amp; allergen notes</h2>
             <div className="mt-5 flex flex-col gap-5">
               <Field id="item-allergens" label="Allergens">
-                <input id="item-allergens" className={inputClass} value={values.allergens} onChange={set("allergens")} />
+                <input
+                  id="item-allergens"
+                  maxLength={500}
+                  className={inputClass}
+                  value={values.allergens}
+                  onChange={set("allergens")}
+                />
               </Field>
               <fieldset>
                 <legend className="sr-only">Dietary tags</legend>
                 <div className="flex flex-wrap gap-x-6 gap-y-3">
-                  {(Object.keys(dietaryTagLabel) as DietaryTag[]).map((tag) => (
-                    <label key={tag} className="flex items-center gap-3 text-[15px]">
+                  {dietaryTags.map(({ key, label }) => (
+                    <label key={key} className="flex items-center gap-3 text-[15px]">
                       <input
                         type="checkbox"
                         className={checkboxClass}
-                        checked={values.dietary.includes(tag)}
+                        checked={values.dietary.includes(key)}
                         onChange={(e) =>
                           change({
-                            dietary: e.target.checked ? [...values.dietary, tag] : values.dietary.filter((t) => t !== tag),
+                            dietary: e.target.checked ? [...values.dietary, key] : values.dietary.filter((t) => t !== key),
                           })
                         }
                       />
-                      {dietaryTagLabel[tag]}
+                      {label}
                     </label>
                   ))}
                 </div>
@@ -346,11 +394,10 @@ function OfferingForm({ item, onDone }: { item: MenuItem | null; onDone: () => v
           <section className="rounded-lg border border-line bg-white p-6">
             <h2 className="text-lg font-semibold">Item photo</h2>
             <div className="mt-5">
-              {photo ? (
-                // eslint-disable-next-line @next/next/no-img-element -- object URLs can't go through next/image
-                <img src={photo.fileUrl} alt={values.name.trim() || "Item photo"} className="aspect-5/3 w-full rounded-md object-cover" />
+              {values.imageUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element -- uploaded files live on the upload service's bucket
+                <img src={values.imageUrl} alt={values.name.trim() || "Item photo"} className="aspect-5/3 w-full rounded-md object-cover" />
               ) : (
-                // Seeded items have no photo (spec, Decisions).
                 <div className="grid aspect-5/3 w-full place-items-center rounded-md bg-subtle text-muted">
                   <ImageIcon className="size-8" aria-hidden />
                 </div>
@@ -370,11 +417,12 @@ function OfferingForm({ item, onDone }: { item: MenuItem | null; onDone: () => v
             />
             <button
               type="button"
+              disabled={uploading}
               onClick={() => fileInput.current?.click()}
-              className={`mt-5 flex items-center gap-2 ${buttonClass}`}
+              className={`mt-5 flex items-center gap-2 disabled:cursor-not-allowed disabled:opacity-60 ${buttonClass}`}
             >
               <Upload className="size-4" aria-hidden />
-              {photo ? "Replace photo" : "Upload photo"}
+              {uploading ? `Uploading… ${uploadPercent}%` : values.imageUrl ? "Replace photo" : "Upload photo"}
             </button>
             <p className="mt-2 text-[13px] text-muted">JPG or PNG, up to 10 MB</p>
             {photoError && (
@@ -388,19 +436,22 @@ function OfferingForm({ item, onDone }: { item: MenuItem | null; onDone: () => v
         </div>
       </div>
 
+      {save.error && (
+        <p role="alert" className="mt-6 text-right text-sm text-red-600">
+          {errorMessage(save.error, "We couldn't save this offering. Try again.")}
+        </p>
+      )}
+
       <div className="mt-6 flex justify-end gap-3">
-        <button
-          type="button"
-          onClick={() => {
-            releaseUnsaved();
-            onDone();
-          }}
-          className={buttonClass}
-        >
+        <button type="button" onClick={onDone} className={buttonClass}>
           Cancel
         </button>
-        <button type="submit" className="rounded-md bg-brand px-4 py-2.5 text-[15px] font-medium text-white hover:bg-brand/90">
-          Save offering
+        <button
+          type="submit"
+          disabled={uploading || save.isPending}
+          className="rounded-md bg-brand px-4 py-2.5 text-[15px] font-medium text-white hover:bg-brand/90 disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          {save.isPending ? "Saving…" : "Save offering"}
         </button>
       </div>
     </form>

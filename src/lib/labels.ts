@@ -6,12 +6,9 @@ import type {
   BranchStatus,
   CaseStatus,
   Currency,
-  DietaryTag,
   DiscoveryTag,
   DocumentStatus,
   DocumentType,
-  MenuCategory,
-  MenuItem,
   PaymentMethod,
   PaymentStatus,
   PayoutFrequency,
@@ -149,26 +146,6 @@ export const weekdayShortLabel: Record<Weekday, string> = {
   fri: "Fri",
   sat: "Sat",
   sun: "Sun",
-};
-
-export const menuCategoryLabel: Record<MenuCategory, string> = {
-  starter: "Starter",
-  main_course: "Main course",
-  set_menu: "Set menu",
-  dessert: "Dessert",
-  drinks: "Drinks",
-};
-
-export const menuItemStatusLabel: Record<MenuItem["status"], string> = {
-  active: "Active",
-  draft: "Draft",
-};
-
-// In the order screen 05 lists them.
-export const dietaryTagLabel: Record<DietaryTag, string> = {
-  vegetarian: "Vegetarian",
-  gluten_free: "Gluten-free",
-  spicy: "Spicy",
 };
 
 // In the order screen 03 lists them.
