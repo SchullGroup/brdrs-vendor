@@ -1,5 +1,4 @@
 import type {
-  AccessLevel,
   AlertChannel,
   AlertEvent,
   Amenity,
@@ -10,8 +9,6 @@ import type {
   PaymentStatus,
   PayoutFrequency,
   PayoutStatus,
-  StaffMember,
-  StaffRole,
   SupportRequest,
   VendorType,
   Weekday,
@@ -76,24 +73,6 @@ export const paymentStatusLabel: Record<PaymentStatus, string> = {
 export const paymentMethodLabel: Record<PaymentMethod, string> = {
   brdrs_wallet: "BRDRS wallet",
   card: "Card",
-};
-
-export const staffStatusLabel: Record<StaffMember["status"], string> = {
-  active: "Active",
-  invited: "Invited",
-};
-
-export const accessLevelLabel: Record<AccessLevel, string> = {
-  full: "Full",
-  edit: "Edit",
-  view: "View",
-  none: "No access",
-};
-
-export const staffRoleLabel: Record<StaffRole, string> = {
-  owner: "Owner",
-  manager: "Manager",
-  front_desk: "Front-desk",
 };
 
 export const vendorTypeLabel: Record<VendorType, string> = {

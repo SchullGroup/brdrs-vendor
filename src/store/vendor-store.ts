@@ -57,35 +57,11 @@ export type Branch = {
   status: BranchStatus;
   hours: Record<Weekday, OpeningHours | null>; // null = closed that day
   capacityPerSlot: number; // guests
-  managerId: string | null; // StaffMember.id
+  managerId: string | null;
   verifiedOn: string | null; // ISO date BRDRS approved the documents
   amenities: Amenity[];
   tags: DiscoveryTag[];
 };
-
-export type StaffRole = "owner" | "manager" | "front_desk";
-
-export type StaffMember = {
-  id: string;
-  name: string;
-  email: string;
-  role: StaffRole;
-  status: "active" | "invited";
-  branchIds: string[]; // ignored for owners, who see all branches
-};
-
-export type StaffEdits = Pick<StaffMember, "name" | "email" | "role" | "branchIds">;
-
-export type AccessLevel = "full" | "edit" | "view" | "none";
-
-// MOCK: BRDRS's fixed role permissions, as screen 09 shows them. Display only: nothing
-// in the portal enforces them yet.
-export const rolePermissions: { area: string; access: Record<StaffRole, AccessLevel> }[] = [
-  { area: "Bookings & guest requests", access: { owner: "full", manager: "full", front_desk: "full" } },
-  { area: "Listing & availability", access: { owner: "full", manager: "edit", front_desk: "view" } },
-  { area: "Payments & reports", access: { owner: "full", manager: "view", front_desk: "none" } },
-  { area: "Staff, bank & agreement", access: { owner: "full", manager: "none", front_desk: "none" } },
-];
 
 // Authorized while the booking is a request; captured when the vendor accepts;
 // released when they decline. A captured payment can later be disputed by the guest.
@@ -334,7 +310,6 @@ type VendorState = {
   session: Session;
   business: BusinessProfile;
   branches: Branch[];
-  staff: StaffMember[];
   reviews: Review[];
   vendorAlerts: Record<string, VendorAlerts>; // by branch id
   supportRequests: SupportRequest[]; // newest first
@@ -345,9 +320,6 @@ type VendorState = {
   payoutSettings: PayoutSettings;
   paymentCases: PaymentCase[];
   insights: Record<string, Insights>; // by branch id; missing = no data yet
-  updateStaff: (id: string, edits: StaffEdits) => void;
-  inviteStaff: (email: string, role: Exclude<StaffRole, "owner">) => void;
-  deactivateStaff: (id: string) => void;
   savePayoutSchedule: (schedule: PayoutSchedule) => void;
   saveBankAccount: (currency: Currency, account: BankAccount) => void;
   saveNgnDestination: (destination: PayoutSettings["ngnDestination"]) => void;
@@ -381,32 +353,12 @@ function weekStart(offsetWeeks: number) {
 
 const byWeekday = (counts: number[]) => Object.fromEntries(weekdays.map((d, i) => [d, counts[i]])) as Record<Weekday, number>;
 
-// A staff member who leaves, or stops being a manager, no longer manages any branch.
-const withoutManager = (branches: Branch[], staffId: string) =>
-  branches.map((b) => (b.managerId === staffId ? { ...b, managerId: null } : b));
-
 const noAvailability: Availability = { durationMinutes: 90, slots: { lunch: [], dinner: [] }, tables: [] };
 
 const allDays = (hours: OpeningHours) =>
   Object.fromEntries(weekdays.map((d) => [d, hours])) as Branch["hours"];
 
 export const useVendorStore = create<VendorState>()((set) => ({
-  updateStaff: (id, edits) =>
-    set((s) => ({
-      staff: s.staff.map((m) => (m.id === id ? { ...m, ...edits } : m)),
-      // Only managers can manage a branch (Locations lists managers only).
-      branches: edits.role === "manager" ? s.branches : withoutManager(s.branches, id),
-    })),
-  // New staff get the current branch; their name comes from the account they create.
-  inviteStaff: (email, role) =>
-    set((s) => ({
-      staff: [
-        ...s.staff,
-        { id: `staff-${crypto.randomUUID()}`, name: "", email, role, status: "invited", branchIds: [s.session.currentBranchId] },
-      ],
-    })),
-  deactivateStaff: (id) =>
-    set((s) => ({ staff: s.staff.filter((m) => m.id !== id), branches: withoutManager(s.branches, id) })),
   savePayoutSchedule: (schedule) => set((s) => ({ payoutSettings: { ...s.payoutSettings, schedule } })),
   saveBankAccount: (currency, account) =>
     set((s) => ({
@@ -797,12 +749,6 @@ export const useVendorStore = create<VendorState>()((set) => ({
       amenities: [],
       tags: [],
     },
-  ],
-  staff: [
-    { id: "olamide", name: "Olamide Samuel", email: "olamide@saharakitchen.com", role: "owner", status: "active", branchIds: [] },
-    { id: "tolu", name: "Tolu Adebayo", email: "tolu@saharakitchen.com", role: "manager", status: "active", branchIds: ["lagos-main"] },
-    { id: "ada", name: "Ada Okeke", email: "ada@saharakitchen.com", role: "front_desk", status: "active", branchIds: ["lagos-main"] },
-    { id: "chidi", name: "Chidi Nwosu", email: "chidi@saharakitchen.com", role: "front_desk", status: "invited", branchIds: ["lagos-main"] },
   ],
   // The pending batch's figures are the seeded captured payments in its period (SK-1039,
   // SK-1042, SK-1043) less the illustrative fee. The disputed SK-1040 is held out.
