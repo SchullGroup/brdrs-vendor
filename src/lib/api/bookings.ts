@@ -27,7 +27,7 @@ export type BookingListItem = {
   hasSpecialRequests: boolean;
 };
 
-type Pagination = { page: number; limit: number; total: number; totalPages: number };
+export type Pagination = { page: number; limit: number; total: number; totalPages: number };
 
 export type BookingList = {
   today: string;
@@ -189,13 +189,14 @@ export function useRescheduleOptions(id: string, date: string, time: string | nu
   });
 }
 
-// A decision changes the booking, the lists, the calendar and the overview.
+// A decision changes the booking, the lists, the calendar, the overview and the booking's payment.
 function useInvalidateBookings() {
   const queryClient = useQueryClient();
   return () =>
     Promise.all([
       queryClient.invalidateQueries({ queryKey: ["bookings"] }),
       queryClient.invalidateQueries({ queryKey: ["overview"] }),
+      queryClient.invalidateQueries({ queryKey: ["payments"] }),
     ]);
 }
 

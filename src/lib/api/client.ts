@@ -143,7 +143,8 @@ function refreshAccessToken(): Promise<string | null> {
   return refreshing;
 }
 
-async function request<T>(method: string, path: string, options: RequestOptions = {}): Promise<T> {
+// The successful response; throws ApiError for anything else.
+async function authorized(method: string, path: string, options: RequestOptions = {}) {
   const token = (options.auth ?? true) ? (getSession()?.accessToken ?? null) : null;
   let response = await send(method, path, options, token);
 
@@ -157,6 +158,11 @@ async function request<T>(method: string, path: string, options: RequestOptions 
   }
 
   if (!response.ok) throw await toApiError(response);
+  return response;
+}
+
+async function request<T>(method: string, path: string, options: RequestOptions = {}): Promise<T> {
+  const response = await authorized(method, path, options);
   const body = (await readBody(response)) as { data?: T } | null;
   return body?.data as T;
 }
@@ -172,4 +178,6 @@ export const api = {
   patch: <T = undefined>(path: string, body?: unknown, options?: Options) =>
     request<T>("PATCH", path, { ...options, body }),
   delete: <T = undefined>(path: string, options?: Options) => request<T>("DELETE", path, options),
+  // A file such as a CSV export, which comes as it is rather than in the envelope.
+  text: (path: string, options?: Options) => authorized("GET", path, options).then((r) => r.text()),
 };

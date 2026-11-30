@@ -16,7 +16,7 @@ function Card({ label, value, note }: { label: string; value: string; note: stri
 
 // The destination reads "GTBank · Sahara Kitchen Ltd · ending 4821 · NGN"; the card has room for the bank only.
 const payoutNote = (payout: OverviewPayout) => {
-  const status = payoutStatusLabel[payout.status.toLowerCase() as Lowercase<OverviewPayout["status"]>];
+  const status = payoutStatusLabel[payout.status];
   return payout.destination ? `${status} to ${payout.destination.split(" · ")[0]}` : status;
 };
 

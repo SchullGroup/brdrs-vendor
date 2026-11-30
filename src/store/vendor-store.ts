@@ -5,7 +5,6 @@ import { create } from "zustand";
 
 // "declined" isn't in the designs: it's where Decline request on 11 leaves a booking.
 export type BookingStatus = "requested" | "group_request" | "confirmed" | "no_show" | "declined";
-export type PayoutStatus = "pending" | "processing" | "completed";
 
 export type Session = {
   currentBranchId: string; // fixed to the main branch; no branch switcher
@@ -67,8 +66,6 @@ export type Branch = {
 // released when they decline. A captured payment can later be disputed by the guest.
 export type PaymentStatus = "authorized" | "captured" | "released" | "disputed";
 
-export type PaymentMethod = "brdrs_wallet" | "card";
-
 // MOCK: the designs' illustrative BRDRS fee, as a percentage of the booking value. It is not a
 // BRDRS commission policy: the real fee will come from BRDRS with each transaction. Always show
 // fees worked out from it as illustrative.
@@ -116,7 +113,6 @@ export type Booking = {
   requests: { dietary: string; accessibility: string; occasion: string }; // "" = none
   items: BookingItem[]; // the payment amount is their total
   payment: PaymentStatus;
-  paymentMethod: PaymentMethod;
   requestedAt: string; // ISO date-time the guest sent the request
   requestEmailDelivered: boolean;
   decidedAt: string | null; // ISO date-time the vendor accepted or declined
@@ -133,53 +129,12 @@ export type Availability = {
   tables: Table[];
 };
 
-// Where a payout goes: "Access Bank · Sahara Kitchen Ltd · Account ending 8821".
-export type PayoutAccount = { kind: "bank" | "mobile_money"; name: string; holder: string; last4: string };
-
-// A batch of captured payments for the bookings in its period, paid out together (NGN).
-export type Payout = {
-  id: string; // "PO-1002"
-  periodStart: string; // ISO dates, inclusive, by booking date
-  periodEnd: string;
-  gross: number; // whole naira
-  fee: number; // BRDRS fee; net = gross - fee
-  status: PayoutStatus;
-  queuedAt: string | null; // ISO date-times; null while pending
-  processingAt: string | null;
-  completesOn: string | null; // ISO date: expected while processing, paid on when completed; null while pending
-  account: PayoutAccount | null; // null while pending: it goes to the current NGN payout account
-};
-
 export type Currency = "NGN" | "USD";
 export const currencies: Currency[] = ["NGN", "USD"];
 
 // MOCK: placeholder lists until BRDRS lists the banks and wallets it pays out to.
 export const banks = ["Access Bank", "First Bank", "GTBank", "Kuda", "UBA", "Wema Bank", "Zenith Bank"];
 export const walletProviders = ["Moniepoint", "MTN MoMo", "OPay", "PalmPay"];
-
-export type BankAccount = {
-  bank: string;
-  holder: string;
-  accountNumber: string; // 10-digit NUBAN
-  verified: boolean; // BRDRS checks a new or changed account before paying into it
-};
-
-export type MobileWallet = { provider: string; phone: string; holder: string }; // phone "+2348123456789"; NGN only
-
-export type PayoutFrequency = "daily" | "weekly" | "monthly";
-
-export type PayoutSchedule = {
-  frequency: PayoutFrequency;
-  weekday: Weekday; // for weekly payouts
-  monthDay: number; // 1–28, for monthly payouts
-};
-
-export type PayoutSettings = {
-  schedule: PayoutSchedule;
-  bankAccounts: Partial<Record<Currency, BankAccount>>; // NGN is always linked
-  mobileWallet: MobileWallet | null;
-  ngnDestination: "bank" | "mobile_money"; // USD payouts always go to the USD bank account
-};
 
 // A file the vendor attached. fileUrl is an object URL, only for files picked this session.
 export type CaseFile = { fileName: string; fileSize: number; fileUrl: string | null };
@@ -316,14 +271,8 @@ type VendorState = {
   agreement: VendorAgreement;
   bookings: Booking[];
   availability: Record<string, Availability>; // by branch id
-  payouts: Payout[]; // newest first
-  payoutSettings: PayoutSettings;
   paymentCases: PaymentCase[];
   insights: Record<string, Insights>; // by branch id; missing = no data yet
-  savePayoutSchedule: (schedule: PayoutSchedule) => void;
-  saveBankAccount: (currency: Currency, account: BankAccount) => void;
-  saveNgnDestination: (destination: PayoutSettings["ngnDestination"]) => void;
-  linkMobileWallet: (wallet: MobileWallet) => void;
   issueRefund: (id: string, amount: number, reason: string) => void;
   declineRefund: (id: string) => void;
   respondToDispute: (id: string, response: string, evidence: CaseFile[]) => void;
@@ -359,13 +308,6 @@ const allDays = (hours: OpeningHours) =>
   Object.fromEntries(weekdays.map((d) => [d, hours])) as Branch["hours"];
 
 export const useVendorStore = create<VendorState>()((set) => ({
-  savePayoutSchedule: (schedule) => set((s) => ({ payoutSettings: { ...s.payoutSettings, schedule } })),
-  saveBankAccount: (currency, account) =>
-    set((s) => ({
-      payoutSettings: { ...s.payoutSettings, bankAccounts: { ...s.payoutSettings.bankAccounts, [currency]: account } },
-    })),
-  saveNgnDestination: (ngnDestination) => set((s) => ({ payoutSettings: { ...s.payoutSettings, ngnDestination } })),
-  linkMobileWallet: (mobileWallet) => set((s) => ({ payoutSettings: { ...s.payoutSettings, mobileWallet } })),
   issueRefund: (id, amount, reason) =>
     set((s) => ({
       paymentCases: s.paymentCases.map((c) =>
@@ -472,7 +414,6 @@ export const useVendorStore = create<VendorState>()((set) => ({
       requests: { dietary: "", accessibility: "", occasion: "" },
       items: [{ name: "Dinner set menu", quantity: 2, unit: "guest", unitPrice: 12000 }],
       payment: "captured",
-      paymentMethod: "brdrs_wallet",
       requestedAt: at(-6, "12:30"),
       requestEmailDelivered: true,
       decidedAt: at(-6, "13:05"),
@@ -490,7 +431,6 @@ export const useVendorStore = create<VendorState>()((set) => ({
       requests: { dietary: "", accessibility: "", occasion: "" },
       items: [{ name: "Jollof rice bowl", quantity: 4, unit: "portion", unitPrice: 6500 }],
       payment: "captured",
-      paymentMethod: "brdrs_wallet",
       requestedAt: at(-3, "10:05"),
       requestEmailDelivered: true,
       decidedAt: at(-3, "10:40"),
@@ -555,11 +495,9 @@ export const useVendorStore = create<VendorState>()((set) => ({
       decidedAt: null,
       group: { tripId: "GT-208", tripName: "Lagos Homecoming", organizer: "Amara Okafor", area: null, kitchenNote: "" },
     },
-  ] satisfies (Omit<Booking, "branchId" | "proposal" | "group" | "paymentMethod"> &
-    Partial<Pick<Booking, "group" | "paymentMethod">>)[]).map((b) => ({
+  ] satisfies (Omit<Booking, "branchId" | "proposal" | "group"> & Partial<Pick<Booking, "group">>)[]).map((b) => ({
     proposal: null,
     group: null,
-    paymentMethod: "card" as const,
     ...b,
     branchId: "lagos-main",
   })),
@@ -750,66 +688,6 @@ export const useVendorStore = create<VendorState>()((set) => ({
       tags: [],
     },
   ],
-  // The pending batch's figures are the seeded captured payments in its period (SK-1039,
-  // SK-1042, SK-1043) less the illustrative fee. The disputed SK-1040 is held out.
-  payouts: [
-    {
-      id: "PO-1009",
-      periodStart: lagosDate(-2),
-      periodEnd: lagosDate(0),
-      gross: 74000,
-      fee: 7400,
-      status: "pending",
-      queuedAt: null,
-      processingAt: null,
-      completesOn: null,
-      account: null,
-    },
-    {
-      id: "PO-1002",
-      periodStart: lagosDate(-9),
-      periodEnd: lagosDate(-3),
-      gross: 216000,
-      fee: 21600,
-      status: "processing",
-      queuedAt: at(-2, "09:00"),
-      processingAt: at(0, "08:00"),
-      completesOn: lagosDate(2),
-      account: { kind: "bank", name: "Access Bank", holder: "Sahara Kitchen Ltd", last4: "8821" },
-    },
-    {
-      id: "PO-0925",
-      periodStart: lagosDate(-16),
-      periodEnd: lagosDate(-10),
-      gross: 180000,
-      fee: 18000,
-      status: "completed",
-      queuedAt: at(-9, "09:00"),
-      processingAt: at(-7, "08:00"),
-      completesOn: lagosDate(-5),
-      account: { kind: "bank", name: "Access Bank", holder: "Sahara Kitchen Ltd", last4: "8821" },
-    },
-    {
-      id: "PO-0918",
-      periodStart: lagosDate(-23),
-      periodEnd: lagosDate(-17),
-      gross: 168000,
-      fee: 16800,
-      status: "completed",
-      queuedAt: at(-16, "09:00"),
-      processingAt: at(-14, "08:00"),
-      completesOn: lagosDate(-12),
-      account: { kind: "bank", name: "Access Bank", holder: "Sahara Kitchen Ltd", last4: "8821" },
-    },
-  ],
-  payoutSettings: {
-    schedule: { frequency: "weekly", weekday: "fri", monthDay: 1 },
-    bankAccounts: {
-      NGN: { bank: "Access Bank", holder: "Sahara Kitchen Ltd", accountNumber: "0123458821", verified: true },
-    },
-    mobileWallet: null,
-    ngnDestination: "bank",
-  },
   // Open cases first, as Refunds & disputes lists them.
   paymentCases: [
     {

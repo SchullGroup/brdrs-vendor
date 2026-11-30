@@ -1,3 +1,4 @@
+import type { PayoutStatus } from "@/lib/api/payments";
 import type {
   AlertChannel,
   AlertEvent,
@@ -5,10 +6,6 @@ import type {
   CaseStatus,
   Currency,
   DiscoveryTag,
-  PaymentMethod,
-  PaymentStatus,
-  PayoutFrequency,
-  PayoutStatus,
   SupportRequest,
   VendorType,
   Weekday,
@@ -47,32 +44,15 @@ export const caseStatusLabel: Record<CaseStatus, string> = {
 };
 
 export const payoutStatusLabel: Record<PayoutStatus, string> = {
-  pending: "Pending",
-  processing: "Processing",
-  completed: "Completed",
-};
-
-export const payoutFrequencyLabel: Record<PayoutFrequency, string> = {
-  daily: "Daily",
-  weekly: "Weekly",
-  monthly: "Monthly",
+  PENDING: "Pending",
+  PROCESSING: "Processing",
+  COMPLETED: "Completed",
+  FAILED: "Failed",
 };
 
 export const currencyLabel: Record<Currency, string> = {
   NGN: "Nigerian naira",
   USD: "US dollar",
-};
-
-export const paymentStatusLabel: Record<PaymentStatus, string> = {
-  authorized: "Authorized",
-  captured: "Captured",
-  released: "Released",
-  disputed: "Disputed",
-};
-
-export const paymentMethodLabel: Record<PaymentMethod, string> = {
-  brdrs_wallet: "BRDRS wallet",
-  card: "Card",
 };
 
 export const vendorTypeLabel: Record<VendorType, string> = {

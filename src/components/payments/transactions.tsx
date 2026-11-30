@@ -1,68 +1,103 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ChevronDown, Download, Search } from "lucide-react";
-import { total } from "@/lib/bookings";
-import { bookingHref } from "@/components/bookings/status";
-import { formatDate, formatDateRange, formatMoney, formatTime, lagosDay } from "@/lib/format";
-import { paymentMethodLabel, paymentStatusLabel, payoutStatusLabel } from "@/lib/labels";
-import { downloadCsv } from "@/lib/csv";
-import { payoutFor, refundedAmount, settlement, transactionId } from "@/lib/payments";
+import { addDays, paymentStatusLabel, zoneLabel } from "@/components/bookings/status";
+import type { PaymentStatus } from "@/lib/api/bookings";
+import { errorMessage } from "@/lib/api/client";
+import { useCurrentBranch, useMe } from "@/lib/api/me";
 import {
-  illustrativeFeePercent,
-  lagosDate,
-  useVendorStore,
-  type Booking,
-  type PaymentCase,
-  type PaymentStatus,
-  type Payout,
-} from "@/store/vendor-store";
+  currencies,
+  useExportTransactions,
+  useReceipt,
+  useTransaction,
+  useTransactions,
+  type Currency,
+  type Receipt,
+  type Transaction,
+  type TransactionDetail,
+} from "@/lib/api/payments";
+import { saveFile } from "@/lib/csv";
+import { formatDateRange, formatMoney } from "@/lib/format";
+import { payoutStatusLabel } from "@/lib/labels";
 
 const card = "rounded-lg border border-line bg-white p-4 sm:p-6";
 const buttonClass = "rounded-md border border-line bg-white px-4 py-2.5 text-[15px] font-medium hover:bg-subtle";
 const chipClass = "h-10 appearance-none rounded-md border border-line bg-white pr-9 pl-4 text-[15px] font-medium";
+const pagerButton =
+  "rounded-md border border-line px-4 py-2 text-[15px] font-medium hover:bg-subtle disabled:cursor-not-allowed disabled:text-muted disabled:hover:bg-transparent";
+const pageSize = 20;
 
 const paymentTextClass: Record<PaymentStatus, string> = {
-  captured: "text-success",
-  authorized: "text-brand",
-  disputed: "text-warning",
-  released: "text-muted",
+  AUTHORIZED: "text-brand",
+  CAPTURED: "text-success",
+  PARTIALLY_REFUNDED: "text-success",
+  REFUNDED: "text-muted",
+  DISPUTED: "text-warning",
+  VOIDED: "text-muted",
 };
 
 const statuses = Object.keys(paymentStatusLabel) as PaymentStatus[];
+// Days back from today, including today. The backend always lists a date range.
+const periods = [7, 30];
+// A receipt exists once the payment is captured.
+const captured: PaymentStatus[] = ["CAPTURED", "PARTIALLY_REFUNDED", "REFUNDED", "DISPUTED"];
 
-// Days back from today, including today. null = all dates.
-type Period = 7 | 30 | null;
-const periods: Period[] = [7, 30, null];
-const periodStart = (days: number) => lagosDate(1 - days);
+const money = (amount: number | null, currency: Currency) => (amount === null ? "—" : formatMoney(amount, currency));
 
-// A transaction is dated when the guest's payment was authorized: when they sent the request.
-const dated = (b: Booking) => b.requestedAt;
-
-const withWat = (iso: string) => `${formatDate(iso)} · ${formatTime(iso)} WAT`;
+// ISO date-time → "7 Oct 2026", or with time "7 Oct 2026 · 08:40 WAT", in the vendor's time zone.
+function stamp(iso: string, timeZone: string, withTime = false) {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    ...(withTime && { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }),
+    timeZone,
+  }).formatToParts(new Date(iso));
+  const p = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
+  const date = `${p.day} ${p.month} ${p.year}`;
+  return withTime ? `${date} · ${p.hour}:${p.minute} ${zoneLabel(timeZone)}` : date;
+}
 
 export function Transactions() {
-  const branchId = useVendorStore((s) => s.session.currentBranchId);
-  const all = useVendorStore((s) => s.bookings);
-  const payouts = useVendorStore((s) => s.payouts);
-  const cases = useVendorStore((s) => s.paymentCases);
+  const me = useMe();
+  const branch = useCurrentBranch();
+  const timeZone = me.vendor.timezone;
   const [query, setQuery] = useState("");
-  const [period, setPeriod] = useState<Period>(7);
+  const [search, setSearch] = useState("");
+  const [period, setPeriod] = useState(7);
+  const [currency, setCurrency] = useState<Currency>("NGN");
   const [status, setStatus] = useState<PaymentStatus | "all">("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const detailsRef = useRef<HTMLElement>(null);
+  const exportCsv = useExportTransactions();
 
-  const q = query.trim().toLowerCase();
-  const rows = all
-    .filter((b) => b.branchId === branchId)
-    .filter((b) => period === null || lagosDay(dated(b)) >= periodStart(period))
-    .filter((b) => status === "all" || b.payment === status)
-    .filter((b) => !q || [b.id, transactionId(b), b.name].some((s) => s.toLowerCase().includes(q)))
-    .sort((a, b) => dated(b).localeCompare(dated(a)));
+  // Search once typing pauses, not on every key.
+  useEffect(() => {
+    const timer = setTimeout(() => setSearch(query.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [query]);
+
+  const filters = {
+    branchId: branch?.id,
+    from: addDays(me.today, 1 - period),
+    to: me.today,
+    currency,
+    status: status === "all" ? undefined : status,
+    search: search || undefined,
+  };
+  // Back to page 1 whenever what's listed changes.
+  const filterKey = JSON.stringify(filters);
+  const [paging, setPaging] = useState({ key: filterKey, page: 1 });
+  const page = paging.key === filterKey ? paging.page : 1;
+  const list = useTransactions({ ...filters, page, limit: pageSize });
+
+  const rows = list.data?.transactions ?? [];
+  const pagination = list.data?.pagination;
   // The selection falls back to the first row when it's filtered out.
-  const selected = rows.find((b) => b.id === selectedId) ?? rows[0];
-  const filtered = q !== "" || status !== "all";
+  const selected = rows.find((t) => t.id === selectedId) ?? rows[0];
+  const filtered = search !== "" || status !== "all";
 
   function select(id: string) {
     setSelectedId(id);
@@ -76,79 +111,126 @@ export function Transactions() {
         <h1 className="text-[30px] leading-none font-semibold">Transactions</h1>
         <button
           type="button"
-          disabled={rows.length === 0}
-          onClick={() => exportCsv(rows, cases)}
+          disabled={rows.length === 0 || exportCsv.isPending}
+          onClick={() => exportCsv.mutate(filters)}
           className={`flex items-center gap-2 ${buttonClass} disabled:cursor-not-allowed disabled:text-muted`}
         >
           <Download className="size-4" aria-hidden />
-          Export CSV
+          {exportCsv.isPending ? "Exporting…" : "Export CSV"}
         </button>
       </div>
+      {exportCsv.error && (
+        <p role="alert" className="mt-3 text-sm text-red-600">
+          {errorMessage(exportCsv.error, "We couldn't export the transactions. Try again.")}
+        </p>
+      )}
 
       <div className="mt-6 flex flex-wrap gap-3">
         <div className="relative w-full sm:w-72">
           <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted" aria-hidden />
           <input
             type="search"
-            aria-label="Search booking or transaction"
+            aria-label="Search booking, transaction or guest"
             placeholder="Search booking or transaction"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             className="h-10 w-full rounded-md border border-line bg-white pr-3 pl-9 text-[15px]"
           />
         </div>
-        <div className="relative">
-          <select
-            aria-label="Date"
-            value={period ?? "all"}
-            onChange={(e) => setPeriod(e.target.value === "all" ? null : (Number(e.target.value) as Period))}
-            className={chipClass}
-          >
-            {periods.map((p) => (
-              <option key={p ?? "all"} value={p ?? "all"}>
-                {p === null ? "All dates" : formatDateRange(periodStart(p), lagosDate(0))}
-              </option>
-            ))}
-          </select>
-          <ChevronDown className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-muted" aria-hidden />
-        </div>
-        {/* Every booking is paid in naira, so the currency is a label, not a control. */}
-        <p className="flex h-10 items-center rounded-md bg-subtle px-4 text-[15px] font-medium">Currency: NGN</p>
-        <div className="relative">
-          <select
-            aria-label="Status"
-            value={status}
-            onChange={(e) => setStatus(e.target.value as PaymentStatus | "all")}
-            className={chipClass}
-          >
-            <option value="all">Status: All</option>
-            {statuses.map((s) => (
-              <option key={s} value={s}>
-                Status: {paymentStatusLabel[s]}
-              </option>
-            ))}
-          </select>
-          <ChevronDown className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-muted" aria-hidden />
-        </div>
+        <Chip label="Date" value={period} onChange={(v) => setPeriod(Number(v))}>
+          {periods.map((p) => (
+            <option key={p} value={p}>
+              {formatDateRange(addDays(me.today, 1 - p), me.today)}
+            </option>
+          ))}
+        </Chip>
+        <Chip label="Currency" value={currency} onChange={(v) => setCurrency(v as Currency)}>
+          {currencies.map((c) => (
+            <option key={c} value={c}>
+              Currency: {c}
+            </option>
+          ))}
+        </Chip>
+        <Chip label="Status" value={status} onChange={(v) => setStatus(v as PaymentStatus | "all")}>
+          <option value="all">Status: All</option>
+          {statuses.map((s) => (
+            <option key={s} value={s}>
+              Status: {paymentStatusLabel[s]}
+            </option>
+          ))}
+        </Chip>
       </div>
 
       <section className={`mt-6 ${card}`}>
         <h2 className="text-lg font-semibold">Booking transactions</h2>
-        {rows.length === 0 ? (
+        {list.isError ? (
+          <div role="alert" className="mt-5">
+            <p className="text-[15px]">{errorMessage(list.error, "We couldn't load your transactions.")}</p>
+            <button type="button" onClick={() => list.refetch()} className={`mt-4 ${buttonClass}`}>
+              Try again
+            </button>
+          </div>
+        ) : !list.data ? (
+          <p role="status" className="mt-5 text-[15px] text-muted">
+            Loading transactions…
+          </p>
+        ) : rows.length === 0 ? (
           <p className="mt-5 rounded-md border border-line p-4 text-[15px] text-muted">
             {filtered ? "No transactions match your search." : "No transactions in this period."}
           </p>
         ) : (
-          <TransactionsTable rows={rows} cases={cases} selectedId={selected?.id} onSelect={select} />
+          <TransactionsTable rows={rows} timeZone={timeZone} selectedId={selected?.id} onSelect={select} />
         )}
-        <p className="mt-4 text-[13px] text-muted">
-          *Illustrative {illustrativeFeePercent}% fee for this sample, not a stated BRDRS commission policy. Authorized
-          payments have no fee or net payout yet. Refunds revise the fee and net.
-        </p>
+
+        {pagination && pagination.totalPages > 1 && (
+          <nav aria-label="Transactions pages" className="mt-5 flex items-center justify-end gap-3">
+            <p className="text-[15px] text-muted">
+              Page {pagination.page} of {pagination.totalPages}
+            </p>
+            <button
+              type="button"
+              disabled={page <= 1}
+              onClick={() => setPaging({ key: filterKey, page: page - 1 })}
+              className={pagerButton}
+            >
+              Previous
+            </button>
+            <button
+              type="button"
+              disabled={page >= pagination.totalPages}
+              onClick={() => setPaging({ key: filterKey, page: page + 1 })}
+              className={pagerButton}
+            >
+              Next
+            </button>
+          </nav>
+        )}
+        {list.data && <p className="mt-4 text-[13px] text-muted">*{list.data.feeNote}</p>}
       </section>
 
-      {selected && <SelectedTransaction ref={detailsRef} booking={selected} payouts={payouts} cases={cases} />}
+      {selected && <SelectedTransaction ref={detailsRef} id={selected.id} reference={selected.reference} />}
     </>
+  );
+}
+
+function Chip({
+  label,
+  value,
+  onChange,
+  children,
+}: {
+  label: string;
+  value: string | number;
+  onChange: (value: string) => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="relative">
+      <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} className={chipClass}>
+        {children}
+      </select>
+      <ChevronDown className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-muted" aria-hidden />
+    </div>
   );
 }
 
@@ -159,12 +241,12 @@ const cardLabel = "block text-[13px] text-muted md:hidden";
 
 function TransactionsTable({
   rows,
-  cases,
+  timeZone,
   selectedId,
   onSelect,
 }: {
-  rows: Booking[];
-  cases: PaymentCase[];
+  rows: Transaction[];
+  timeZone: string;
   selectedId: string | undefined;
   onSelect: (id: string) => void;
 }) {
@@ -183,13 +265,11 @@ function TransactionsTable({
           </tr>
         </thead>
         <tbody className="flex flex-col gap-3 md:table-row-group">
-          {rows.map((b) => {
-            const gross = total(b);
-            const { fee, net } = settlement(gross, b.payment, refundedAmount(b.id, gross, cases));
-            const isSelected = b.id === selectedId;
+          {rows.map((t) => {
+            const isSelected = t.id === selectedId;
             return (
               <tr
-                key={b.id}
+                key={t.id}
                 className={`relative grid grid-cols-2 gap-x-4 gap-y-2 rounded-md border p-4 md:table-row md:rounded-none md:border-0 md:border-t md:p-0 ${
                   isSelected ? "border-brand bg-brand-soft md:border-line" : "border-line hover:bg-subtle"
                 }`}
@@ -199,30 +279,30 @@ function TransactionsTable({
                   <button
                     type="button"
                     aria-current={isSelected ? "true" : undefined}
-                    onClick={() => onSelect(b.id)}
+                    onClick={() => onSelect(t.id)}
                     className="text-left font-medium after:absolute after:inset-0 md:font-normal"
                   >
                     <span className="whitespace-nowrap">
-                      {transactionId(b)} · {b.id}
+                      {t.reference} · {t.bookingReference}
                     </span>
-                    <span className="block">{b.name}</span>
+                    <span className="block">{t.guestName}</span>
                   </button>
                 </td>
-                <td className={`col-span-2 whitespace-nowrap ${cell}`}>{formatDate(dated(b))}</td>
+                <td className={`col-span-2 whitespace-nowrap ${cell}`}>{stamp(t.date, timeZone)}</td>
                 <td className={`whitespace-nowrap ${cell}`}>
                   <span className={cardLabel}>Gross</span>
-                  {formatMoney(gross)}
+                  {money(t.gross, t.currency)}
                 </td>
                 <td className={`whitespace-nowrap ${cell}`}>
                   <span className={cardLabel}>BRDRS fee*</span>
-                  {fee === null ? "—" : formatMoney(fee)}
+                  {money(t.fee, t.currency)}
                 </td>
                 <td className={`whitespace-nowrap ${cell}`}>
                   <span className={cardLabel}>Net</span>
-                  {net === null ? "—" : formatMoney(net)}
+                  {money(t.net, t.currency)}
                 </td>
-                <td className={`self-end text-right text-sm md:text-left ${paymentTextClass[b.payment]} ${cell}`}>
-                  {paymentStatusLabel[b.payment]}
+                <td className={`self-end text-right text-sm md:text-left ${paymentTextClass[t.status]} ${cell}`}>
+                  {paymentStatusLabel[t.status]}
                 </td>
               </tr>
             );
@@ -233,109 +313,120 @@ function TransactionsTable({
   );
 }
 
-function SelectedTransaction({
-  ref,
-  booking,
-  payouts,
-  cases,
-}: {
-  ref: React.Ref<HTMLElement>;
-  booking: Booking;
-  payouts: Payout[];
-  cases: PaymentCase[];
-}) {
-  const gross = total(booking);
-  const refunded = refundedAmount(booking.id, gross, cases);
-  const { fee, net } = settlement(gross, booking.payment, refunded);
-  const payout = payoutFor(booking, payouts);
-
-  const batch =
-    booking.payment === "captured"
-      ? payout
-        ? `${payout.id} · ${payoutStatusLabel[payout.status]}`
-        : "Not in a batch yet"
-      : booking.payment === "disputed"
-        ? "Held while disputed"
-        : "—";
+function SelectedTransaction({ ref, id, reference }: { ref: React.Ref<HTMLElement>; id: string; reference: string }) {
+  const detail = useTransaction(id);
 
   return (
     <section ref={ref} className={`mt-6 scroll-mt-6 ${card}`}>
-      <h2 className="text-lg font-semibold">Selected transaction · {transactionId(booking)}</h2>
-      <div className="mt-5 grid gap-x-8 gap-y-4 text-[15px] md:grid-cols-2">
-        <div className="flex flex-col gap-4">
-          <p className="font-semibold">
-            {booking.name} · {booking.id}
-          </p>
-          {booking.items.map((item) => (
-            <p key={item.name}>
-              {item.name}: {item.quantity} × {formatMoney(item.unitPrice)}
-            </p>
-          ))}
-          <p>Gross booking value: {formatMoney(gross)}</p>
-          {refunded > 0 && <p>Refunded: {formatMoney(refunded)}</p>}
-          <p>
-            Illustrative fee · {illustrativeFeePercent}%: {fee === null ? "—" : formatMoney(fee)}
-          </p>
-          <p>Net payout: {net === null ? "—" : formatMoney(net)}</p>
+      <h2 className="text-lg font-semibold">Selected transaction · {reference}</h2>
+      {detail.isError ? (
+        <div role="alert" className="mt-5">
+          <p className="text-[15px]">{errorMessage(detail.error, "We couldn't load this transaction.")}</p>
+          <button type="button" onClick={() => detail.refetch()} className={`mt-4 ${buttonClass}`}>
+            Try again
+          </button>
         </div>
-        <div className="flex flex-col gap-4">
-          <p>Payment method: {paymentMethodLabel[booking.paymentMethod]} · NGN</p>
-          {booking.payment === "authorized" ? (
-            <p>
-              Authorized: {withWat(booking.requestedAt)}
-              <span className="mt-1 block text-sm text-muted">Captured only when the request is accepted.</span>
-            </p>
-          ) : (
-            booking.decidedAt && (
-              <p>
-                {booking.payment === "released" ? "Released" : "Captured"}: {withWat(booking.decidedAt)}
-              </p>
-            )
-          )}
-          <p>Payout batch: {batch}</p>
-          <div className="flex flex-wrap gap-3 md:mt-1">
-            {/* Disabled until BRDRS issues receipts. */}
-            <button type="button" disabled className={`${buttonClass} disabled:cursor-not-allowed disabled:text-muted`}>
-              Download receipt
-            </button>
-            {/* A mock id: this opens "Booking not found" until Transactions is moved to the API (slice 8). */}
-            <Link href={bookingHref({ id: booking.id, type: booking.group ? "GROUP" : "INDIVIDUAL" })} className={buttonClass}>
-              Open booking
-            </Link>
-          </div>
-        </div>
-      </div>
+      ) : !detail.data ? (
+        <p role="status" className="mt-5 text-[15px] text-muted">
+          Loading transaction…
+        </p>
+      ) : (
+        <TransactionDetails t={detail.data} />
+      )}
     </section>
   );
 }
 
-function exportCsv(rows: Booking[], cases: PaymentCase[]) {
-  const header = [
-    "Transaction",
-    "Booking",
-    "Customer",
-    "Date",
-    "Gross (NGN)",
-    "Refunded (NGN)",
-    "Illustrative BRDRS fee (NGN)",
-    "Net (NGN)",
-    "Status",
+function TransactionDetails({ t }: { t: TransactionDetail }) {
+  const receipt = useReceipt();
+  const batch = t.payout
+    ? `${t.payout.reference} · ${payoutStatusLabel[t.payout.status]}`
+    : t.status === "DISPUTED"
+      ? "Held while disputed"
+      : t.status === "CAPTURED" || t.status === "PARTIALLY_REFUNDED"
+        ? "Not in a batch yet"
+        : "—";
+
+  return (
+    <div className="mt-5 grid gap-x-8 gap-y-4 text-[15px] md:grid-cols-2">
+      <div className="flex flex-col gap-4">
+        <p className="font-semibold">
+          {t.guestName} · {t.bookingReference}
+        </p>
+        {t.items.map((item) => (
+          <p key={item.name}>{item.line}</p>
+        ))}
+        <p>Gross booking value: {money(t.gross, t.currency)}</p>
+        {t.refunded > 0 && <p>Refunded: {money(t.refunded, t.currency)}</p>}
+        <p>
+          BRDRS fee · {t.feeRatePercent}%: {money(t.fee, t.currency)}
+        </p>
+        <p>Net payout: {money(t.net, t.currency)}</p>
+        {t.held > 0 && <p>Held while disputed: {money(t.held, t.currency)}</p>}
+      </div>
+      <div className="flex flex-col gap-4">
+        <p>
+          Payment method: {t.paymentMethod} · {t.currency}
+        </p>
+        {t.capturedAt ? (
+          <p>Captured: {stamp(t.capturedAt, t.timezone, true)}</p>
+        ) : t.voidedAt ? (
+          <p>Released: {stamp(t.voidedAt, t.timezone, true)}</p>
+        ) : (
+          <p>
+            Authorized: {stamp(t.authorizedAt, t.timezone, true)}
+            <span className="mt-1 block text-sm text-muted">Captured only when the request is accepted.</span>
+          </p>
+        )}
+        <p>Payout batch: {batch}</p>
+        <div className="flex flex-wrap gap-3 md:mt-1">
+          <button
+            type="button"
+            disabled={!captured.includes(t.status) || receipt.isPending}
+            onClick={() =>
+              receipt.mutate(t.id, {
+                onSuccess: (r) => saveFile(`receipt-${r.receiptNumber}.html`, receiptHtml(r, t.timezone), "text/html"),
+              })
+            }
+            className={`${buttonClass} disabled:cursor-not-allowed disabled:text-muted`}
+          >
+            {receipt.isPending ? "Preparing…" : "Download receipt"}
+          </button>
+          <Link href={`/bookings/details?id=${t.bookingId}`} className={buttonClass}>
+            Open booking
+          </Link>
+        </div>
+        {receipt.error && (
+          <p role="alert" className="text-sm text-red-600">
+            {errorMessage(receipt.error, "We couldn't prepare the receipt. Try again.")}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+const escapeHtml = (text: string) =>
+  text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+
+// BRDRS sends the receipt's data, not a file, so the portal writes it as a page to open or print.
+function receiptHtml(r: Receipt, timeZone: string) {
+  const rows: [string, string][] = [
+    ["Receipt", r.receiptNumber],
+    ["Booking", r.bookingReference],
+    ["Guest", r.guest.name],
+    ["Paid", stamp(r.capturedAt, timeZone, true)],
+    ["Payment method", `${r.paymentMethod} · ${r.currency}`],
+    ...r.items.map((i): [string, string] => [i.line, money(i.total, r.currency)]),
+    ["Gross booking value", money(r.gross, r.currency)],
+    ...(r.refunded > 0 ? [["Refunded", money(r.refunded, r.currency)] as [string, string]] : []),
+    ["BRDRS fee", money(r.fee, r.currency)],
+    ["Net payout", money(r.net, r.currency)],
   ];
-  const lines = rows.map((b) => {
-    const gross = total(b);
-    const refunded = refundedAmount(b.id, gross, cases);
-    const { fee, net } = settlement(gross, b.payment, refunded);
-    return [
-      transactionId(b),
-      b.id,
-      b.name,
-      lagosDay(dated(b)),
-      gross,
-      refunded,
-      fee ?? "",
-      net ?? "",
-      paymentStatusLabel[b.payment],
-    ];
-  });
-  downloadCsv(`transactions-${lagosDate(0)}.csv`, header, lines);
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Receipt ${escapeHtml(r.receiptNumber)}</title>
+<style>body{font:15px/1.5 system-ui,sans-serif;max-width:560px;margin:40px auto;padding:0 16px}td{padding:6px 0;vertical-align:top}td+td{text-align:right;padding-left:24px}</style>
+</head><body><h1>${escapeHtml(r.vendorName)}</h1><table>${rows
+    .map(([k, v]) => `<tr><td>${escapeHtml(k)}</td><td>${escapeHtml(v)}</td></tr>`)
+    .join("")}</table></body></html>`;
 }
