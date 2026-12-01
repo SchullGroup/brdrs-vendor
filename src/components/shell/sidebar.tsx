@@ -1,6 +1,6 @@
 import { CircleHelp } from "lucide-react";
 import { SidebarNav } from "./nav";
-import { BusinessBadge } from "./session";
+import { BusinessSwitcher } from "./session";
 
 export function Sidebar() {
   return (
@@ -16,7 +16,7 @@ export function SidebarContent() {
     <>
       <p className="text-[26px] leading-none font-bold text-brand">BRDRS</p>
 
-      <BusinessBadge />
+      <BusinessSwitcher />
 
       <SidebarNav />
 

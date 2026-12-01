@@ -59,11 +59,8 @@ export function Preview() {
           <p role="status" className="order-last w-full text-sm text-success sm:order-first sm:w-auto">
             {message}
           </p>
+          {/* The design's Save draft is left out: every Listing tab saves as it goes, so there's no draft to save. */}
           <Editable area="LISTING" min="EDIT">
-            {/* MOCK: every Listing tab already saves as it goes, so there's no draft to save. */}
-            <button type="button" className={buttonClass} disabled={!data} onClick={() => setMessage("Draft saved")}>
-              Save draft
-            </button>
             <button
               type="button"
               className={primaryClass}

@@ -2,6 +2,7 @@
 
 import { createContext, use } from "react";
 import { api } from "./client";
+import { useWorkspace } from "./workspace";
 
 export type AccessArea = "BOOKINGS" | "LISTING" | "PAYMENTS" | "ACCOUNT";
 export type AccessLevelCode = "NONE" | "VIEW" | "EDIT" | "FULL";
@@ -50,8 +51,10 @@ export function useCan() {
     levelRank[permissions.find((p) => p.area === area)?.level ?? "NONE"] >= levelRank[min];
 }
 
-// There's no branch switcher, so the current branch is the user's first: the main branch when they can see it.
+// The branch picked in the sidebar switcher, else the user's first: the main branch when they can see it.
+// A picked branch that's gone (deleted, or access removed) falls back to the first.
 export function useCurrentBranch() {
   const me = useMe();
-  return me.branches.find((b) => b.id === me.defaultBranchId) ?? null;
+  const { branchId } = useWorkspace();
+  return me.branches.find((b) => b.id === branchId) ?? me.branches.find((b) => b.id === me.defaultBranchId) ?? null;
 }

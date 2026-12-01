@@ -12,6 +12,7 @@
  * Adapted from BRDRS-Organizer's services/api/client.ts.
  */
 import { getSession, setSession } from "./session";
+import { getWorkspace } from "./workspace";
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "";
 
@@ -98,6 +99,9 @@ async function send(method: string, path: string, options: RequestOptions, token
   const headers: Record<string, string> = { Accept: "application/json" };
   if (options.body !== undefined) headers["Content-Type"] = "application/json";
   if (token) headers.Authorization = `Bearer ${token}`;
+  // A user in several vendors picks one in the sidebar; without it the backend uses their first.
+  const vendorId = getWorkspace().vendorId;
+  if (vendorId && path.startsWith("/vendor/")) headers["x-vendor-id"] = vendorId;
   try {
     return await fetch(buildUrl(path, options.query), {
       method,
