@@ -10,6 +10,7 @@ import {
   usePayoutSettings,
   useSavePayoutAccount,
   useSaveSchedule,
+  useUnlinkPayoutAccount,
   type Currency,
   type PayoutAccount,
   type PayoutSchedule,
@@ -596,6 +597,8 @@ function CurrencyAccounts({
   onEditBankAccount: (currency: Currency) => void;
 }) {
   const usd = settings.accounts.find((a) => a.currency === "USD");
+  const unlink = useUnlinkPayoutAccount();
+  const [confirming, setConfirming] = useState<Currency | null>(null);
 
   return (
     <section className={card}>
@@ -604,15 +607,60 @@ function CurrencyAccounts({
         {settings.currencyAccounts.map(({ currency }) => {
           const a = settings.accounts.find((x) => x.currency === currency);
           return (
-            <p key={currency}>
-              {currency}:{" "}
-              {!a
-                ? "No linked account"
-                : a.method === "BANK"
-                  ? `${a.bankName} · ${last4(a.accountNumberMasked)}`
-                  : `${a.mobileProvider} wallet · ${last4(a.walletPhone)}`}
-              {a && !a.isVerified && <span className="text-warning"> · Verification pending</span>}
-            </p>
+            <div key={currency}>
+              <div className="flex items-baseline justify-between gap-3">
+                <p className="min-w-0">
+                  {currency}:{" "}
+                  {!a
+                    ? "No linked account"
+                    : a.method === "BANK"
+                      ? `${a.bankName} · ${last4(a.accountNumberMasked)}`
+                      : `${a.mobileProvider} wallet · ${last4(a.walletPhone)}`}
+                  {a && !a.isVerified && <span className="text-warning"> · Verification pending</span>}
+                </p>
+                {a && confirming !== currency && (
+                  <button
+                    type="button"
+                    disabled={unlink.isPending}
+                    onClick={() => {
+                      unlink.reset();
+                      setConfirming(currency);
+                    }}
+                    className="shrink-0 text-sm text-muted hover:text-red-700 disabled:opacity-60"
+                  >
+                    Unlink<span className="sr-only"> {currency} account</span>
+                  </button>
+                )}
+              </div>
+              {a && confirming === currency && (
+                <div role="alertdialog" aria-labelledby={`unlink-${currency}`} className="mt-3 rounded-md border border-line p-4">
+                  <p id={`unlink-${currency}`} className="font-medium">
+                    Unlink the {currency} {a.method === "BANK" ? "bank account" : "wallet"}?
+                  </p>
+                  <p className="mt-1 text-sm text-muted">
+                    {currency} payouts wait until you link another account. Its details are deleted.
+                  </p>
+                  <div className="mt-4 flex flex-wrap gap-3">
+                    <button type="button" autoFocus onClick={() => setConfirming(null)} className={buttonClass}>
+                      Keep account
+                    </button>
+                    <button
+                      type="button"
+                      disabled={unlink.isPending}
+                      onClick={() => unlink.mutate(currency, { onSuccess: () => setConfirming(null) })}
+                      className="rounded-md border border-line bg-white px-4 py-2.5 text-[15px] font-medium text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {unlink.isPending ? "Unlinking…" : "Unlink"}
+                    </button>
+                  </div>
+                  {unlink.error && (
+                    <p role="alert" className="mt-3 text-sm text-red-600">
+                      {errorMessage(unlink.error, "We couldn't unlink the account. Try again.")}
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
           );
         })}
       </div>

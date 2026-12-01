@@ -14,6 +14,7 @@ import {
   type HoursDraft,
   type HoursErrors,
 } from "./hours-editor";
+import { BranchStatusActions } from "./branch-status";
 import { control, Field, inputClass, Select } from "./form-controls";
 
 // Only Nigeria until BRDRS lists the countries it operates in. A saved country outside it is kept.
@@ -48,10 +49,12 @@ export function BranchForm({
   branch,
   onSaved,
   onCancel,
+  onDeleted,
 }: {
   branch: Branch | null; // null = adding a new branch
   onSaved: (id: string) => void;
   onCancel: () => void;
+  onDeleted: () => void;
 }) {
   const staff = useBranchAccess();
   const save = useSaveBranch();
@@ -214,6 +217,8 @@ export function BranchForm({
           </button>
         </div>
       </form>
+
+      {branch && <BranchStatusActions branch={branch} onDeleted={onDeleted} />}
     </section>
   );
 }

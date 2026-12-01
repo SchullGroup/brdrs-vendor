@@ -120,6 +120,12 @@ export const useAddMedia = () =>
 export const useSetCover = () =>
   useMediaMutation((id: string) => api.patch<Media>(`/vendor/listing/media/${id}`, { isCover: true }));
 
+// The caption is the photo's alt text on the listing. null clears it.
+export const useUpdateCaption = () =>
+  useMediaMutation(({ id, caption }: { id: string; caption: string | null }) =>
+    api.patch<Media>(`/vendor/listing/media/${id}`, { caption }),
+  );
+
 // Removing the cover makes the next photo the cover.
 export const useRemoveMedia = () => useMediaMutation((id: string) => api.delete<Media>(`/vendor/listing/media/${id}`));
 

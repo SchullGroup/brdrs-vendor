@@ -24,6 +24,12 @@ export function Locations() {
     else setResets((n) => n + 1);
   }
 
+  // Back to the current branch, or the first other one if the current branch was the one deleted.
+  function deleted() {
+    const next = currentBranchId !== selectedId ? currentBranchId : branches.data?.find((b) => b.id !== selectedId)?.id;
+    setSelectedId(next ?? null);
+  }
+
   return (
     <>
       <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -70,6 +76,7 @@ export function Locations() {
             branch={selected}
             onSaved={setSelectedId}
             onCancel={cancel}
+            onDeleted={deleted}
           />
         </div>
       )}

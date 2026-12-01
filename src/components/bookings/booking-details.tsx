@@ -12,6 +12,7 @@ import {
 } from "@/lib/api/bookings";
 import { ApiError, errorMessage } from "@/lib/api/client";
 import { formatLongDate, formatMoney } from "@/lib/format";
+import { AllocationEditor, MarkOutcome } from "./booking-actions";
 import { at, firstName, guests, paymentStatusLabel, statusTextClass, zoneLabel } from "./status";
 
 const card = "rounded-lg border border-line bg-white p-6";
@@ -139,8 +140,10 @@ function Reservation({ booking }: { booking: BookingDetail }) {
                   reservation.reservedSeats ? ` · Seats ${reservation.reservedSeats}` : ""
                 }`}
           </Line>
+          {reservation.assignedArea && <Line label="Assigned area">{reservation.assignedArea}</Line>}
         </div>
       </div>
+      <AllocationEditor booking={booking} />
     </section>
   );
 }
@@ -297,6 +300,8 @@ function Decision({ booking }: { booking: BookingDetail }) {
           )}
 
           {isRequest && <p className="mt-5 text-sm text-muted">{note}</p>}
+
+          <MarkOutcome booking={booking} />
         </>
       )}
     </section>

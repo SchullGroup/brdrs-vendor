@@ -3,7 +3,13 @@
 import { useState } from "react";
 import { Plus } from "lucide-react";
 import { errorMessage } from "@/lib/api/client";
-import { useResendInvite, useRolePermissions, useStaff, type StaffMember } from "@/lib/api/staff";
+import {
+  useReactivateStaff,
+  useResendInvite,
+  useRolePermissions,
+  useStaff,
+  type StaffMember,
+} from "@/lib/api/staff";
 import { InviteForm } from "./invite-form";
 import { StaffForm } from "./staff-form";
 
@@ -18,13 +24,27 @@ const staffRowClass = `grid grid-cols-[auto_auto_1fr] ${card}`;
 const buttonClass = "rounded-md border border-line bg-white px-4 py-2.5 text-[15px] font-medium hover:bg-subtle";
 
 const statusLabel = (m: StaffMember) =>
-  m.status === "ACTIVE" ? "Active" : m.inviteExpired ? "Invitation expired" : "Invited";
+  m.status === "ACTIVE"
+    ? "Active"
+    : m.status === "DEACTIVATED"
+      ? "Deactivated"
+      : m.inviteExpired
+        ? "Invitation expired"
+        : "Invited";
+
+const statusClass: Record<StaffMember["status"], string> = {
+  ACTIVE: "text-success",
+  INVITED: "text-brand",
+  DEACTIVATED: "text-muted",
+};
 
 export function Staff() {
   const staff = useStaff();
-  // Deactivated accounts are left out (docs/open-questions.md, Staff & permissions 1). Inviting
-  // their email again brings them back.
-  const members = staff.data?.filter((m) => m.status !== "DEACTIVATED");
+  // Deactivated accounts go last, with Reactivate (docs/open-questions.md, Staff & permissions 1).
+  const members = staff.data && [
+    ...staff.data.filter((m) => m.status !== "DEACTIVATED"),
+    ...staff.data.filter((m) => m.status === "DEACTIVATED"),
+  ];
   // Opens on the first teammate the owner can edit, as the design does.
   const [pickedId, setPickedId] = useState<string | null | undefined>(undefined);
   const selectedId =
@@ -93,6 +113,7 @@ function StaffTable({
   onSelect: (id: string) => void;
 }) {
   const resend = useResendInvite();
+  const reactivate = useReactivateStaff();
   const [resent, setResent] = useState<string[]>([]);
 
   return (
@@ -118,7 +139,7 @@ function StaffTable({
                   {member.email}
                 </td>
                 <td className={cell}>{member.roleLabel}</td>
-                <td className={`text-sm ${member.status === "ACTIVE" ? "text-success" : "text-brand"} ${cell}`}>
+                <td className={`text-sm ${statusClass[member.status]} ${cell}`}>
                   {statusLabel(member)}
                 </td>
                 <td className={`text-right md:text-left ${cell}`}>
@@ -143,6 +164,19 @@ function StaffTable({
                         Resend<span className="sr-only"> invitation to {member.email}</span>
                       </button>
                     )
+                  ) : member.status === "DEACTIVATED" ? (
+                    reactivate.isPending && reactivate.variables === member.id ? (
+                      <span className="text-muted">Reactivating…</span>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={reactivate.isPending}
+                        onClick={() => reactivate.mutate(member.id)}
+                        className="hover:text-brand disabled:text-muted"
+                      >
+                        Reactivate<span className="sr-only"> {member.name}</span>
+                      </button>
+                    )
                   ) : (
                     <button type="button" onClick={() => onSelect(member.id)} className="hover:text-brand">
                       {member.role === "OWNER" ? "View" : "Edit"}
@@ -156,7 +190,9 @@ function StaffTable({
         </table>
       </div>
       <div role="status" className="mt-3 text-sm text-red-600 empty:hidden">
-        {resend.error
+        {reactivate.error
+          ? errorMessage(reactivate.error, "We couldn't reactivate this account. Try again.")
+          : resend.error
           ? errorMessage(resend.error, "We couldn't resend the invitation. Try again.")
           : resend.data?.emailSent === false && "The invitation was renewed, but the email couldn't be sent. Try again."}
       </div>

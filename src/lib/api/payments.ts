@@ -252,6 +252,15 @@ export function useSavePayoutAccount() {
   });
 }
 
+// Refused while the currency has payouts pending or processing.
+export function useUnlinkPayoutAccount() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (currency: Currency) => api.delete<PayoutSettings>(`/vendor/payments/payout-accounts/${currency}`),
+    onSuccess: (settings) => queryClient.setQueryData(settingsKey, settings),
+  });
+}
+
 // The first payout day from `today` (BRDRS-BACKEND vendorPaymentCore.nextPayoutDate), so the
 // schedule form can show it before saving.
 export function nextPayoutDate(today: string, schedule: PayoutSchedule, payoutDay: number) {
@@ -350,6 +359,7 @@ export type CaseAction =
   | { action: "refund"; body: { amount: number; reason?: string } }
   | { action: "decline-refund"; body: { reason: string } }
   | { action: "response"; body: { response: string; evidence?: Evidence[] } }
+  | { action: "evidence"; body: { evidence: Evidence[] } } // an open dispute, up to 20 files in all
   | { action: "accept-dispute"; body?: undefined };
 
 // A decision changes the case, the transaction, any pending payout and the overview.

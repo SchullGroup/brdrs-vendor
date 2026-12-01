@@ -239,3 +239,29 @@ export function useProposeReschedule(id: string) {
     onSuccess: invalidate,
   });
 }
+
+// Confirmed bookings only: completed once it has started, no-show after the policy's grace period.
+export function useMarkBooking(id: string) {
+  const invalidate = useInvalidateBookings();
+  return useMutation({
+    mutationFn: (status: "COMPLETED" | "NO_SHOW") =>
+      api.patch<BookingDetail>(`/vendor/bookings/${id}/status`, { status }),
+    onSuccess: invalidate,
+  });
+}
+
+// Requested or confirmed bookings. Tables are checked against the booking's time; null clears a field.
+export type AllocationInput = {
+  tableLabels?: string[];
+  reservedSeats?: number | null;
+  assignedArea?: string | null;
+  kitchenNote?: string | null;
+};
+
+export function useUpdateAllocation(id: string) {
+  const invalidate = useInvalidateBookings();
+  return useMutation({
+    mutationFn: (input: AllocationInput) => api.patch<BookingDetail>(`/vendor/bookings/${id}/allocation`, input),
+    onSuccess: invalidate,
+  });
+}

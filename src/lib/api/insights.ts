@@ -81,3 +81,12 @@ export function useRespondToReview() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["insights", "reviews"] }),
   });
 }
+
+// Takes the response off the listing; the review needs a response again.
+export function useDeleteReviewResponse() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.delete(`/vendor/insights/reviews/${id}/response`),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["insights", "reviews"] }),
+  });
+}

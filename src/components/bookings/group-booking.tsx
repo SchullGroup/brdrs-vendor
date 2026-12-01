@@ -7,6 +7,7 @@ import { control, Field, inputClass, Select } from "@/components/listing/form-co
 import { useAcceptBooking, useDeclineBooking, type BookingDetail } from "@/lib/api/bookings";
 import { errorMessage } from "@/lib/api/client";
 import { formatMoney } from "@/lib/format";
+import { AllocationEditor, MarkOutcome } from "./booking-actions";
 import { contactName, LoadBooking, ProposalSummary } from "./booking-details";
 import { bookingHref, guests, paymentStatusLabel, statusTextClass } from "./status";
 
@@ -163,6 +164,8 @@ function GroupBookingView({ booking, group }: { booking: BookingDetail; group: N
             {!pending && allocation.assignedArea && (
               <p className="mt-5 text-sm text-muted">Assigned area: {allocation.assignedArea}</p>
             )}
+            {/* A request's seats and area are set on accepting, above. */}
+            {!pending && !decided && <AllocationEditor booking={booking} />}
 
             {pending && !decided && (
               <div className="mt-5 grid gap-5 sm:grid-cols-2">
@@ -297,6 +300,8 @@ function GroupBookingView({ booking, group }: { booking: BookingDetail; group: N
                   {pending && (
                     <p className="mt-5 text-sm text-muted">The organizer receives the decision by email and in-app.</p>
                   )}
+
+                  <MarkOutcome booking={booking} />
                 </>
               )
             )}

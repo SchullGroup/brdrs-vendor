@@ -4,13 +4,22 @@ import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { control, Field, inputClass, Select } from "@/components/listing/form-controls";
 import { errorMessage } from "@/lib/api/client";
-import { useRespondToReview, useReviews, type Review, type ReviewFilter, type ReviewList } from "@/lib/api/insights";
+import {
+  useDeleteReviewResponse,
+  useRespondToReview,
+  useReviews,
+  type Review,
+  type ReviewFilter,
+  type ReviewList,
+} from "@/lib/api/insights";
 import { useCan, useMe } from "@/lib/api/me";
 import { ViewOnlyNote } from "@/components/shell/access";
 import { formatDate } from "@/lib/format";
 
 const card = "rounded-lg border border-line bg-white p-4 sm:p-6";
 const buttonClass = "rounded-md border border-line bg-white px-4 py-2.5 text-[15px] font-medium hover:bg-subtle";
+const dangerClass =
+  "rounded-md border border-line bg-white px-4 py-2.5 text-[15px] font-medium text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60";
 const primaryClass =
   "rounded-md bg-brand px-4 py-2.5 text-[15px] font-medium text-white hover:bg-brand/90 disabled:cursor-not-allowed disabled:opacity-60";
 const pagerButton =
@@ -188,6 +197,8 @@ function RatingSummary({ summary }: { summary: ReviewList["summary"] }) {
 function ReviewCard({ review }: { review: Review }) {
   const canRespond = useCan()("LISTING", "EDIT");
   const respond = useRespondToReview();
+  const remove = useDeleteReviewResponse();
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
@@ -244,7 +255,39 @@ function ReviewCard({ review }: { review: Review }) {
             </p>
             <p className="mt-2.5 text-sm leading-relaxed whitespace-pre-line">{review.response.text}</p>
           </div>
-          {canRespond && (
+          {canRespond && confirmingDelete ? (
+            <div role="alertdialog" aria-labelledby={`${id}-delete`} className="mt-5 rounded-md border border-line p-4">
+              <p id={`${id}-delete`} className="text-[15px] font-medium">
+                Delete your response to {review.authorName}?
+              </p>
+              <p className="mt-1 text-sm text-muted">It comes off your listing, and the review needs a response again.</p>
+              <div className="mt-4 flex flex-wrap gap-3">
+                <button type="button" autoFocus onClick={() => setConfirmingDelete(false)} className={buttonClass}>
+                  Keep response
+                </button>
+                <button
+                  type="button"
+                  disabled={remove.isPending}
+                  onClick={() =>
+                    remove.mutate(review.id, {
+                      onSuccess: () => {
+                        setConfirmingDelete(false);
+                        setPosted(false);
+                      },
+                    })
+                  }
+                  className={dangerClass}
+                >
+                  {remove.isPending ? "Deleting…" : "Delete response"}
+                </button>
+              </div>
+              {remove.error && (
+                <p role="alert" className="mt-3 text-sm text-red-600">
+                  {errorMessage(remove.error, "We couldn't delete your response. Try again.")}
+                </p>
+              )}
+            </div>
+          ) : canRespond && (
             <div className="mt-5 flex flex-wrap items-center gap-4">
               <button
                 ref={editButton}
@@ -257,6 +300,9 @@ function ReviewCard({ review }: { review: Review }) {
                 className={buttonClass}
               >
                 Edit response<span className="sr-only"> to {review.authorName}</span>
+              </button>
+              <button type="button" onClick={() => setConfirmingDelete(true)} className={dangerClass}>
+                Delete response<span className="sr-only"> to {review.authorName}</span>
               </button>
               <p role="status" className="text-sm text-success">
                 {posted && "Response posted"}

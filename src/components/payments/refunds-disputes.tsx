@@ -367,6 +367,7 @@ function RefundDecision({
 const acceptedTypes = ["application/pdf", "image/png", "image/jpeg"];
 const maxSize = 10 * 1024 * 1024;
 const maxFiles = 10; // the backend's limit for one response
+const maxEvidence = 20; // the backend's limit for a dispute
 
 function DisputePanel({ id, onDecided }: { id: string; onDecided: () => void }) {
   return (
@@ -476,6 +477,7 @@ function DisputeDecision({
                 ))}
               </ul>
             )}
+            {canDecide && <AddEvidence dispute={dispute} />}
           </div>
         </div>
       ) : !canDecide ? (
@@ -588,6 +590,66 @@ function DisputeDecision({
             </div>
           )}
         </form>
+      )}
+    </>
+  );
+}
+
+// Evidence added after the response, while BRDRS reviews the dispute. Files upload as soon as they're picked.
+function AddEvidence({ dispute }: { dispute: Extract<CaseDetail, { kind: "DISPUTE" }> }) {
+  const action = useCaseAction(dispute.id);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const room = maxEvidence - dispute.dispute.evidence.length;
+  const errorId = `dispute-${dispute.id}-add-error`;
+
+  async function pickFiles(e: React.ChangeEvent<HTMLInputElement>) {
+    const picked = [...(e.target.files ?? [])];
+    e.target.value = ""; // so picking the same file again still fires a change
+    const rejected = picked.filter((f) => !acceptedTypes.includes(f.type) || f.size > maxSize);
+    if (rejected.length) {
+      return setError(`${rejected.map((f) => f.name).join(", ")}: choose PDF, PNG or JPEG files of 10 MB or less.`);
+    }
+    if (picked.length > Math.min(room, maxFiles)) {
+      return setError(`Add up to ${Math.min(room, maxFiles)} more ${room === 1 ? "file" : "files"}.`);
+    }
+    setError(null);
+    setUploading(true);
+    let evidence;
+    try {
+      evidence = await Promise.all(
+        picked.map(async (f) => ({ name: f.name, url: await uploadFile(f, { folder: "vendorDisputes" }) })),
+      );
+    } catch (err) {
+      setError(err instanceof UploadError ? err.message : "The upload failed. Try again.");
+      return;
+    } finally {
+      setUploading(false);
+    }
+    action.mutate({ action: "evidence", body: { evidence } });
+  }
+
+  if (room <= 0) return null;
+
+  return (
+    <>
+      {/* Hidden; the button below opens it, so it's reachable by keyboard. */}
+      <input ref={fileInput} type="file" multiple accept={acceptedTypes.join(",")} hidden onChange={pickFiles} />
+      <button
+        type="button"
+        disabled={uploading || action.isPending}
+        onClick={() => fileInput.current?.click()}
+        aria-describedby={error || action.error ? errorId : undefined}
+        className={`mt-3 flex items-center gap-2 ${buttonClass}`}
+      >
+        <Upload className="size-4" aria-hidden />
+        {uploading ? "Uploading…" : action.isPending ? "Adding…" : "Add evidence"}
+      </button>
+      {(error || action.error) && (
+        <p id={errorId} role="alert" className="mt-1.5 text-sm text-red-600">
+          {error ?? errorMessage(action.error, "We couldn't add the evidence. Try again.")}
+        </p>
       )}
     </>
   );

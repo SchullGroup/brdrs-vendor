@@ -11,6 +11,7 @@ import {
   useReorderMedia,
   useSaveAmenities,
   useSetCover,
+  useUpdateCaption,
   type Amenities,
   type Media,
   type MediaItem,
@@ -161,6 +162,7 @@ function Photos({
   const setCover = useSetCover();
   const remove = useRemoveMedia();
   const [dragging, setDragging] = useState<number | null>(null); // index of the tile being dragged
+  const [editingId, setEditingId] = useState<string | null>(null); // the tile whose caption is open
   const [dropActive, setDropActive] = useState(false);
 
   const items = media.items;
@@ -196,7 +198,8 @@ function Photos({
             return (
               <li
                 key={item.id}
-                draggable
+                // A draggable tile won't let the caption field be clicked into or selected.
+                draggable={editingId !== item.id}
                 onDragStart={(e) => {
                   setDragging(i);
                   e.dataTransfer.effectAllowed = "move";
@@ -238,10 +241,23 @@ function Photos({
                     )}
                   </div>
                 </div>
-                <p className="mt-4 truncate text-sm font-medium">
-                  {caption}
-                  {item.isCover && " · Cover"}
-                </p>
+                {editingId === item.id ? (
+                  <CaptionForm item={item} onDone={() => setEditingId(null)} />
+                ) : (
+                  <div className="mt-4 flex items-baseline justify-between gap-3">
+                    <p className="min-w-0 truncate text-sm font-medium">
+                      {caption}
+                      {item.isCover && " · Cover"}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setEditingId(item.id)}
+                      className="shrink-0 text-[13px] text-brand hover:underline"
+                    >
+                      Edit<span className="sr-only"> caption: {caption}</span>
+                    </button>
+                  </div>
+                )}
                 <div className="mt-3 flex items-center justify-between gap-3 text-[13px]">
                   {item.isCover ? (
                     <span className="text-brand">Cover photo</span>
@@ -331,6 +347,51 @@ function Photos({
         Photo changes are saved as you make them. Save changes below applies amenities and discovery tags.
       </p>
     </>
+  );
+}
+
+// Captions are the listing's alt text, so they say what the photo shows.
+function CaptionForm({ item, onDone }: { item: MediaItem; onDone: () => void }) {
+  const update = useUpdateCaption();
+  const [caption, setCaption] = useState(item.caption ?? "");
+  const id = `caption-${item.id}`;
+
+  function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    update.mutate({ id: item.id, caption: caption.trim() || null }, { onSuccess: onDone });
+  }
+
+  return (
+    <form onSubmit={handleSubmit} className="mt-4">
+      <label htmlFor={id} className="sr-only">
+        Caption
+      </label>
+      <input
+        id={id}
+        autoFocus
+        maxLength={150}
+        placeholder="What the photo shows"
+        className="h-9 w-full rounded-md border border-line bg-white px-2.5 text-sm"
+        value={caption}
+        onChange={(e) => setCaption(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") onDone();
+        }}
+      />
+      <div className="mt-2 flex gap-3 text-[13px]">
+        <button type="submit" disabled={update.isPending} className="font-medium text-brand hover:underline disabled:opacity-60">
+          {update.isPending ? "Saving…" : "Save"}
+        </button>
+        <button type="button" onClick={onDone} className="text-muted hover:text-ink">
+          Cancel
+        </button>
+      </div>
+      {update.error && (
+        <p role="alert" className="mt-2 text-[13px] text-red-600">
+          {errorMessage(update.error, "We couldn't save the caption.")}
+        </p>
+      )}
+    </form>
   );
 }
 

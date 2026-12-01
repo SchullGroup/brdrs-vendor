@@ -78,6 +78,24 @@ export function usePublishBranch() {
   });
 }
 
+// Takes a live branch offline (Paused). Publishing it again brings it back.
+export function useUnpublishBranch() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.post<Branch>(`/vendor/branches/${id}/unpublish`),
+    onSuccess: () => invalidateBranchData(queryClient),
+  });
+}
+
+// Owner only. Refused for the main branch, a branch that isn't a draft, or one with bookings.
+export function useDeleteBranch() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.delete(`/vendor/branches/${id}`),
+    onSuccess: () => invalidateBranchData(queryClient),
+  });
+}
+
 export type BranchAccessMember = {
   id: string;
   name: string;

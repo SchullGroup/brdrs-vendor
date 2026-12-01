@@ -84,6 +84,10 @@ export const useResendInvite = () =>
 export const useDeactivateStaff = () =>
   useStaffMutation((id: string) => api.post<StaffMember>(`/vendor/staff/${id}/deactivate`));
 
+// Only for people who had accepted their invitation; anyone else is invited again.
+export const useReactivateStaff = () =>
+  useStaffMutation((id: string) => api.post<StaffMember>(`/vendor/staff/${id}/reactivate`));
+
 // Public: the link in the invitation email (/vendor/accept-invite?token=…).
 export type Invitation = {
   vendorName: string;
