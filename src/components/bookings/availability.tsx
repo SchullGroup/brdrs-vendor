@@ -2,22 +2,29 @@
 
 import { useLayoutEffect, useState } from "react";
 import { flushSync } from "react-dom";
+import Link from "next/link";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { control, Field, inputClass, Select } from "@/components/listing/form-controls";
-import { SetupTabs } from "@/components/listing/setup-tabs";
 import { Editable, ViewOnlyNote } from "@/components/shell/access";
 import {
   useAddDateBlock,
   useAvailability,
   useDayCapacity,
+  useInventory,
   useRemoveDateBlock,
   useSaveAvailability,
+  useSaveInventory,
+  type DateBlock,
+  type HotelAvailability,
+  type InventoryInput,
   type RestaurantAvailability,
   type TableTypeInput,
+  type TourAvailability,
 } from "@/lib/api/availability";
 import { errorMessage } from "@/lib/api/client";
 import { useCurrentBranch, useMe } from "@/lib/api/me";
 import { formatDateRange, formatFullDate } from "@/lib/format";
+import { parseTimes } from "@/lib/hours";
 import { addDays } from "./status";
 
 const card = "rounded-lg border border-line bg-white p-6";
@@ -26,7 +33,13 @@ const buttonClass =
 const cell = "md:px-4 md:py-[18px]";
 const headCell = "px-4 py-3 font-normal";
 
+// Restaurants set service slots and tables; hotels rooms per room type; tours departures per package.
 export function AvailabilityPage() {
+  const type = useMe().vendor.type;
+  return type === "RESTAURANT" ? <RestaurantAvailabilityPage /> : <InventoryPage type={type} />;
+}
+
+function RestaurantAvailabilityPage() {
   const branchId = useCurrentBranch()?.id;
   const availability = useAvailability(branchId);
   const save = useSaveAvailability(branchId);
@@ -62,17 +75,6 @@ export function AvailabilityPage() {
           {errorMessage(save.error, "We couldn't save availability. Try again.")}
         </p>
       )}
-
-      <div className="mt-6">
-        <SetupTabs
-          label="Inventory type"
-          tabs={[
-            { label: "Restaurant · Tables", href: "#service-capacity" },
-            { label: "Hotel · Rooms", href: "#hotel-rooms" },
-            { label: "Tour · Slots", href: "#tour-slots" },
-          ]}
-        />
-      </div>
 
       {availability.isError ? (
         <div role="alert" className={`mt-6 ${card}`}>
@@ -110,7 +112,6 @@ export function AvailabilityPage() {
           </div>
           <div className="flex flex-col gap-5">
             <DayCapacity branchId={branchId} note={availability.data.note} />
-            <OtherInventoryTypes />
           </div>
         </div>
       )}
@@ -121,15 +122,6 @@ export function AvailabilityPage() {
 const durations = [60, 90, 120, 150, 180];
 const maxSlots = 24; // per service
 
-// "12:00 · 13:30, 15:00" → ["12:00", "13:30", "15:00"]; null if any part isn't a 24-hour time.
-function parseSlots(text: string) {
-  const times = text
-    .split(/[\s·,]+/)
-    .filter(Boolean)
-    .map((part) => /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(part));
-  if (times.some((m) => !m)) return null;
-  return [...new Set(times.map((m) => `${m![1].padStart(2, "0")}:${m![2]}`))].sort();
-}
 
 // A table type being edited; `key` keeps React's rows stable for types not saved yet.
 type TableRow = { key: string; id?: string; name: string; count: string; seats: string };
@@ -157,8 +149,8 @@ const rowProblems = (row: TableRow) => ({
 function validate(v: Values): Errors {
   const errors: Errors = {};
   if (!isCount(v.capacity, 5000)) errors.capacity = "Enter between 1 and 5,000 guests.";
-  const lunch = parseSlots(v.lunch);
-  const dinner = parseSlots(v.dinner);
+  const lunch = parseTimes(v.lunch);
+  const dinner = parseTimes(v.dinner);
   if (!lunch) errors.lunch = slotsError;
   else if (lunch.length > maxSlots) errors.lunch = `Enter up to ${maxSlots} lunch slots.`;
   if (!dinner) errors.dinner = slotsError;
@@ -226,8 +218,8 @@ function CapacityForm({
       settings: {
         guestsPerSlot: Number(values.capacity),
         reservationDurationMinutes: values.duration,
-        lunchSlots: parseSlots(values.lunch)!,
-        dinnerSlots: parseSlots(values.dinner)!,
+        lunchSlots: parseTimes(values.lunch)!,
+        dinnerSlots: parseTimes(values.dinner)!,
       },
       tableTypes:
         rows?.map((r) => ({ id: r.id, name: r.name.trim(), tableCount: Number(r.count), seatsEach: Number(r.seats) })) ??
@@ -441,7 +433,7 @@ function TableEditor({
 type BlockErrors = Partial<Record<"from" | "to", string>>;
 
 // Blocks are added and removed straight away; Save availability is for the capacity form.
-function BlockDates({ branchId, blocks: allBlocks }: { branchId: string | undefined; blocks: RestaurantAvailability["blocks"] }) {
+function BlockDates({ branchId, blocks: allBlocks }: { branchId: string | undefined; blocks: DateBlock[] }) {
   const { today } = useMe();
   const add = useAddDateBlock(branchId);
   const remove = useRemoveDateBlock();
@@ -658,24 +650,261 @@ function DayCapacity({ branchId, note }: { branchId: string | undefined; note: s
   );
 }
 
-// Static: only the restaurant setup is built (as on Products & pricing).
-function OtherInventoryTypes() {
+// One room type or tour package being edited. Hotels: rooms available and guests per room.
+// Tours: guests per departure and departure times ("09:00 · 14:00").
+type InventoryRow = { offeringId: string; name: string; count: string; second: string };
+
+const maxDepartures = 12; // the backend's limit per package
+
+const inventoryCopy = {
+  HOTEL: {
+    section: "Rooms",
+    item: "Room type",
+    count: "Rooms available",
+    second: "Guests per room",
+    empty: "No room types yet.",
+    add: "Add a room type",
+    error: "Give each room type 0 to 10,000 rooms and 1 to 100 guests per room.",
+    about:
+      "Rooms available and guests per room are saved on each room type, so Products & pricing shows them too. Add, rename or price room types there.",
+  },
+  TOUR: {
+    section: "Departures",
+    item: "Package",
+    count: "Guests per departure",
+    second: "Departure times",
+    empty: "No tour packages yet.",
+    add: "Add a tour package",
+    error: `Give each package 1 to 10,000 guests and 1 to ${maxDepartures} departure times in 24-hour time, like 09:00 · 14:00.`,
+    about:
+      "Guests per departure and departure times are saved on each package, so Products & pricing shows them too. Add, rename or price packages there.",
+  },
+} as const;
+
+function toInventoryRows(data: HotelAvailability | TourAvailability): InventoryRow[] {
+  return data.type === "HOTEL"
+    ? data.rooms.map((r) => ({
+        offeringId: r.offeringId,
+        name: r.name,
+        count: r.roomsAvailable == null ? "" : String(r.roomsAvailable),
+        second: r.maxGuests == null ? "" : String(r.maxGuests),
+      }))
+    : data.packages.map((p) => ({
+        offeringId: p.offeringId,
+        name: p.name,
+        count: p.guestsPerSlot == null ? "" : String(p.guestsPerSlot),
+        second: p.departureTimes.join(" · "),
+      }));
+}
+
+const isWhole = (text: string, min: number, max: number) => /^\d+$/.test(text) && Number(text) >= min && Number(text) <= max;
+
+// Which parts of a row are wrong.
+function inventoryProblems(type: "HOTEL" | "TOUR", row: InventoryRow) {
+  if (type === "HOTEL") return { count: !isWhole(row.count, 0, 10000), second: !isWhole(row.second, 1, 100) };
+  const times = parseTimes(row.second);
+  return { count: !isWhole(row.count, 1, 10000), second: !times || times.length === 0 || times.length > maxDepartures };
+}
+
+function toInventoryInput(type: "HOTEL" | "TOUR", rows: InventoryRow[]): InventoryInput {
+  return type === "HOTEL"
+    ? {
+        type,
+        rooms: rows.map((r) => ({ offeringId: r.offeringId, roomsAvailable: Number(r.count), maxGuests: Number(r.second) })),
+      }
+    : {
+        type,
+        packages: rows.map((r) => ({
+          offeringId: r.offeringId,
+          guestsPerSlot: Number(r.count),
+          departureTimes: parseTimes(r.second)!,
+        })),
+      };
+}
+
+function InventoryPage({ type }: { type: "HOTEL" | "TOUR" }) {
+  const branchId = useCurrentBranch()?.id;
+  const inventory = useInventory(type, branchId);
+  const save = useSaveInventory();
+  // Bumped on Save, so the form remounts with the saved values.
+  const [resets, setResets] = useState(0);
+  const [saved, setSaved] = useState(false);
+  // Next keeps this page alive while hidden (docs: guides/preserving-ui-state); a "saved" from before would be stale.
+  useLayoutEffect(() => () => setSaved(false), []);
+  const words = inventoryCopy[type];
+  const rows = inventory.data ? toInventoryRows(inventory.data) : [];
+
   return (
-    <section className={card}>
-      <h2 className="text-lg font-semibold">Other inventory types</h2>
-      <h3 id="hotel-rooms" className="mt-5 scroll-mt-6 text-[15px] font-semibold">
-        Hotel rooms
-      </h3>
-      <p className="mt-2.5 text-sm text-muted">
-        Track rooms by type and night. Set rooms available, maximum occupancy and closed dates.
-      </p>
-      <h3 id="tour-slots" className="mt-5 scroll-mt-6 text-[15px] font-semibold">
-        Tour departure slots
-      </h3>
-      <p className="mt-2.5 text-sm text-muted">Set departure times, guests per slot and blocked departures.</p>
-      <button type="button" disabled className={`mt-5 ${buttonClass} disabled:cursor-not-allowed disabled:text-muted`}>
-        Change inventory type
-      </button>
-    </section>
+    <>
+      <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <h1 className="text-[30px] leading-none font-semibold">Availability &amp; Inventory</h1>
+        <div className="flex flex-wrap items-center gap-3">
+          <p role="status" className="text-sm text-success">
+            {saved && "Availability saved"}
+          </p>
+          <Editable area="LISTING" min="EDIT">
+            <button
+              type="submit"
+              form="availability-form"
+              disabled={rows.length === 0 || save.isPending}
+              className="rounded-md bg-brand px-4 py-2.5 text-[15px] font-medium text-white hover:bg-brand/90 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {save.isPending ? "Saving…" : "Save availability"}
+            </button>
+          </Editable>
+        </div>
+      </div>
+      <ViewOnlyNote area="LISTING" min="EDIT" className="mt-4" />
+      {save.error && (
+        <p role="alert" className="mt-3 text-sm text-red-600 sm:text-right">
+          {errorMessage(save.error, "We couldn't save availability. Try again.")}
+        </p>
+      )}
+
+      {inventory.isError ? (
+        <div role="alert" className={`mt-6 ${card}`}>
+          <p className="text-[15px]">{errorMessage(inventory.error, "We couldn't load availability.")}</p>
+          <button type="button" onClick={() => inventory.refetch()} className={`mt-4 ${buttonClass}`}>
+            Try again
+          </button>
+        </div>
+      ) : !inventory.data ? (
+        <p role="status" className="mt-6 text-[15px] text-muted">
+          Loading availability…
+        </p>
+      ) : (
+        // Two columns from xl: below that the inventory table needs the full width.
+        <div className="mt-6 grid items-start gap-5 xl:grid-cols-[1fr_360px]">
+          <div className="flex min-w-0 flex-col gap-5">
+            <Editable area="LISTING" min="EDIT">
+              <InventoryForm
+                key={resets}
+                type={type}
+                rows={rows}
+                onEdit={() => setSaved(false)}
+                onSubmit={(input) => {
+                  setSaved(false);
+                  save.mutate(input, {
+                    onSuccess: () => {
+                      setResets((n) => n + 1);
+                      setSaved(true);
+                    },
+                  });
+                }}
+              />
+              <BlockDates branchId={branchId} blocks={inventory.data.blocks} />
+            </Editable>
+          </div>
+          <section className={card}>
+            <h2 className="text-lg font-semibold">How this works</h2>
+            <p className="mt-5 text-[15px]">{words.about}</p>
+            <p className="mt-4 text-sm text-muted">Blocked dates apply to the whole branch.</p>
+          </section>
+        </div>
+      )}
+    </>
+  );
+}
+
+function InventoryForm({
+  type,
+  rows: savedRows,
+  onEdit,
+  onSubmit,
+}: {
+  type: "HOTEL" | "TOUR";
+  rows: InventoryRow[];
+  onEdit: () => void;
+  onSubmit: (input: InventoryInput) => void;
+}) {
+  const words = inventoryCopy[type];
+  const [rows, setRows] = useState(savedRows);
+  const [showErrors, setShowErrors] = useState(false);
+  const invalid = rows.some((r) => Object.values(inventoryProblems(type, r)).some(Boolean));
+
+  function edit(offeringId: string, patch: Partial<InventoryRow>) {
+    setRows((current) => current.map((r) => (r.offeringId === offeringId ? { ...r, ...patch } : r)));
+    onEdit();
+  }
+
+  function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    // Render the errors now, so focus can move to the first one.
+    flushSync(() => setShowErrors(invalid));
+    if (invalid) {
+      e.currentTarget.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+      return;
+    }
+    onSubmit(toInventoryInput(type, rows));
+  }
+
+  const columns = "md:grid-cols-[minmax(0,1fr)_150px_minmax(0,1fr)]";
+  // Each input's label is visible on the phone card and read from the header row from md.
+  const label = "flex flex-col gap-1.5 text-sm font-medium md:font-normal";
+  const hint = "md:sr-only";
+  const invalidProps = (bad: boolean) =>
+    showErrors && bad ? { "aria-invalid": true as const, "aria-describedby": "inventory-error" } : {};
+
+  return (
+    <form id="availability-form" noValidate onSubmit={handleSubmit}>
+      <section className={card}>
+        <h2 className="text-lg font-semibold">{words.section}</h2>
+        {rows.length === 0 ? (
+          <div className="mt-5 rounded-md border border-line p-4 text-[15px]">
+            <p className="text-muted">{words.empty}</p>
+            <Link href="/listing/products/new" className="mt-2 inline-block font-medium text-brand hover:underline">
+              {words.add}
+            </Link>
+          </div>
+        ) : (
+          <div className="mt-5 flex flex-col gap-3">
+            <div aria-hidden className={`hidden gap-3 rounded-md bg-subtle px-4 py-3 text-[13px] text-muted md:grid ${columns}`}>
+              <span>{words.item}</span>
+              <span>{words.count}</span>
+              <span>{words.second}</span>
+            </div>
+            {rows.map((row) => {
+              const problems = inventoryProblems(type, row);
+              return (
+                <div
+                  key={row.offeringId}
+                  className={`grid grid-cols-2 items-end gap-3 rounded-md border border-line p-4 md:items-center md:border-0 md:px-4 md:py-0 ${columns}`}
+                >
+                  <p className="col-span-2 text-[15px] font-medium md:col-span-1 md:font-normal">{row.name}</p>
+                  <label className={label}>
+                    <span className={hint}>{words.count}</span>
+                    <input
+                      className={inputClass}
+                      inputMode="numeric"
+                      aria-label={`${words.count}: ${row.name}`}
+                      value={row.count}
+                      onChange={(e) => edit(row.offeringId, { count: e.target.value })}
+                      {...invalidProps(problems.count)}
+                    />
+                  </label>
+                  <label className={label}>
+                    <span className={hint}>{words.second}</span>
+                    <input
+                      className={inputClass}
+                      inputMode={type === "HOTEL" ? "numeric" : undefined}
+                      placeholder={type === "TOUR" ? "09:00 · 14:00" : undefined}
+                      aria-label={`${words.second}: ${row.name}`}
+                      value={row.second}
+                      onChange={(e) => edit(row.offeringId, { second: e.target.value })}
+                      {...invalidProps(problems.second)}
+                    />
+                  </label>
+                </div>
+              );
+            })}
+          </div>
+        )}
+        {showErrors && invalid && (
+          <p id="inventory-error" className="mt-1.5 text-sm text-red-600">
+            {words.error}
+          </p>
+        )}
+      </section>
+    </form>
   );
 }

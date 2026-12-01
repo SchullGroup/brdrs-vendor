@@ -3,8 +3,8 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./client";
 
-// Shapes from BRDRS-BACKEND vendorAvailabilityService. Only the restaurant setup is built, so
-// screens always ask for type RESTAURANT. Dates are "YYYY-MM-DD", times "HH:mm".
+// Shapes from BRDRS-BACKEND vendorAvailabilityService. Restaurants set slots and tables for a branch;
+// hotels and tours set rooms or departures on each offering. Dates are "YYYY-MM-DD", times "HH:mm".
 
 export type DateBlock = {
   id: string;
@@ -22,12 +22,15 @@ export type SlotCapacity = { time: string; capacity: number; booked: number; ava
 
 export type TableType = { id: string; name: string; tableCount: number; seatsEach: number; totalSeats: number };
 
-export type RestaurantAvailability = {
-  type: "RESTAURANT";
+type AvailabilityBase = {
   branchId: string;
   branchName: string;
   date: string;
   blocks: DateBlock[]; // ended blocks included, earliest first
+};
+
+export type RestaurantAvailability = AvailabilityBase & {
+  type: "RESTAURANT";
   settings: {
     guestsPerSlot: number;
     reservationDurationMinutes: number;
@@ -38,6 +41,13 @@ export type RestaurantAvailability = {
   day: { date: string; label: string; slots: SlotCapacity[] }; // confirmed bookings only
   note: string;
 };
+
+// The room types and tour packages at the branch (and those at every branch). These numbers are the
+// offerings' own: rooms available is a room type's capacity, guests per slot a package's.
+export type RoomInventory = { offeringId: string; name: string; roomsAvailable: number | null; maxGuests: number | null };
+export type PackageInventory = { offeringId: string; name: string; guestsPerSlot: number | null; departureTimes: string[] };
+export type HotelAvailability = AvailabilityBase & { type: "HOTEL"; rooms: RoomInventory[] };
+export type TourAvailability = AvailabilityBase & { type: "TOUR"; packages: PackageInventory[] };
 
 const getAvailability = (branchId: string | undefined, date?: string) =>
   api.get<RestaurantAvailability>("/vendor/availability", { query: { branchId, type: "RESTAURANT", date } });
@@ -90,6 +100,34 @@ export function useSaveAvailability(branchId: string | undefined) {
     },
     // Settled, not success: the settings may have saved even if the tables didn't.
     onSettled: invalidate,
+  });
+}
+
+export function useInventory<T extends "HOTEL" | "TOUR">(type: T, branchId: string | undefined) {
+  return useQuery({
+    queryKey: ["availability", branchId, type],
+    queryFn: () =>
+      api.get<T extends "HOTEL" ? HotelAvailability : TourAvailability>("/vendor/availability", {
+        query: { branchId, type },
+      }),
+  });
+}
+
+export type InventoryInput =
+  | { type: "HOTEL"; rooms: { offeringId: string; roomsAvailable: number; maxGuests: number }[] }
+  | { type: "TOUR"; packages: { offeringId: string; guestsPerSlot: number; departureTimes: string[] }[] };
+
+// Changes the offerings themselves, so Products & pricing shows the new numbers too.
+export function useSaveInventory() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: InventoryInput) => api.put("/vendor/availability", input),
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["availability"] }),
+        queryClient.invalidateQueries({ queryKey: ["offerings"] }),
+        queryClient.invalidateQueries({ queryKey: ["offering"] }),
+      ]),
   });
 }
 
