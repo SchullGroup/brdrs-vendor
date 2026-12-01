@@ -2,62 +2,95 @@
 
 import { useRef, useState } from "react";
 import { ChevronDown, Upload } from "lucide-react";
+import { errorMessage } from "@/lib/api/client";
+import { useSubmitDocument, type DocumentType } from "@/lib/api/verification";
 import { formatFileSize } from "@/lib/format";
-import { documentTypeLabel } from "@/lib/labels";
-import { requiredDocuments, useVendorStore, type Branch, type DocumentType } from "@/store/vendor-store";
+import { uploadFile, UploadError } from "@/lib/upload";
 
-const referenceLabel: Record<DocumentType, string> = {
-  business_license: "Business registration number",
-  tax_id: "Tax identification number",
-};
+const documentTypes: { type: DocumentType; label: string; reference: string }[] = [
+  { type: "BUSINESS_LICENSE", label: "Business license", reference: "Business registration number" },
+  { type: "TAX_ID", label: "Tax ID", reference: "Tax identification number (optional)" },
+];
 
-const acceptedTypes = ["application/pdf", "image/png", "image/jpeg"];
-const maxSize = 10 * 1024 * 1024; // spec, open question 4
+// The backend accepts PDFs only, up to 20 MB.
+const maxSize = 20 * 1024 * 1024;
 
 const inputClass = "h-11 w-full rounded-md border border-line bg-white px-3 text-[15px]";
 
 export function UploadForm({
-  branch,
+  branchId,
+  branchName,
   type,
   onTypeChange,
 }: {
-  branch: Branch;
+  branchId: string;
+  branchName: string;
   type: DocumentType;
   onTypeChange: (type: DocumentType) => void;
 }) {
-  const submitDocument = useVendorStore((s) => s.submitDocument);
+  const submit = useSubmitDocument();
   const fileInput = useRef<HTMLInputElement>(null);
   const [reference, setReference] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [confirmed, setConfirmed] = useState(false);
+  const [uploadPercent, setUploadPercent] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-  const valid = reference.trim() !== "" && file !== null && confirmed;
+  const referenceRequired = type === "BUSINESS_LICENSE";
+  const busy = uploadPercent !== null || submit.isPending;
+  const valid = (!referenceRequired || reference.trim() !== "") && file !== null && confirmed;
 
   function pickFile(e: React.ChangeEvent<HTMLInputElement>) {
     const picked = e.target.files?.[0];
     e.target.value = ""; // so picking the same file again still fires a change
     if (!picked) return;
 
-    let error: string | null = null;
-    if (!acceptedTypes.includes(picked.type)) error = "Choose a PDF, PNG or JPEG file.";
-    else if (picked.size > maxSize) error = "Choose a file of 10 MB or less.";
-    setFileError(error);
-    setFile(error ? null : picked);
+    let message: string | null = null;
+    if (picked.type !== "application/pdf" || !picked.name.toLowerCase().endsWith(".pdf")) message = "Choose a PDF file.";
+    else if (picked.size > maxSize) message = "Choose a file of 20 MB or less.";
+    setFileError(message);
+    setFile(message ? null : picked);
   }
 
-  function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!valid) return;
-    submitDocument(branch.id, type, reference.trim(), file);
-    setReference("");
-    setFile(null);
-    setConfirmed(false);
+    if (!valid || busy || !file) return;
+    setError(null);
+    setUploadPercent(0);
+    let fileUrl: string;
+    try {
+      fileUrl = await uploadFile(file, { folder: "vendorDocuments", onProgress: setUploadPercent });
+    } catch (err) {
+      setError(err instanceof UploadError ? err.message : "The upload failed. Try again.");
+      return;
+    } finally {
+      setUploadPercent(null);
+    }
+    submit.mutate(
+      {
+        branchId,
+        type,
+        fileUrl,
+        fileName: file.name,
+        fileSizeBytes: file.size,
+        registrationNumber: reference.trim() || undefined,
+        confirmedValid: true,
+      },
+      {
+        onSuccess: () => {
+          setReference("");
+          setFile(null);
+          setConfirmed(false);
+        },
+        onError: (err) => setError(errorMessage(err, "We couldn't submit this document. Try again.")),
+      },
+    );
   }
 
   return (
     <section id="upload-form" className="rounded-lg border border-line bg-white p-6">
-      <h2 className="text-lg font-semibold">Upload for {branch.name}</h2>
+      <h2 className="text-lg font-semibold">Upload for {branchName}</h2>
 
       <form onSubmit={handleSubmit} className="mt-5 flex flex-col gap-5">
         <div>
@@ -71,9 +104,9 @@ export function UploadForm({
               value={type}
               onChange={(e) => onTypeChange(e.target.value as DocumentType)}
             >
-              {requiredDocuments.map((t) => (
-                <option key={t} value={t}>
-                  {documentTypeLabel[t]}
+              {documentTypes.map((t) => (
+                <option key={t.type} value={t.type}>
+                  {t.label}
                 </option>
               ))}
             </select>
@@ -83,11 +116,12 @@ export function UploadForm({
 
         <div>
           <label htmlFor="upload-reference" className="text-sm font-medium">
-            {referenceLabel[type]}
+            {documentTypes.find((t) => t.type === type)?.reference}
           </label>
           <input
             id="upload-reference"
-            required
+            required={referenceRequired}
+            maxLength={60}
             className={`${inputClass} mt-2`}
             value={reference}
             onChange={(e) => setReference(e.target.value)}
@@ -106,16 +140,20 @@ export function UploadForm({
             </p>
           )}
           {/* Hidden; the button below opens it, so it's reachable by keyboard. */}
-          <input ref={fileInput} type="file" accept={acceptedTypes.join(",")} hidden onChange={pickFile} />
+          <input ref={fileInput} type="file" accept="application/pdf,.pdf" hidden onChange={pickFile} />
           <button
             type="button"
+            disabled={busy}
             onClick={() => fileInput.current?.click()}
-            aria-describedby={fileError ? "upload-file-error" : undefined}
-            className={`${file ? "mt-5" : "mt-2"} flex items-center gap-2 rounded-md border border-line px-4 py-2 text-[15px] font-medium hover:bg-subtle`}
+            aria-describedby={fileError ? "upload-file-error" : "upload-file-hint"}
+            className={`${file ? "mt-5" : "mt-2"} flex items-center gap-2 rounded-md border border-line px-4 py-2 text-[15px] font-medium hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50`}
           >
             <Upload className="size-4" aria-hidden />
             {file ? "Choose another file" : "Choose file"}
           </button>
+          <p id="upload-file-hint" className="mt-2 text-[13px] text-muted">
+            PDF, up to 20 MB
+          </p>
           {fileError && (
             <p id="upload-file-error" role="alert" className="mt-1.5 text-sm text-red-600">
               {fileError}
@@ -134,12 +172,18 @@ export function UploadForm({
           This document is current and valid
         </label>
 
+        {error && (
+          <p role="alert" className="text-sm text-red-600">
+            {error}
+          </p>
+        )}
+
         <button
           type="submit"
-          disabled={!valid}
+          disabled={!valid || busy}
           className="self-start rounded-md bg-brand px-4 py-2.5 text-[15px] font-medium text-white hover:bg-brand/90 disabled:cursor-not-allowed disabled:opacity-50"
         >
-          Submit for approval
+          {uploadPercent !== null ? `Uploading… ${uploadPercent}%` : submit.isPending ? "Submitting…" : "Submit for approval"}
         </button>
       </form>
     </section>

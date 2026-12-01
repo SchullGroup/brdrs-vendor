@@ -3,54 +3,84 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { seatCount, seatsTaken, tablesLabel, tableTaken } from "@/lib/availability";
-import { isPending } from "@/lib/bookings";
-import { formatLongDate, formatMoney, formatShortDate, formatTime } from "@/lib/format";
-import { bookingStatusLabel, paymentStatusLabel } from "@/lib/labels";
-import { useVendorStore, type Booking, type RescheduleProposal } from "@/store/vendor-store";
-import { contactFirstName, guests, statusTextClass } from "./status";
+import {
+  useAcceptBooking,
+  useBooking,
+  useDeclineBooking,
+  type BookingDetail,
+  type PendingReschedule,
+} from "@/lib/api/bookings";
+import { ApiError, errorMessage } from "@/lib/api/client";
+import { formatLongDate, formatMoney } from "@/lib/format";
+import { AllocationEditor, MarkOutcome } from "./booking-actions";
+import { at, firstName, guests, paymentStatusLabel, statusTextClass, zoneLabel } from "./status";
 
 const card = "rounded-lg border border-line bg-white p-6";
-const buttonClass = "rounded-md border border-line px-4 py-2.5 text-[15px] font-medium hover:bg-subtle";
-const dangerClass = "rounded-md border border-line px-4 py-2.5 text-[15px] font-medium text-red-700 hover:bg-red-50";
+const buttonClass = "rounded-md border border-line bg-white px-4 py-2.5 text-[15px] font-medium hover:bg-subtle";
+const dangerClass =
+  "rounded-md border border-line bg-white px-4 py-2.5 text-[15px] font-medium text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60";
+const primaryClass =
+  "rounded-md bg-brand px-4 py-2.5 text-[15px] font-medium text-white hover:bg-brand/90 disabled:cursor-not-allowed disabled:opacity-60";
 
-export const total = (b: Booking) => b.items.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0);
-export const at = (iso: string) => `${formatShortDate(iso)} · ${formatTime(iso)}`;
-
-// /bookings/details?id=SK-1048
+// /bookings/details?id=<booking UUID>
 export function BookingDetailsPage() {
   const id = useSearchParams().get("id") ?? "";
   // The page stays mounted while ?id= changes, so a new id needs fresh state.
-  return <BookingDetails key={id} id={id} />;
+  return <LoadBooking key={id} id={id}>{(booking) => <BookingDetails booking={booking} />}</LoadBooking>;
 }
 
-function BookingDetails({ id }: { id: string }) {
-  const booking = useVendorStore((s) => s.bookings.find((b) => b.id === id));
+// Loads the booking and shows loading, not-found and error states; renders `children` once it's here.
+export function LoadBooking({ id, children }: { id: string; children: (booking: BookingDetail) => React.ReactNode }) {
+  const booking = useBooking(id);
 
-  if (!booking) {
+  if (booking.data) return children(booking.data);
+
+  // A malformed id is a 400, an unknown one a 404.
+  const notFound = id === "" || (booking.error instanceof ApiError && [400, 404].includes(booking.error.status));
+  if (notFound) {
     return (
       <>
         <h1 className="text-[30px] leading-none font-semibold">Booking not found</h1>
         <p className="mt-3 text-[15px] text-muted">Check the link, or find the booking in your bookings.</p>
-        <Link href="/bookings" className={`mt-6 inline-block bg-white ${buttonClass}`}>
+        <Link href="/bookings" className={`mt-6 inline-block ${buttonClass}`}>
           Back to bookings
         </Link>
       </>
     );
   }
 
+  if (booking.isError) {
+    return (
+      <div role="alert" className={card}>
+        <p className="text-[15px]">{errorMessage(booking.error, "We couldn't load this booking.")}</p>
+        <button type="button" onClick={() => booking.refetch()} className={`mt-4 ${buttonClass}`}>
+          Try again
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <p role="status" className="text-[15px] text-muted">
+      Loading the booking…
+    </p>
+  );
+}
+
+// Who messages go to: the organizer for a group, else the guest.
+export const contactName = (b: BookingDetail) => b.group?.organizer?.name ?? b.guestName;
+
+function BookingDetails({ booking }: { booking: BookingDetail }) {
   return (
     <>
       <div className="flex flex-col items-start gap-3 sm:flex-row sm:justify-between">
         <div>
           <h1 className="text-[30px] leading-none font-semibold">Booking Details</h1>
           <p className="mt-3 text-[15px] text-muted">
-            {booking.id} · {booking.name}
+            {booking.reference} · {booking.guestName}
           </p>
         </div>
-        <p className={`text-[15px] font-medium sm:mt-2 ${statusTextClass[booking.status]}`}>
-          {bookingStatusLabel[booking.status]}
-        </p>
+        <p className={`text-[15px] font-medium sm:mt-2 ${statusTextClass[booking.status]}`}>{booking.statusLabel}</p>
       </div>
 
       {/* Two columns from xl: below that the reservation details need the full width. */}
@@ -78,43 +108,53 @@ function Line({ label, children }: { label: string; children: React.ReactNode })
   );
 }
 
-function Reservation({ booking }: { booking: Booking }) {
-  const branch = useVendorStore((s) => s.branches.find((b) => b.id === booking.branchId));
+function Reservation({ booking }: { booking: BookingDetail }) {
+  const { guest, reservation } = booking;
+  const assigned = reservation.tableLabels;
+  // Tables are assigned on accepting; until then show what the availability check suggests.
+  const suggested = booking.decision.availability?.suggestedTables ?? [];
+  const tables = assigned.length > 0 ? assigned : suggested;
 
   return (
     <section className={card}>
       <h2 className="text-lg font-semibold">Guest &amp; reservation</h2>
       <div className="mt-5 grid gap-x-8 gap-y-4 text-[15px] sm:grid-cols-2">
         <div className="flex min-w-0 flex-col gap-4 wrap-break-word">
-          <Line label="Guest">{booking.name}</Line>
-          <Line label="Email">{booking.email}</Line>
-          <Line label="Phone">{booking.phone}</Line>
+          <Line label="Guest">{guest.name}</Line>
+          <Line label="Email">{guest.email ?? "Not given"}</Line>
+          <Line label="Phone">{guest.phone ?? "Not given"}</Line>
         </div>
         <div className="flex flex-col gap-4">
-          <Line label="Date">{formatLongDate(booking.startsAt)}</Line>
+          <Line label="Date">{reservation.dateLabel}</Line>
           <Line label="Time">
-            {formatTime(booking.startsAt)}–{formatTime(booking.endsAt)} · WAT
+            {reservation.startTime}–{reservation.endTime} · {zoneLabel(reservation.timezone)}
           </Line>
-          <Line label="Party size">{guests(booking.partySize)}</Line>
+          <Line label="Party size">{guests(reservation.partySize)}</Line>
         </div>
         <div className="flex flex-col gap-4 border-t border-line pt-5 sm:col-span-2">
-          <Line label="Branch">{branch?.name}</Line>
-          <Line label={booking.tables.length > 1 ? "Assigned tables" : "Assigned table"}>
-            {booking.tables.length > 0
-              ? `${tablesLabel(booking.tables)} · Seats ${seatCount(booking.tables)}`
-              : "Not assigned yet"}
+          <Line label="Branch">{reservation.branch.name}</Line>
+          <Line label={tables.length > 1 ? "Assigned tables" : "Assigned table"}>
+            {tables.length === 0
+              ? "Not assigned yet"
+              : `${tables.join(" + ")}${assigned.length === 0 ? " · suggested" : ""}${
+                  reservation.reservedSeats ? ` · Seats ${reservation.reservedSeats}` : ""
+                }`}
           </Line>
+          {reservation.assignedArea && <Line label="Assigned area">{reservation.assignedArea}</Line>}
         </div>
       </div>
+      <AllocationEditor booking={booking} />
     </section>
   );
 }
 
-function SpecialRequests({ booking }: { booking: Booking }) {
+function SpecialRequests({ booking }: { booking: BookingDetail }) {
+  const { dietary, accessibility, occasionAndNotes, kitchenNote } = booking.specialRequests;
   const requests = [
-    ["Dietary", booking.requests.dietary],
-    ["Accessibility", booking.requests.accessibility],
-    ["Occasion & notes", booking.requests.occasion],
+    ["Dietary", dietary],
+    ["Accessibility", accessibility],
+    ["Occasion & notes", occasionAndNotes],
+    ["Kitchen note", kitchenNote],
   ].filter(([, text]) => text);
 
   return (
@@ -139,7 +179,8 @@ function SpecialRequests({ booking }: { booking: Booking }) {
 const cell = "md:px-4 md:py-[18px]";
 const headCell = "px-4 py-3 font-normal";
 
-function BookingItems({ booking }: { booking: Booking }) {
+function BookingItems({ booking }: { booking: BookingDetail }) {
+  const money = (amount: number) => formatMoney(amount, booking.currency);
   return (
     <section className={card}>
       <h2 className="text-lg font-semibold">Booking items</h2>
@@ -158,64 +199,64 @@ function BookingItems({ booking }: { booking: Booking }) {
           <tbody className="flex flex-col gap-3 md:table-row-group">
             {booking.items.map((item) => (
               <tr
-                key={item.name}
+                key={item.id}
                 className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-2 rounded-md border border-line p-4 md:table-row md:rounded-none md:border-0 md:border-t md:p-0"
               >
                 <td className={`font-medium md:font-normal ${cell}`}>{item.name}</td>
                 <td className={`col-span-2 ${cell}`}>
-                  {item.unit === "guest" ? guests(item.quantity) : `${item.quantity} ${item.quantity === 1 ? "portion" : "portions"}`}
+                  {item.quantity} {item.unitLabel}
                   {/* No column header on the card, so show the unit price beside the quantity. */}
-                  <span className="whitespace-nowrap text-muted md:hidden"> × {formatMoney(item.unitPrice)}</span>
+                  <span className="whitespace-nowrap text-muted md:hidden"> × {money(item.unitPrice)}</span>
                 </td>
-                <td className={`hidden md:table-cell ${cell}`}>{formatMoney(item.unitPrice)}</td>
-                <td className={`col-start-2 row-start-1 text-right md:text-left ${cell}`}>{formatMoney(item.quantity * item.unitPrice)}</td>
+                <td className={`hidden md:table-cell ${cell}`}>{money(item.unitPrice)}</td>
+                <td className={`col-start-2 row-start-1 text-right md:text-left ${cell}`}>{money(item.total)}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
 
-      <p className="mt-5 text-[15px]">Total booking value: {formatMoney(total(booking))}</p>
+      <p className="mt-5 text-[15px]">Total booking value: {money(booking.totalAmount)}</p>
     </section>
   );
 }
 
-function Decision({ booking }: { booking: Booking }) {
-  const allBookings = useVendorStore((s) => s.bookings);
-  const branchBookings = allBookings.filter((b) => b.branchId === booking.branchId);
-  const capacity = useVendorStore((s) => s.branches.find((b) => b.id === booking.branchId)?.capacityPerSlot ?? 0);
-  const acceptBooking = useVendorStore((s) => s.acceptBooking);
-  const declineBooking = useVendorStore((s) => s.declineBooking);
+function Decision({ booking }: { booking: BookingDetail }) {
+  const accept = useAcceptBooking(booking.id);
+  const decline = useDeclineBooking(booking.id);
   const [confirmingDecline, setConfirmingDecline] = useState(false);
-  // Shown after deciding on this visit, in place of the actions.
-  const [decided, setDecided] = useState(false);
+  const { availability, allowedActions, note } = booking.decision;
+  const decided = accept.isSuccess || decline.isSuccess;
+  const isRequest = booking.status === "REQUESTED";
+  const error = accept.error ?? decline.error;
+  const busy = accept.isPending || decline.isPending;
 
-  if (!isPending(booking) && !decided) return null;
+  if (allowedActions.length === 0 && !decided) return null;
 
   return (
     <section className={card}>
-      <h2 className="text-lg font-semibold">Decision</h2>
+      {/* A confirmed booking can still be moved, but there's nothing left to decide. */}
+      <h2 className="text-lg font-semibold">{isRequest || decided ? "Decision" : "Change booking"}</h2>
 
       {decided ? (
         <p role="status" className="mt-5 text-[15px]">
-          {booking.status === "declined" ? "Request declined." : "Request accepted."} {booking.name} has been told by
-          email and in-app.
+          {decline.isSuccess ? "Request declined." : "Request accepted."} {booking.guestName} has been told by email
+          and in-app.
         </p>
       ) : (
         <>
-          {booking.tables.length === 0 ? (
-            <p className="mt-5 text-sm font-medium text-warning">No table assigned yet</p>
-          ) : booking.tables.some((t) => tableTaken(t, booking.startsAt, booking.endsAt, branchBookings, booking.id)) ? (
-            <p className="mt-5 text-sm font-medium text-warning">{tablesLabel(booking.tables)} is booked at this time</p>
-          ) : (
-            <p className="mt-5 text-sm font-medium text-success">{tablesLabel(booking.tables)} available</p>
+          {availability && (
+            <>
+              <p className={`mt-5 text-sm font-medium ${availability.available ? "text-success" : "text-warning"}`}>
+                {availability.headline}
+              </p>
+              <p className="mt-4 text-sm text-muted">{availability.message}</p>
+            </>
           )}
-          <p className="mt-4 text-sm text-muted">
-            {Math.max(0, capacity - seatsTaken(booking.startsAt, booking.endsAt, branchBookings, booking.id))} of{" "}
-            {capacity} seats are free for the requested time.
-          </p>
 
-          {booking.proposal && <ProposalSummary booking={booking} proposal={booking.proposal} />}
+          {booking.pendingReschedule && (
+            <ProposalSummary booking={booking} proposal={booking.pendingReschedule} />
+          )}
 
           {confirmingDecline ? (
             <div role="alertdialog" aria-labelledby="decline-title" className="mt-5 rounded-md border border-line p-4">
@@ -227,112 +268,104 @@ function Decision({ booking }: { booking: Booking }) {
                 <button type="button" autoFocus onClick={() => setConfirmingDecline(false)} className={buttonClass}>
                   Keep request
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    declineBooking(booking.id);
-                    setDecided(true);
-                  }}
-                  className={dangerClass}
-                >
-                  Decline
+                <button type="button" disabled={busy} onClick={() => decline.mutate({})} className={dangerClass}>
+                  {decline.isPending ? "Declining…" : "Decline"}
                 </button>
               </div>
             </div>
           ) : (
             <div className="mt-5 flex flex-col items-start gap-5">
-              <button
-                type="button"
-                onClick={() => {
-                  acceptBooking(booking.id);
-                  setDecided(true);
-                }}
-                className="rounded-md bg-brand px-4 py-2.5 text-[15px] font-medium text-white hover:bg-brand/90"
-              >
-                Accept request
-              </button>
-              <Link href={`/bookings/reschedule?id=${booking.id}`} className={buttonClass}>
-                {booking.proposal ? "Change proposed time" : "Reschedule"}
-              </Link>
-              <button type="button" onClick={() => setConfirmingDecline(true)} className={dangerClass}>
-                Decline request
-              </button>
+              {allowedActions.includes("ACCEPT") && (
+                <button type="button" disabled={busy} onClick={() => accept.mutate({})} className={primaryClass}>
+                  {accept.isPending ? "Accepting…" : "Accept request"}
+                </button>
+              )}
+              {allowedActions.includes("RESCHEDULE") && (
+                <Link href={`/bookings/reschedule?id=${booking.id}`} className={buttonClass}>
+                  {booking.pendingReschedule ? "Change proposed time" : "Reschedule"}
+                </Link>
+              )}
+              {allowedActions.includes("DECLINE") && (
+                <button type="button" disabled={busy} onClick={() => setConfirmingDecline(true)} className={dangerClass}>
+                  Decline request
+                </button>
+              )}
             </div>
           )}
 
-          <p className="mt-5 text-sm text-muted">Your decision is sent to the guest by email and in-app.</p>
+          {error && (
+            <p role="alert" className="mt-4 text-sm text-red-600">
+              {errorMessage(error, "We couldn't save your decision. Try again.")}
+            </p>
+          )}
+
+          {isRequest && <p className="mt-5 text-sm text-muted">{note}</p>}
+
+          <MarkOutcome booking={booking} />
         </>
       )}
     </section>
   );
 }
 
-// The open reschedule proposal on a request. The booking keeps its own time until the guest accepts.
-export function ProposalSummary({ booking, proposal }: { booking: Booking; proposal: RescheduleProposal }) {
+// The open reschedule proposal. The booking keeps its own time until the guest accepts.
+export function ProposalSummary({ booking, proposal }: { booking: BookingDetail; proposal: PendingReschedule }) {
+  const timeZone = booking.reservation.timezone;
+  const name = firstName(contactName(booking));
   return (
     <div className="mt-5 rounded-md bg-brand-soft p-4 text-sm">
       <p className="font-medium">New time proposed</p>
       <p className="mt-1.5">
-        {formatLongDate(proposal.startsAt)} · {formatTime(proposal.startsAt)}–{formatTime(proposal.endsAt)}
-        {proposal.tables.length > 0 && ` · ${tablesLabel(proposal.tables)}`}
+        {formatLongDate(proposal.proposedDate.slice(0, 10))} · {proposal.startTime}–{proposal.endTime}
+        {proposal.tableLabels.length > 0 && ` · ${proposal.tableLabels.join(" + ")}`}
       </p>
       <p className="mt-1.5 text-muted">
-        {proposal.message === null
-          ? `Saved ${at(proposal.sentAt)} without notifying ${contactFirstName(booking)}.`
-          : `Sent ${at(proposal.sentAt)}. Waiting for ${contactFirstName(booking)} to accept.`}
+        {proposal.notifyGuest
+          ? `Sent ${at(proposal.createdAt, timeZone)}. Waiting for ${name} to accept.`
+          : `Saved ${at(proposal.createdAt, timeZone)} without notifying ${name}.`}
       </p>
     </div>
   );
 }
 
-function CustomerNotifications({ booking }: { booking: Booking }) {
-  const { confirmation: confirmationMessage, reminder } = useVendorStore((s) => s.guestMessages);
-  const decidedAt = booking.decidedAt ? ` · ${at(booking.decidedAt)}` : "";
-  const confirmation = isPending(booking)
-    ? "Waiting for acceptance"
-    : booking.status === "declined"
-      ? `Declined${decidedAt}`
-      : confirmationMessage.enabled
-        ? `Sent${decidedAt}`
-        : "Off";
+function CustomerNotifications({ booking }: { booking: BookingDetail }) {
+  const { requestReceivedAt, email, confirmation, reminder } = booking.customerNotifications;
+  const proposal = booking.pendingReschedule;
+  const timeZone = booking.reservation.timezone;
+  const closed = booking.status === "DECLINED" || booking.status === "CANCELLED";
 
   return (
     <section className={card}>
       <h2 className="text-lg font-semibold">Customer notifications</h2>
       <div className="mt-5 flex flex-col gap-4 text-[15px]">
         <div>
-          <Line label="Request received">{at(booking.requestedAt)}</Line>
-          {booking.requestEmailDelivered && <p className="mt-4 text-sm text-success">Email delivered</p>}
+          <Line label="Request received">{at(requestReceivedAt, timeZone)}</Line>
+          {email && (
+            <p className={`mt-4 text-sm ${email === "Email delivered" ? "text-success" : "text-warning"}`}>{email}</p>
+          )}
         </div>
         <Line label="Confirmation">{confirmation}</Line>
-        {booking.proposal && (
+        {proposal && (
           <Line label="Reschedule proposal">
-            {booking.proposal.message === null ? "Not sent" : `Sent · ${at(booking.proposal.sentAt)}`}
+            {proposal.notifyGuest ? `Sent · ${at(proposal.createdAt, timeZone)}` : "Not sent"}
           </Line>
         )}
-        {booking.status !== "declined" && (
-          <Line label="Reminder">{reminder.enabled ? `${reminder.hoursBefore} hours before arrival` : "Off"}</Line>
-        )}
+        {!closed && <Line label="Reminder">{reminder}</Line>}
       </div>
     </section>
   );
 }
 
-const paymentNote: Partial<Record<Booking["payment"], string>> = {
-  authorized: "Captured only when the request is accepted.",
-  released: "The hold on the guest's payment was released.",
-  disputed: "The guest disputed this payment. It's held out of payouts until the dispute is resolved.",
-};
-
-function Payment({ booking }: { booking: Booking }) {
+function Payment({ booking }: { booking: BookingDetail }) {
+  const { status, amount, currency, note } = booking.payment;
   return (
     <section className={card}>
       <h2 className="text-lg font-semibold">Payment</h2>
       <div className="mt-5 flex flex-col gap-4 text-[15px]">
-        <Line label="Status">{paymentStatusLabel[booking.payment]}</Line>
-        <Line label="Amount">{formatMoney(total(booking))}</Line>
+        <Line label="Status">{status ? paymentStatusLabel[status] : "No payment"}</Line>
+        <Line label="Amount">{formatMoney(amount, currency)}</Line>
       </div>
-      {paymentNote[booking.payment] && <p className="mt-4 text-sm text-muted">{paymentNote[booking.payment]}</p>}
+      {note && <p className="mt-4 text-sm text-muted">{note}</p>}
     </section>
   );
 }

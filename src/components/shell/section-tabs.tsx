@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useCan, type AccessArea } from "@/lib/api/me";
 
-type Tab = { href: string; label: string };
+type Tab = { href: string; label: string; area?: AccessArea }; // area: the role needs to see it
 
 // The active tab is the longest href the path starts with, so tabs stay active on their
 // sub-routes (/listing/products/new, /bookings/details) without matching their siblings.
@@ -14,7 +15,9 @@ function activeHref(tabs: Tab[], pathname: string) {
     .sort((a, b) => b.length - a.length)[0];
 }
 
-export function SectionTabs({ label, tabs }: { label: string; tabs: Tab[] }) {
+export function SectionTabs({ label, tabs: allTabs }: { label: string; tabs: Tab[] }) {
+  const can = useCan();
+  const tabs = allTabs.filter((t) => !t.area || can(t.area));
   const active = activeHref(tabs, usePathname());
 
   return (

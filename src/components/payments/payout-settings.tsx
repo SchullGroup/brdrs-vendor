@@ -3,57 +3,75 @@
 import { useLayoutEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import { control, Field, inputClass, Select } from "@/components/listing/form-controls";
-import { formatFullDate } from "@/lib/format";
-import { currencyLabel, payoutFrequencyLabel, weekdayLabel } from "@/lib/labels";
-import { currentPayoutAccount, nextPayoutDate } from "@/lib/payments";
+import { errorMessage } from "@/lib/api/client";
+import { useMe } from "@/lib/api/me";
 import {
-  banks,
-  currencies,
-  useVendorStore,
-  walletProviders,
-  weekdays,
+  nextPayoutDate,
+  usePayoutSettings,
+  useSavePayoutAccount,
+  useSaveSchedule,
+  useUnlinkPayoutAccount,
   type Currency,
-  type PayoutFrequency,
+  type PayoutAccount,
   type PayoutSchedule,
-  type Weekday,
-} from "@/store/vendor-store";
+  type PayoutSettings as Settings,
+  type ScheduleInput,
+} from "@/lib/api/payments";
+import { formatFullDate } from "@/lib/format";
+import { banks, walletProviders } from "@/store/vendor-store";
 
 const card = "rounded-lg border border-line bg-white p-6";
-const primaryClass = "rounded-md bg-brand px-4 py-2.5 text-[15px] font-medium text-white hover:bg-brand/90";
-const buttonClass = "rounded-md border border-line bg-white px-4 py-2.5 text-[15px] font-medium hover:bg-subtle";
-const checkboxClass = "size-4 shrink-0 accent-brand";
+const primaryClass =
+  "rounded-md bg-brand px-4 py-2.5 text-[15px] font-medium text-white hover:bg-brand/90 disabled:cursor-not-allowed disabled:opacity-60";
+const buttonClass =
+  "rounded-md border border-line bg-white px-4 py-2.5 text-[15px] font-medium hover:bg-subtle disabled:cursor-not-allowed disabled:text-muted";
 const segmentClass = (active: boolean) =>
   `rounded-md border px-4 py-2 text-[15px] ${
     active ? "border-brand bg-brand-soft font-medium text-brand" : "border-line hover:bg-subtle"
   }`;
 
-const frequencies = Object.keys(payoutFrequencyLabel) as PayoutFrequency[];
-const payoutWeekdays = weekdays.slice(0, 5); // Monday to Friday
+const scheduleLabel: Record<PayoutSchedule, string> = { DAILY: "Daily", WEEKLY: "Weekly", MONTHLY: "Monthly" };
+const weekdayNames = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]; // payoutDay 1–7
 const monthDays = Array.from({ length: 28 }, (_, i) => i + 1); // every month has them
+const currencyName: Record<Currency, string> = {
+  NGN: "Nigerian naira",
+  USD: "US dollar",
+  GBP: "British pound",
+  EUR: "Euro",
+};
 
-type AccountKind = "bank" | "mobile_money";
-
-const last4 = (digits: string) => digits.slice(-4);
+// "••••8821" → "8821"
+const last4 = (text: string | null) => (text ?? "").slice(-4);
 // "+2348123456789" → "+234 812 345 6789"
 const formatPhone = (phone: string) => phone.replace(/^\+234(\d{3})(\d{3})(\d{4})$/, "+234 $1 $2 $3");
+// The saved option stays in the list even when it isn't one of ours.
+const withSaved = (options: string[], saved: string | null | undefined) =>
+  saved && !options.includes(saved) ? [saved, ...options] : options;
 
 // Moves focus to the first field with an error, once the errors have rendered.
 function focusFirstError(form: HTMLFormElement | null) {
   form?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
 }
 
-export function PayoutSettings() {
-  // Bumped on Save, so the schedule form remounts with the stored values.
-  const [resets, setResets] = useState(0);
+// Next keeps this page alive while hidden (docs: guides/preserving-ui-state); a "saved" from before would be stale.
+function useSavedFlag() {
   const [saved, setSaved] = useState(false);
-  // Next keeps this page alive while hidden (docs: guides/preserving-ui-state); a "saved" from before would be stale.
   useLayoutEffect(() => () => setSaved(false), []);
-  const [kind, setKind] = useState<AccountKind>("bank");
+  return [saved, setSaved] as const;
+}
+
+export function PayoutSettings() {
+  const settings = usePayoutSettings();
+  const saveSchedule = useSaveSchedule();
+  // Bumped on Save, so the schedule form remounts with the saved values.
+  const [resets, setResets] = useState(0);
+  const [saved, setSaved] = useSavedFlag();
+  const [kind, setKind] = useState<PayoutAccount["method"]>("BANK");
   const [bankCurrency, setBankCurrency] = useState<Currency>("NGN");
 
   function editBankAccount(currency: Currency) {
     flushSync(() => {
-      setKind("bank");
+      setKind("BANK");
       setBankCurrency(currency);
     });
     document.getElementById("bank")?.focus();
@@ -67,41 +85,85 @@ export function PayoutSettings() {
           <p role="status" className="text-sm text-success">
             {saved && "Settings saved"}
           </p>
-          <button type="submit" form="payout-schedule-form" className={primaryClass}>
-            Save settings
+          <button
+            type="submit"
+            form="payout-schedule-form"
+            disabled={!settings.data || saveSchedule.isPending}
+            className={primaryClass}
+          >
+            {saveSchedule.isPending ? "Saving…" : "Save settings"}
           </button>
         </div>
       </div>
 
-      {/* Two columns from xl: below that the forms need the full width. */}
-      <div className="mt-6 grid items-start gap-5 xl:grid-cols-[1fr_380px]">
-        <div className="flex min-w-0 flex-col gap-5">
-          <ScheduleForm
-            key={resets}
-            onEdit={() => setSaved(false)}
-            onSaved={() => {
-              setResets((n) => n + 1);
-              setSaved(true);
-            }}
-          />
-          <LinkedAccount kind={kind} currency={bankCurrency} onKind={setKind} onCurrency={setBankCurrency} />
+      {settings.isError ? (
+        <div role="alert" className={`mt-6 ${card}`}>
+          <p className="text-[15px]">{errorMessage(settings.error, "We couldn't load your payout settings.")}</p>
+          <button type="button" onClick={() => settings.refetch()} className={`mt-4 ${buttonClass}`}>
+            Try again
+          </button>
         </div>
-        <div className="flex flex-col gap-5">
-          <MobileMoney />
-          <CurrencyAccounts onEditBankAccount={editBankAccount} />
+      ) : !settings.data ? (
+        <p role="status" className="mt-6 text-[15px] text-muted">
+          Loading payout settings…
+        </p>
+      ) : (
+        // Two columns from xl: below that the forms need the full width.
+        <div className="mt-6 grid items-start gap-5 xl:grid-cols-[1fr_380px]">
+          <div className="flex min-w-0 flex-col gap-5">
+            <ScheduleForm
+              key={resets}
+              settings={settings.data}
+              save={saveSchedule}
+              onEdit={() => setSaved(false)}
+              onSaved={() => {
+                setResets((n) => n + 1);
+                setSaved(true);
+              }}
+            />
+            <LinkedAccount
+              settings={settings.data}
+              kind={kind}
+              currency={bankCurrency}
+              onKind={setKind}
+              onCurrency={setBankCurrency}
+            />
+          </div>
+          <div className="flex flex-col gap-5">
+            <MobileMoney settings={settings.data} />
+            <CurrencyAccounts settings={settings.data} onEditBankAccount={editBankAccount} />
+          </div>
         </div>
-      </div>
+      )}
     </>
   );
 }
 
-function ScheduleForm({ onEdit, onSaved }: { onEdit: () => void; onSaved: () => void }) {
-  const stored = useVendorStore((s) => s.payoutSettings.schedule);
-  const savePayoutSchedule = useVendorStore((s) => s.savePayoutSchedule);
-  const [schedule, setSchedule] = useState(stored);
+function ScheduleForm({
+  settings,
+  save,
+  onEdit,
+  onSaved,
+}: {
+  settings: Settings;
+  save: ReturnType<typeof useSaveSchedule>;
+  onEdit: () => void;
+  onSaved: () => void;
+}) {
+  const today = useMe().today;
+  const [schedule, setSchedule] = useState<ScheduleInput>(() => ({
+    schedule: settings.schedule.schedule,
+    payoutDay: settings.schedule.payoutDay,
+    settlementCurrency: settings.schedule.settlementCurrency,
+  }));
 
-  function change(patch: Partial<PayoutSchedule>) {
-    setSchedule((s) => ({ ...s, ...patch }));
+  function change(patch: Partial<ScheduleInput>) {
+    setSchedule((s) => {
+      const next = { ...s, ...patch };
+      // A weekly payout day is 1–7; Friday is the backend's default.
+      if (next.schedule === "WEEKLY" && next.payoutDay > 7) next.payoutDay = 5;
+      return next;
+    });
     onEdit();
   }
 
@@ -110,92 +172,90 @@ function ScheduleForm({ onEdit, onSaved }: { onEdit: () => void; onSaved: () => 
       id="payout-schedule-form"
       onSubmit={(e) => {
         e.preventDefault();
-        savePayoutSchedule(schedule);
-        onSaved();
+        save.mutate(schedule, { onSuccess: onSaved });
       }}
       className={card}
     >
       <h2 className="text-lg font-semibold">Payout schedule</h2>
       <div role="group" aria-label="Payout frequency" className="mt-5 flex flex-wrap gap-2">
-        {frequencies.map((f) => (
+        {(Object.keys(scheduleLabel) as PayoutSchedule[]).map((f) => (
           <button
             key={f}
             type="button"
-            aria-pressed={schedule.frequency === f}
-            onClick={() => change({ frequency: f })}
-            className={segmentClass(schedule.frequency === f)}
+            aria-pressed={schedule.schedule === f}
+            onClick={() => change({ schedule: f })}
+            className={segmentClass(schedule.schedule === f)}
           >
-            {payoutFrequencyLabel[f]}
+            {scheduleLabel[f]}
           </button>
         ))}
       </div>
       <div className="mt-5 grid gap-5 sm:grid-cols-2">
-        {schedule.frequency === "weekly" && (
+        {schedule.schedule !== "DAILY" && (
           <Field id="payout-day" label="Payout day">
             <Select
               id="payout-day"
-              value={schedule.weekday}
-              onChange={(e) => change({ weekday: e.target.value as Weekday })}
+              value={schedule.payoutDay}
+              onChange={(e) => change({ payoutDay: Number(e.target.value) })}
             >
-              {payoutWeekdays.map((d) => (
-                <option key={d} value={d}>
-                  {weekdayLabel[d]}
-                </option>
-              ))}
-            </Select>
-          </Field>
-        )}
-        {schedule.frequency === "monthly" && (
-          <Field id="payout-day" label="Payout day">
-            <Select
-              id="payout-day"
-              value={schedule.monthDay}
-              onChange={(e) => change({ monthDay: Number(e.target.value) })}
-            >
-              {monthDays.map((n) => (
-                <option key={n} value={n}>
-                  Day {n} of the month
-                </option>
-              ))}
+              {schedule.schedule === "WEEKLY"
+                ? weekdayNames.map((name, i) => (
+                    <option key={name} value={i + 1}>
+                      {name}
+                    </option>
+                  ))
+                : monthDays.map((n) => (
+                    <option key={n} value={n}>
+                      Day {n} of the month
+                    </option>
+                  ))}
             </Select>
           </Field>
         )}
         <Field id="settlement-currency" label="Settlement currency">
-          {/* NGN only until it's clear what settling in USD would mean (.scratch/payments/spec.md). */}
-          <Select id="settlement-currency" defaultValue="NGN">
-            <option value="NGN">NGN — {currencyLabel.NGN}</option>
+          <Select
+            id="settlement-currency"
+            value={schedule.settlementCurrency}
+            onChange={(e) => change({ settlementCurrency: e.target.value as Currency })}
+          >
+            {settings.currencyAccounts.map(({ currency }) => (
+              <option key={currency} value={currency}>
+                {currency} — {currencyName[currency]}
+              </option>
+            ))}
           </Select>
         </Field>
       </div>
-      <p className="mt-5 text-sm text-muted">Next scheduled payout: {formatFullDate(nextPayoutDate(schedule))}.</p>
+      <p className="mt-5 text-sm text-muted">
+        Next scheduled payout: {formatFullDate(nextPayoutDate(today, schedule.schedule, schedule.payoutDay))}.
+      </p>
+      {save.error && (
+        <p role="alert" className="mt-3 text-sm text-red-600">
+          {errorMessage(save.error, "We couldn't save the payout schedule. Try again.")}
+        </p>
+      )}
     </form>
   );
 }
 
 function LinkedAccount({
+  settings,
   kind,
   currency,
   onKind,
   onCurrency,
 }: {
-  kind: AccountKind;
+  settings: Settings;
+  kind: PayoutAccount["method"];
   currency: Currency;
-  onKind: (kind: AccountKind) => void;
+  onKind: (kind: PayoutAccount["method"]) => void;
   onCurrency: (currency: Currency) => void;
 }) {
-  const hasWallet = useVendorStore((s) => s.payoutSettings.mobileWallet !== null);
-  // Bumped on Cancel and Update, so the form remounts with the stored values.
+  const save = useSavePayoutAccount();
+  // Bumped on Cancel and Update, so the form remounts with the saved values.
   const [resets, setResets] = useState(0);
-  const [saved, setSaved] = useState(false);
-  useLayoutEffect(() => () => setSaved(false), []);
-
-  const formProps = {
-    onEdit: () => setSaved(false),
-    onSaved: () => {
-      setResets((n) => n + 1);
-      setSaved(true);
-    },
-  };
+  const [saved, setSaved] = useSavedFlag();
+  const wallet = settings.accounts.find((a) => a.method === "MOBILE_MONEY");
 
   return (
     <section className={card}>
@@ -203,8 +263,8 @@ function LinkedAccount({
       <div role="group" aria-label="Account type" className="mt-5 flex flex-wrap gap-2">
         {(
           [
-            ["bank", "Bank account"],
-            ["mobile_money", "Mobile money"],
+            ["BANK", "Bank account"],
+            ["MOBILE_MONEY", "Mobile money"],
           ] as const
         ).map(([k, label]) => (
           <button
@@ -222,67 +282,103 @@ function LinkedAccount({
         ))}
       </div>
 
-      {kind === "bank" ? (
-        <BankAccountForm
-          key={`${currency}-${resets}`}
-          currency={currency}
-          onCurrency={(c) => {
-            onCurrency(c);
-            setSaved(false);
-          }}
-          {...formProps}
-        />
-      ) : (
-        <WalletDestinationForm key={resets} {...formProps} />
-      )}
-
-      {(kind === "bank" || hasWallet) && (
-        <div className="mt-6 flex flex-wrap items-center justify-end gap-3">
-          <p role="status" className="mr-auto text-sm text-success">
-            {saved && "Account updated"}
-          </p>
-          <button
-            type="button"
-            onClick={() => {
-              setResets((n) => n + 1);
+      {kind === "BANK" ? (
+        <>
+          <BankAccountForm
+            key={`${currency}-${resets}`}
+            settings={settings}
+            currency={currency}
+            onCurrency={(c) => {
+              onCurrency(c);
               setSaved(false);
             }}
-            className={buttonClass}
-          >
-            Cancel
-          </button>
-          <button type="submit" form="linked-account-form" className={primaryClass}>
-            Update account
-          </button>
+            onEdit={() => setSaved(false)}
+            onSubmit={(input) =>
+              save.mutate(
+                { currency, input: { method: "BANK", ...input } },
+                {
+                  onSuccess: () => {
+                    setResets((n) => n + 1);
+                    setSaved(true);
+                  },
+                },
+              )
+            }
+          />
+          {save.error && (
+            <p role="alert" className="mt-5 text-sm text-red-600">
+              {errorMessage(save.error, "We couldn't update the account. Try again.")}
+            </p>
+          )}
+          <div className="mt-6 flex flex-wrap items-center justify-end gap-3">
+            <p role="status" className="mr-auto text-sm text-success">
+              {saved && "Account updated"}
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setResets((n) => n + 1);
+                setSaved(false);
+                save.reset();
+              }}
+              className={buttonClass}
+            >
+              Cancel
+            </button>
+            <button type="submit" form="linked-account-form" disabled={save.isPending} className={primaryClass}>
+              {save.isPending ? "Updating…" : "Update account"}
+            </button>
+          </div>
+        </>
+      ) : wallet ? (
+        <div className="mt-5 flex flex-col gap-3 text-[15px]">
+          <p>
+            {wallet.currency} payouts go to this wallet: {wallet.mobileProvider} ·{" "}
+            {formatPhone(wallet.walletPhone ?? "")} · {wallet.accountHolder}
+          </p>
+          <Verification account={wallet} />
+          <p className="text-sm text-muted">Change it under Mobile money option.</p>
         </div>
+      ) : (
+        <p className="mt-5 text-[15px] text-muted">
+          No wallet linked yet. Link one under Mobile money option to receive NGN payouts there.
+        </p>
       )}
     </section>
   );
 }
 
-type BankErrors = Partial<Record<"bank" | "holder" | "accountNumber" | "useForPayouts", string>>;
+function Verification({ account }: { account: PayoutAccount }) {
+  return account.isVerified ? (
+    <p className="text-sm font-medium text-success">Account verified</p>
+  ) : (
+    <p className="text-sm font-medium text-warning">Verification pending</p>
+  );
+}
+
+type BankInput = { bankName: string; accountHolder: string; accountNumber: string };
+type BankErrors = Partial<Record<"bank" | "holder" | "accountNumber", string>>;
 
 function BankAccountForm({
+  settings,
   currency,
   onCurrency,
   onEdit,
-  onSaved,
+  onSubmit,
 }: {
+  settings: Settings;
   currency: Currency;
   onCurrency: (currency: Currency) => void;
   onEdit: () => void;
-  onSaved: () => void;
+  onSubmit: (input: BankInput) => void;
 }) {
-  const stored = useVendorStore((s) => s.payoutSettings.bankAccounts[currency]);
-  const ngnHolder = useVendorStore((s) => s.payoutSettings.bankAccounts.NGN?.holder);
-  const ngnDestination = useVendorStore((s) => s.payoutSettings.ngnDestination);
-  const hasWallet = useVendorStore((s) => s.payoutSettings.mobileWallet !== null);
-  const saveBankAccount = useVendorStore((s) => s.saveBankAccount);
-  const saveNgnDestination = useVendorStore((s) => s.saveNgnDestination);
-  const [bank, setBank] = useState(stored?.bank ?? "");
-  const [holder, setHolder] = useState(stored?.holder ?? ngnHolder ?? ""); // a new account is likely in the same name
-  const [accountNumber, setAccountNumber] = useState(""); // "" keeps the saved number
-  const [useForPayouts, setUseForPayouts] = useState(ngnDestination === "bank");
+  const account = settings.accounts.find((a) => a.currency === currency);
+  const bankAccount = account?.method === "BANK" ? account : undefined;
+  const [bank, setBank] = useState(bankAccount?.bankName ?? "");
+  // A new account is likely in the same name as the NGN one.
+  const ngnHolder = settings.accounts.find((a) => a.currency === "NGN")?.accountHolder;
+  const [holder, setHolder] = useState(account?.accountHolder ?? ngnHolder ?? "");
+  const [accountNumber, setAccountNumber] = useState("");
   const [errors, setErrors] = useState<BankErrors>({});
 
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
@@ -291,26 +387,21 @@ function BankAccountForm({
     const digits = accountNumber.replace(/\s/g, "");
     const found: BankErrors = {};
     if (!bank) found.bank = "Choose a bank.";
-    if (!holder.trim()) found.holder = "Enter the account holder's name.";
-    if ((digits || !stored) && !/^\d{10}$/.test(digits)) found.accountNumber = "Enter the 10-digit account number.";
-    if (currency === "NGN" && !useForPayouts && !hasWallet) {
-      found.useForPayouts = "Link a mobile-money wallet before you stop using this account for NGN payouts.";
-    }
+    if (holder.trim().length < 2) found.holder = "Enter the account holder's name.";
+    if (!/^\d{6,20}$/.test(digits)) found.accountNumber = "Enter the full account number: 6 to 20 digits.";
     // Render the errors now, so focus can move to the first one.
     flushSync(() => setErrors(found));
     if (Object.keys(found).length > 0) return focusFirstError(form);
-
-    const account = { bank, holder: holder.trim(), accountNumber: digits || stored?.accountNumber || "" };
-    const changed =
-      !stored || account.bank !== stored.bank || account.holder !== stored.holder || account.accountNumber !== stored.accountNumber;
-    // BRDRS checks a new or changed account before paying into it.
-    if (changed) saveBankAccount(currency, { ...account, verified: false });
-    if (currency === "NGN") saveNgnDestination(useForPayouts ? "bank" : "mobile_money");
-    onSaved();
+    onSubmit({ bankName: bank, accountHolder: holder.trim(), accountNumber: digits });
   }
 
   return (
     <form id="linked-account-form" noValidate onSubmit={handleSubmit} className="mt-5 flex flex-col gap-5">
+      {account?.method === "MOBILE_MONEY" && (
+        <p className="text-sm text-muted">
+          {currency} payouts go to a {account.mobileProvider} wallet now. Saving a bank account replaces it.
+        </p>
+      )}
       <Field id="bank" label="Bank" error={errors.bank}>
         <Select
           {...control("bank", errors.bank)}
@@ -323,7 +414,7 @@ function BankAccountForm({
           <option value="" disabled>
             Select bank
           </option>
-          {banks.map((b) => (
+          {withSaved(banks, bankAccount?.bankName).map((b) => (
             <option key={b} value={b}>
               {b}
             </option>
@@ -335,6 +426,7 @@ function BankAccountForm({
           {...control("account-holder", errors.holder)}
           className={inputClass}
           autoComplete="organization"
+          maxLength={150}
           value={holder}
           onChange={(e) => {
             setHolder(e.target.value);
@@ -349,22 +441,23 @@ function BankAccountForm({
             className={inputClass}
             inputMode="numeric"
             autoComplete="off"
-            maxLength={13} // 10 digits, with room for spaces
-            placeholder={stored ? `••••••${last4(stored.accountNumber)}` : "10-digit account number"}
+            maxLength={24} // 20 digits, with room for spaces
+            placeholder={bankAccount?.accountNumberMasked ?? "Account number"}
             value={accountNumber}
             onChange={(e) => {
               setAccountNumber(e.target.value);
               onEdit();
             }}
           />
-          {stored && !errors.accountNumber && (
-            <p className="mt-1.5 text-sm text-muted">Leave blank to keep this account number.</p>
+          {/* BRDRS only sends back the last 4 digits, and needs the whole number to save. */}
+          {bankAccount && !errors.accountNumber && (
+            <p className="mt-1.5 text-sm text-muted">Enter the full number again to save a change.</p>
           )}
         </Field>
         <Field id="account-currency" label="Account currency">
           {/* Each currency has its own account, so switching loads that currency's account. */}
           <Select id="account-currency" value={currency} onChange={(e) => onCurrency(e.target.value as Currency)}>
-            {currencies.map((c) => (
+            {settings.currencyAccounts.map(({ currency: c }) => (
               <option key={c} value={c}>
                 {c}
               </option>
@@ -372,97 +465,30 @@ function BankAccountForm({
           </Select>
         </Field>
       </div>
-
-      {stored &&
-        (stored.verified ? (
-          <p className="text-sm font-medium text-success">Account verified</p>
-        ) : (
-          <p className="text-sm font-medium text-warning">Verification pending</p>
-        ))}
-
-      {/* USD payouts always go to the USD bank account; only NGN can go to a wallet. */}
-      {currency === "NGN" && (
-        <div>
-          <label className="flex items-center gap-3 text-[15px]">
-            <input
-              type="checkbox"
-              className={checkboxClass}
-              {...control("use-for-payouts", errors.useForPayouts)}
-              checked={useForPayouts}
-              onChange={(e) => {
-                setUseForPayouts(e.target.checked);
-                onEdit();
-              }}
-            />
-            Use this account for NGN payouts
-          </label>
-          {errors.useForPayouts && (
-            <p id="use-for-payouts-error" className="mt-1.5 text-sm text-red-600">
-              {errors.useForPayouts}
-            </p>
-          )}
-        </div>
-      )}
-    </form>
-  );
-}
-
-function WalletDestinationForm({ onEdit, onSaved }: { onEdit: () => void; onSaved: () => void }) {
-  const wallet = useVendorStore((s) => s.payoutSettings.mobileWallet);
-  const ngnDestination = useVendorStore((s) => s.payoutSettings.ngnDestination);
-  const saveNgnDestination = useVendorStore((s) => s.saveNgnDestination);
-  const [useForPayouts, setUseForPayouts] = useState(ngnDestination === "mobile_money");
-
-  if (!wallet) {
-    return (
-      <p className="mt-5 text-[15px] text-muted">
-        No wallet linked yet. Link one under Mobile money option, then choose it here.
-      </p>
-    );
-  }
-
-  return (
-    <form
-      id="linked-account-form"
-      onSubmit={(e) => {
-        e.preventDefault();
-        // NGN always has a bank account, so turning the wallet off sends payouts there.
-        saveNgnDestination(useForPayouts ? "mobile_money" : "bank");
-        onSaved();
-      }}
-      className="mt-5 flex flex-col gap-5"
-    >
-      <p className="text-[15px]">
-        {wallet.provider} · {formatPhone(wallet.phone)} · {wallet.holder}
-      </p>
-      <label className="flex items-center gap-3 text-[15px]">
-        <input
-          type="checkbox"
-          className={checkboxClass}
-          checked={useForPayouts}
-          onChange={(e) => {
-            setUseForPayouts(e.target.checked);
-            onEdit();
-          }}
-        />
-        Use this wallet for NGN payouts
-      </label>
+      {bankAccount && <Verification account={bankAccount} />}
     </form>
   );
 }
 
 type WalletErrors = Partial<Record<"provider" | "phone" | "holder", string>>;
 
-function MobileMoney() {
-  const stored = useVendorStore((s) => s.payoutSettings.mobileWallet);
-  const bankHolder = useVendorStore((s) => s.payoutSettings.bankAccounts.NGN?.holder);
-  const linkMobileWallet = useVendorStore((s) => s.linkMobileWallet);
-  const [provider, setProvider] = useState(stored?.provider ?? "");
-  const [phone, setPhone] = useState(stored ? stored.phone.slice(4) : ""); // the digits after +234
-  const [holder, setHolder] = useState(stored?.holder ?? bankHolder ?? "");
+// Mobile-money wallets are offered for NGN: a wallet becomes the NGN payout account.
+function MobileMoney({ settings }: { settings: Settings }) {
+  const save = useSavePayoutAccount();
+  const ngn = settings.accounts.find((a) => a.currency === "NGN");
+  const stored = ngn?.method === "MOBILE_MONEY" ? ngn : undefined;
+  const [provider, setProvider] = useState(stored?.mobileProvider ?? "");
+  const [phone, setPhone] = useState(stored?.walletPhone?.replace(/^\+234/, "") ?? ""); // the digits after +234
+  const [holder, setHolder] = useState(stored?.accountHolder ?? ngn?.accountHolder ?? "");
   const [errors, setErrors] = useState<WalletErrors>({});
-  const [saved, setSaved] = useState(false);
-  useLayoutEffect(() => () => setSaved(false), []);
+  const [saved, setSaved] = useSavedFlag();
+
+  function edit<T>(set: (value: T) => void) {
+    return (value: T) => {
+      set(value);
+      setSaved(false);
+    };
+  }
 
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -472,13 +498,22 @@ function MobileMoney() {
     const found: WalletErrors = {};
     if (!provider) found.provider = "Choose a provider.";
     if (!/^\d{10}$/.test(digits)) found.phone = "Enter the 10 digits after +234.";
-    if (!holder.trim()) found.holder = "Enter the wallet holder's name.";
+    if (holder.trim().length < 2) found.holder = "Enter the wallet holder's name.";
     flushSync(() => setErrors(found));
     if (Object.keys(found).length > 0) return focusFirstError(form);
 
-    linkMobileWallet({ provider, phone: `+234${digits}`, holder: holder.trim() });
-    setPhone(digits);
-    setSaved(true);
+    save.mutate(
+      {
+        currency: "NGN",
+        input: { method: "MOBILE_MONEY", mobileProvider: provider, walletPhone: `+234${digits}`, accountHolder: holder.trim() },
+      },
+      {
+        onSuccess: () => {
+          setPhone(digits);
+          setSaved(true);
+        },
+      },
+    );
   }
 
   return (
@@ -489,15 +524,12 @@ function MobileMoney() {
           <Select
             {...control("wallet-provider", errors.provider)}
             value={provider}
-            onChange={(e) => {
-              setProvider(e.target.value);
-              setSaved(false);
-            }}
+            onChange={(e) => edit(setProvider)(e.target.value)}
           >
             <option value="" disabled>
               Select provider
             </option>
-            {walletProviders.map((p) => (
+            {withSaved(walletProviders, stored?.mobileProvider).map((p) => (
               <option key={p} value={p}>
                 {p}
               </option>
@@ -516,10 +548,7 @@ function MobileMoney() {
               autoComplete="tel-national"
               className={`${inputClass} pl-14`}
               value={phone}
-              onChange={(e) => {
-              setPhone(e.target.value);
-              setSaved(false);
-            }}
+              onChange={(e) => edit(setPhone)(e.target.value)}
             />
           </div>
         </Field>
@@ -527,22 +556,24 @@ function MobileMoney() {
           <input
             {...control("wallet-holder", errors.holder)}
             className={inputClass}
+            maxLength={150}
             value={holder}
-            onChange={(e) => {
-              setHolder(e.target.value);
-              setSaved(false);
-            }}
+            onChange={(e) => edit(setHolder)(e.target.value)}
           />
         </Field>
         <Field id="wallet-currency" label="Currency">
-          {/* Mobile-money wallets hold naira only. */}
           <Select id="wallet-currency" defaultValue="NGN">
             <option value="NGN">NGN</option>
           </Select>
         </Field>
+        {save.error && (
+          <p role="alert" className="text-sm text-red-600">
+            {errorMessage(save.error, "We couldn't link the wallet. Try again.")}
+          </p>
+        )}
         <div className="flex flex-wrap items-center gap-3">
-          <button type="submit" className={buttonClass}>
-            {stored ? "Update wallet" : "Link mobile-money wallet"}
+          <button type="submit" disabled={save.isPending} className={buttonClass}>
+            {save.isPending ? "Saving…" : stored ? "Update wallet" : "Link mobile-money wallet"}
           </button>
           <p role="status" className="text-sm text-success">
             {saved && "Wallet saved"}
@@ -550,38 +581,93 @@ function MobileMoney() {
         </div>
       </form>
       <p className="mt-5 text-sm text-muted">
-        Choose Mobile money to make a linked wallet your payout destination.
+        {stored
+          ? "NGN payouts go to this wallet. Link a bank account for NGN to use that instead."
+          : "Linking a wallet makes it your NGN payout account, in place of the NGN bank account."}
       </p>
     </section>
   );
 }
 
-function CurrencyAccounts({ onEditBankAccount }: { onEditBankAccount: (currency: Currency) => void }) {
-  const settings = useVendorStore((s) => s.payoutSettings);
-  const ngn = currentPayoutAccount(settings);
-  const ngnBank = settings.bankAccounts.NGN;
-  const usd = settings.bankAccounts.USD;
-  const pending = <span className="text-warning"> · Verification pending</span>;
+function CurrencyAccounts({
+  settings,
+  onEditBankAccount,
+}: {
+  settings: Settings;
+  onEditBankAccount: (currency: Currency) => void;
+}) {
+  const usd = settings.accounts.find((a) => a.currency === "USD");
+  const unlink = useUnlinkPayoutAccount();
+  const [confirming, setConfirming] = useState<Currency | null>(null);
 
   return (
     <section className={card}>
       <h2 className="text-lg font-semibold">Currency accounts</h2>
       <div className="mt-5 flex flex-col gap-4 text-[15px]">
-        <p>
-          NGN: {ngn.kind === "mobile_money" ? `${ngn.name} wallet` : ngn.name} · {ngn.last4}
-          {ngn.kind === "bank" && !ngnBank?.verified && pending}
-        </p>
-        <p>
-          USD: {usd ? `${usd.bank} · ${last4(usd.accountNumber)}` : "No linked account"}
-          {usd && !usd.verified && pending}
-        </p>
+        {settings.currencyAccounts.map(({ currency }) => {
+          const a = settings.accounts.find((x) => x.currency === currency);
+          return (
+            <div key={currency}>
+              <div className="flex items-baseline justify-between gap-3">
+                <p className="min-w-0">
+                  {currency}:{" "}
+                  {!a
+                    ? "No linked account"
+                    : a.method === "BANK"
+                      ? `${a.bankName} · ${last4(a.accountNumberMasked)}`
+                      : `${a.mobileProvider} wallet · ${last4(a.walletPhone)}`}
+                  {a && !a.isVerified && <span className="text-warning"> · Verification pending</span>}
+                </p>
+                {a && confirming !== currency && (
+                  <button
+                    type="button"
+                    disabled={unlink.isPending}
+                    onClick={() => {
+                      unlink.reset();
+                      setConfirming(currency);
+                    }}
+                    className="shrink-0 text-sm text-muted hover:text-red-700 disabled:opacity-60"
+                  >
+                    Unlink<span className="sr-only"> {currency} account</span>
+                  </button>
+                )}
+              </div>
+              {a && confirming === currency && (
+                <div role="alertdialog" aria-labelledby={`unlink-${currency}`} className="mt-3 rounded-md border border-line p-4">
+                  <p id={`unlink-${currency}`} className="font-medium">
+                    Unlink the {currency} {a.method === "BANK" ? "bank account" : "wallet"}?
+                  </p>
+                  <p className="mt-1 text-sm text-muted">
+                    {currency} payouts wait until you link another account. Its details are deleted.
+                  </p>
+                  <div className="mt-4 flex flex-wrap gap-3">
+                    <button type="button" autoFocus onClick={() => setConfirming(null)} className={buttonClass}>
+                      Keep account
+                    </button>
+                    <button
+                      type="button"
+                      disabled={unlink.isPending}
+                      onClick={() => unlink.mutate(currency, { onSuccess: () => setConfirming(null) })}
+                      className="rounded-md border border-line bg-white px-4 py-2.5 text-[15px] font-medium text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {unlink.isPending ? "Unlinking…" : "Unlink"}
+                    </button>
+                  </div>
+                  {unlink.error && (
+                    <p role="alert" className="mt-3 text-sm text-red-600">
+                      {errorMessage(unlink.error, "We couldn't unlink the account. Try again.")}
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
       </div>
       <button type="button" onClick={() => onEditBankAccount("USD")} className={`mt-5 ${buttonClass}`}>
         {usd ? "Edit USD bank account" : "Link USD bank account"}
       </button>
-      <p className="mt-5 text-sm text-muted">
-        USD transactions are settled separately. They are not combined with NGN payouts.
-      </p>
+      <p className="mt-5 text-sm text-muted">{settings.note}</p>
     </section>
   );
 }

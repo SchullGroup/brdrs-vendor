@@ -1,28 +1,67 @@
-import type { Booking, BookingStatus } from "@/store/vendor-store";
+import type { BookingListItem, BookingStatus, PaymentStatus } from "@/lib/api/bookings";
 
 // Group Trip bookings have their own page (screen 14).
-export const bookingHref = (b: Pick<Booking, "id" | "group">) =>
-  b.group ? `/bookings/group?id=${b.id}` : `/bookings/details?id=${b.id}`;
+export const bookingHref = (b: Pick<BookingListItem, "id" | "type">) =>
+  b.type === "GROUP" ? `/bookings/group?id=${b.id}` : `/bookings/details?id=${b.id}`;
 
 // Status text colour in tables and headings.
 export const statusTextClass: Record<BookingStatus, string> = {
-  confirmed: "text-success",
-  requested: "text-warning",
-  group_request: "text-warning",
-  no_show: "text-muted",
-  declined: "text-muted",
+  REQUESTED: "text-warning",
+  CONFIRMED: "text-success",
+  COMPLETED: "text-success",
+  NO_SHOW: "text-muted",
+  DECLINED: "text-muted",
+  CANCELLED: "text-muted",
 };
 
 // Calendar entry background.
 export const statusCardClass: Record<BookingStatus, string> = {
-  confirmed: "bg-brand-soft",
-  requested: "bg-warning-soft",
-  group_request: "bg-warning-soft",
-  no_show: "bg-subtle",
-  declined: "bg-subtle",
+  REQUESTED: "bg-warning-soft",
+  CONFIRMED: "bg-brand-soft",
+  COMPLETED: "bg-brand-soft",
+  NO_SHOW: "bg-subtle",
+  DECLINED: "bg-subtle",
+  CANCELLED: "bg-subtle",
+};
+
+export const paymentStatusLabel: Record<PaymentStatus, string> = {
+  AUTHORIZED: "Authorized",
+  CAPTURED: "Captured",
+  PARTIALLY_REFUNDED: "Partially refunded",
+  REFUNDED: "Refunded",
+  DISPUTED: "Disputed",
+  VOIDED: "Released",
 };
 
 export const guests = (n: number) => `${n} ${n === 1 ? "guest" : "guests"}`;
 
-// Who messages are addressed to: the organizer for a group, else the guest. "Nneoma Ibe" → "Nneoma"
-export const contactFirstName = (b: Pick<Booking, "name" | "group">) => (b.group?.organizer ?? b.name).split(" ")[0];
+// ("2026-10-07", 3) → "2026-10-10"
+export function addDays(date: string, days: number) {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+// "Nneoma Ibe" → "Nneoma"
+export const firstName = (name: string) => name.split(" ")[0];
+
+// "Africa/Lagos" → "WAT"; other zones get the browser's short name ("GMT+1").
+export function zoneLabel(timeZone: string) {
+  if (timeZone === "Africa/Lagos") return "WAT";
+  const parts = new Intl.DateTimeFormat("en-GB", { timeZone, timeZoneName: "short" }).formatToParts(new Date());
+  return parts.find((p) => p.type === "timeZoneName")?.value ?? timeZone;
+}
+
+// ISO date-time → "7 Oct · 09:12" in the vendor's time zone
+export function at(iso: string, timeZone: string) {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+    timeZone,
+  }).formatToParts(new Date(iso));
+  const p = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
+  return `${p.day} ${p.month} · ${p.hour}:${p.minute}`;
+}

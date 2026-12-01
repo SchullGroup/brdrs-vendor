@@ -4,102 +4,82 @@ import { useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { control, Field, inputClass, Select } from "@/components/listing/form-controls";
-import { allocateTables, seatCount, seatsTaken, tableTaken } from "@/lib/availability";
-import { isPending } from "@/lib/bookings";
-import { formatLongDate, formatMoney, formatTime } from "@/lib/format";
-import { bookingStatusLabel, paymentStatusLabel } from "@/lib/labels";
-import {
-  diningAreas,
-  hotelGroupExample,
-  useVendorStore,
-  type Booking,
-  type GroupDetails,
-} from "@/store/vendor-store";
-import { ProposalSummary, total } from "./booking-details";
-import { guests, statusTextClass } from "./status";
+import { useAcceptBooking, useDeclineBooking, type BookingDetail } from "@/lib/api/bookings";
+import { errorMessage } from "@/lib/api/client";
+import { formatMoney } from "@/lib/format";
+import { AllocationEditor, MarkOutcome } from "./booking-actions";
+import { contactName, LoadBooking, ProposalSummary } from "./booking-details";
+import { bookingHref, guests, paymentStatusLabel, statusTextClass } from "./status";
 
 const card = "rounded-lg border border-line bg-white p-6";
 const buttonClass = "rounded-md border border-line bg-white px-4 py-2.5 text-[15px] font-medium hover:bg-subtle";
-const dangerClass = "rounded-md border border-line bg-white px-4 py-2.5 text-[15px] font-medium text-red-700 hover:bg-red-50";
+const dangerClass =
+  "rounded-md border border-line bg-white px-4 py-2.5 text-[15px] font-medium text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60";
 const cell = "md:px-4 md:py-[18px]";
 const headCell = "px-4 py-3 font-normal";
 
-const andList = new Intl.ListFormat("en", { type: "conjunction" });
+// The backend takes any area name; these are the design's.
+const diningAreas = ["Main dining room", "Outdoor terrace", "Private dining room"];
 
-// /bookings/group?id=SK-1051
+// Static example: BRDRS has no hotel vendor type yet.
+const hotelGroupExample = { roomType: "Standard double", rooms: 6, guests: 12 };
+
+// /bookings/group?id=<booking UUID>
 export function GroupBookingPage() {
   const id = useSearchParams().get("id") ?? "";
   // The page stays mounted while ?id= changes, so a new id needs fresh state.
-  return <GroupBooking key={id} id={id} />;
-}
-
-function GroupBooking({ id }: { id: string }) {
-  const booking = useVendorStore((s) => s.bookings.find((b) => b.id === id));
-
-  if (!booking?.group) {
-    return (
-      <>
-        <h1 className="text-[30px] leading-none font-semibold">Group booking not found</h1>
-        <p className="mt-3 text-[15px] text-muted">Check the link, or find the booking in your bookings.</p>
-        <Link href="/bookings" className={`mt-6 inline-block ${buttonClass}`}>
-          Back to bookings
-        </Link>
-      </>
-    );
-  }
-
-  return <GroupBookingView booking={booking} group={booking.group} />;
-}
-
-function GroupBookingView({ booking, group }: { booking: Booking; group: GroupDetails }) {
-  const branch = useVendorStore((s) => s.branches.find((b) => b.id === booking.branchId));
-  const availability = useVendorStore((s) => s.availability[booking.branchId]);
-  const allBookings = useVendorStore((s) => s.bookings);
-  const acceptBooking = useVendorStore((s) => s.acceptBooking);
-  const declineBooking = useVendorStore((s) => s.declineBooking);
-
-  const [reservedSeats, setReservedSeats] = useState(() =>
-    String(booking.tables.length > 0 ? seatCount(booking.tables) : booking.partySize),
+  return (
+    <LoadBooking key={id} id={id}>
+      {(booking) =>
+        booking.group ? (
+          <GroupBookingView booking={booking} group={booking.group} />
+        ) : (
+          <>
+            <h1 className="text-[30px] leading-none font-semibold">Not a group booking</h1>
+            <p className="mt-3 text-[15px] text-muted">
+              {booking.reference} is an individual booking, so it has no group details.
+            </p>
+            <Link href={bookingHref(booking)} className={`mt-6 inline-block ${buttonClass}`}>
+              Open booking
+            </Link>
+          </>
+        )
+      }
+    </LoadBooking>
   );
-  const [area, setArea] = useState(() => group.area ?? diningAreas[0]);
-  const [kitchenNote, setKitchenNote] = useState(group.kitchenNote);
+}
+
+function GroupBookingView({ booking, group }: { booking: BookingDetail; group: NonNullable<BookingDetail["group"]> }) {
+  const accept = useAcceptBooking(booking.id);
+  const decline = useDeclineBooking(booking.id);
+  const { allocation } = group;
+  const { availability, allowedActions } = booking.decision;
+
+  const [reservedSeats, setReservedSeats] = useState(() => String(allocation.reservedSeats));
+  const [area, setArea] = useState(() => allocation.assignedArea ?? diningAreas[0]);
+  const [kitchenNote, setKitchenNote] = useState(() => booking.specialRequests.kitchenNote ?? "");
   const [seatsError, setSeatsError] = useState("");
-  const [problem, setProblem] = useState("");
   const [confirmingDecline, setConfirmingDecline] = useState(false);
-  // Shown after deciding on this visit, in place of the actions.
-  const [decided, setDecided] = useState(false);
 
-  if (!branch || !availability) return null;
+  const pending = allowedActions.includes("ACCEPT");
+  const decided = accept.isSuccess || decline.isSuccess;
+  const busy = accept.isPending || decline.isPending;
+  const error = accept.error ?? decline.error;
+  const organizer = contactName(booking);
+  const areas = diningAreas.includes(area) ? diningAreas : [area, ...diningAreas];
 
-  const pending = isPending(booking);
-  const capacity = branch.capacityPerSlot;
-  const branchBookings = allBookings.filter((b) => b.branchId === booking.branchId);
-  const service = `${formatTime(booking.startsAt)}–${formatTime(booking.endsAt)}`;
-
-  // While pending, suggest free tables for the reserved seats; once decided, show what was allocated.
-  const validSeats = /^\d+$/.test(reservedSeats) && Number(reservedSeats) >= booking.partySize;
-  const seats = validSeats ? Number(reservedSeats) : booking.partySize;
-  const free = availability.tables.filter((t) => !tableTaken(t, booking.startsAt, booking.endsAt, branchBookings, booking.id));
-  const allocation = pending ? allocateTables(free, seats) : booking.tables;
-  const seatsFree = capacity - seatsTaken(booking.startsAt, booking.endsAt, branchBookings, booking.id);
-  const shortage = !allocation
-    ? `Not enough free tables for ${seats} seats at this time.`
-    : seatsFree < seats
-      ? `Only ${Math.max(0, seatsFree)} of ${capacity} seats are free at this time.`
-      : "";
-
-  function accept() {
-    if (!validSeats) {
-      setSeatsError(`Enter at least ${booking.partySize} seats.`);
+  function handleAccept() {
+    const seats = Number(reservedSeats);
+    if (!/^\d+$/.test(reservedSeats) || seats < booking.partySize || seats > 5000) {
+      setSeatsError(`Enter between ${booking.partySize} and 5,000 seats.`);
       document.getElementById("reserved-seats")?.focus();
       return;
     }
-    if (shortage || !allocation) return setProblem(shortage);
-    acceptBooking(booking.id, { tables: allocation, group: { ...group, area, kitchenNote: kitchenNote.trim() } });
-    setDecided(true);
+    accept.mutate({ reservedSeats: seats, assignedArea: area, kitchenNote: kitchenNote.trim() || undefined });
   }
 
-  const requestLine = [booking.requests.dietary, booking.requests.accessibility].filter(Boolean).join(" · ");
+  const { dietary, accessibility, occasionAndNotes } = booking.specialRequests;
+  const requestLine = [dietary, accessibility].filter(Boolean).join(" · ");
 
   return (
     <>
@@ -107,12 +87,10 @@ function GroupBookingView({ booking, group }: { booking: Booking; group: GroupDe
         <div>
           <h1 className="text-[30px] leading-none font-semibold">Group Booking</h1>
           <p className="mt-3 text-[15px] text-muted">
-            {booking.id} · {booking.name}
+            {booking.reference} · {booking.guestName}
           </p>
         </div>
-        <p className={`text-[15px] font-medium sm:mt-2 ${statusTextClass[booking.status]}`}>
-          {bookingStatusLabel[booking.status]}
-        </p>
+        <p className={`text-[15px] font-medium sm:mt-2 ${statusTextClass[booking.status]}`}>{booking.statusLabel}</p>
       </div>
 
       {/* Two columns from xl: below that the allocation table needs the full width. */}
@@ -121,13 +99,11 @@ function GroupBookingView({ booking, group }: { booking: Booking; group: GroupDe
           <section className={card}>
             <h2 className="text-lg font-semibold">Linked Group Trip</h2>
             <div className="mt-5 flex flex-col gap-4 text-[15px] wrap-break-word">
+              <p>Trip: {group.tripName ?? "Not linked"}</p>
+              <p>Organizer: {organizer}</p>
+              <p>Contact: {group.organizer?.email ?? booking.guest.email ?? "Not given"}</p>
               <p>
-                Trip: {group.tripId} · {group.tripName}
-              </p>
-              <p>Organizer: {group.organizer}</p>
-              <p>Contact: {booking.email}</p>
-              <p>
-                Booking: {formatLongDate(booking.startsAt)} · {formatTime(booking.startsAt)}
+                Booking: {booking.reservation.dateLabel} · {booking.reservation.startTime}
               </p>
               <p>Party size: {guests(booking.partySize)}</p>
             </div>
@@ -139,7 +115,7 @@ function GroupBookingView({ booking, group }: { booking: Booking; group: GroupDe
 
           <section className={card}>
             <h2 className="text-lg font-semibold">Table allocation</h2>
-            {allocation && allocation.length > 0 ? (
+            {allocation.tables.length > 0 ? (
               // Below md each row renders as a stacked card; from md it's a normal table.
               <div className="mt-5 md:overflow-hidden md:rounded-md md:border md:border-line">
                 <table className="w-full text-left text-[15px]">
@@ -152,20 +128,20 @@ function GroupBookingView({ booking, group }: { booking: Booking; group: GroupDe
                     </tr>
                   </thead>
                   <tbody className="flex flex-col gap-3 md:table-row-group">
-                    {allocation.map((t) => (
+                    {allocation.tables.map((t) => (
                       <tr
-                        key={t.name}
+                        key={t.label}
                         className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-2 rounded-md border border-line p-4 md:table-row md:rounded-none md:border-0 md:border-t md:p-0"
                       >
-                        <td className={`font-medium md:font-normal ${cell}`}>{t.name}</td>
+                        <td className={`font-medium md:font-normal ${cell}`}>{t.label}</td>
                         <td className={`row-start-2 ${cell}`}>
                           {/* No column headers on the card, so say what the numbers are. */}
                           {t.seats}
-                          <span className="md:hidden"> seats · {service}</span>
+                          <span className="md:hidden"> seats · {t.service}</span>
                         </td>
-                        <td className={`hidden md:table-cell ${cell}`}>{service}</td>
+                        <td className={`hidden md:table-cell ${cell}`}>{t.service}</td>
                         <td className={`text-right text-sm text-success md:text-left ${cell}`}>
-                          {pending ? "Available" : "Allocated"}
+                          {t.status === "ASSIGNED" ? "Allocated" : "Available"}
                         </td>
                       </tr>
                     ))}
@@ -178,16 +154,20 @@ function GroupBookingView({ booking, group }: { booking: Booking; group: GroupDe
               </p>
             )}
 
-            {pending ? (
-              <p className={`mt-5 text-sm ${shortage ? "font-medium text-warning" : "text-muted"}`}>
-                {shortage ||
-                  `${allocation && allocation.length > 1 ? `${andList.format(allocation.map((t) => t.name))} can be joined. ` : ""}${seats} of ${capacity} seats will be allocated.`}
+            {pending && availability && !availability.available ? (
+              <p className="mt-5 text-sm font-medium text-warning">
+                {availability.headline}. {availability.message}
               </p>
             ) : (
-              group.area && <p className="mt-5 text-sm text-muted">Assigned area: {group.area}</p>
+              allocation.note && <p className="mt-5 text-sm text-muted">{allocation.note}</p>
             )}
+            {!pending && allocation.assignedArea && (
+              <p className="mt-5 text-sm text-muted">Assigned area: {allocation.assignedArea}</p>
+            )}
+            {/* A request's seats and area are set on accepting, above. */}
+            {!pending && !decided && <AllocationEditor booking={booking} />}
 
-            {pending && (
+            {pending && !decided && (
               <div className="mt-5 grid gap-5 sm:grid-cols-2">
                 <Field id="reserved-seats" label="Reserved seats" error={seatsError}>
                   <input
@@ -198,13 +178,12 @@ function GroupBookingView({ booking, group }: { booking: Booking; group: GroupDe
                     onChange={(e) => {
                       setReservedSeats(e.target.value);
                       setSeatsError("");
-                      setProblem("");
                     }}
                   />
                 </Field>
                 <Field id="area" label="Assigned area">
                   <Select id="area" value={area} onChange={(e) => setArea(e.target.value)}>
-                    {diningAreas.map((a) => (
+                    {areas.map((a) => (
                       <option key={a}>{a}</option>
                     ))}
                   </Select>
@@ -216,15 +195,16 @@ function GroupBookingView({ booking, group }: { booking: Booking; group: GroupDe
           <section className={card}>
             <h2 className="text-lg font-semibold">Special requests</h2>
             <div className="mt-5 flex flex-col gap-4 text-[15px]">
-              {requestLine && <p>{requestLine}.</p>}
-              {booking.requests.occasion && <p>{booking.requests.occasion}</p>}
-              {!requestLine && !booking.requests.occasion && <p className="text-muted">No special requests.</p>}
+              {requestLine && <p>{requestLine}</p>}
+              {occasionAndNotes && <p>{occasionAndNotes}</p>}
+              {!requestLine && !occasionAndNotes && <p className="text-muted">No special requests.</p>}
             </div>
             <div className="mt-5">
-              {pending ? (
+              {pending && !decided ? (
                 <Field id="kitchen-note" label="Kitchen note">
                   <input
                     id="kitchen-note"
+                    maxLength={1000}
                     className={inputClass}
                     placeholder="For example: prepare the vegetarian set menu for two."
                     value={kitchenNote}
@@ -234,8 +214,8 @@ function GroupBookingView({ booking, group }: { booking: Booking; group: GroupDe
               ) : (
                 <>
                   <p className="text-sm font-medium">Kitchen note</p>
-                  <p className={`mt-2 text-[15px] ${group.kitchenNote ? "" : "text-muted"}`}>
-                    {group.kitchenNote || "None"}
+                  <p className={`mt-2 text-[15px] ${booking.specialRequests.kitchenNote ? "" : "text-muted"}`}>
+                    {booking.specialRequests.kitchenNote || "None"}
                   </p>
                 </>
               )}
@@ -247,24 +227,24 @@ function GroupBookingView({ booking, group }: { booking: Booking; group: GroupDe
           <section className={card}>
             <h2 className="text-lg font-semibold">Group order</h2>
             <div className="mt-5 flex flex-col gap-4 text-[15px]">
-              {booking.items.map((item) => (
-                <p key={item.name}>
-                  {item.name}: {item.quantity} × {formatMoney(item.unitPrice)}
-                </p>
+              {group.order.map((line, i) => (
+                <p key={i}>{line}</p>
               ))}
-              <p>Total: {formatMoney(total(booking))}</p>
-              <p>Payment: {paymentStatusLabel[booking.payment]}</p>
+              <p>Total: {formatMoney(booking.totalAmount, booking.currency)}</p>
+              <p>Payment: {booking.payment.status ? paymentStatusLabel[booking.payment.status] : "No payment"}</p>
             </div>
 
             {decided ? (
               <p role="status" className="mt-5 text-[15px]">
-                {booking.status === "declined" ? "Group booking declined." : "Group booking accepted."} {group.organizer}{" "}
-                has been told by email and in-app.
+                {decline.isSuccess ? "Group booking declined." : "Group booking accepted."} {organizer} has been told
+                by email and in-app.
               </p>
             ) : (
-              pending && (
+              allowedActions.length > 0 && (
                 <>
-                  {booking.proposal && <ProposalSummary booking={booking} proposal={booking.proposal} />}
+                  {booking.pendingReschedule && (
+                    <ProposalSummary booking={booking} proposal={booking.pendingReschedule} />
+                  )}
 
                   {confirmingDecline ? (
                     <div role="alertdialog" aria-labelledby="decline-title" className="mt-5 rounded-md border border-line p-4">
@@ -276,42 +256,52 @@ function GroupBookingView({ booking, group }: { booking: Booking; group: GroupDe
                         <button type="button" autoFocus onClick={() => setConfirmingDecline(false)} className={buttonClass}>
                           Keep request
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            declineBooking(booking.id);
-                            setDecided(true);
-                          }}
-                          className={dangerClass}
-                        >
-                          Decline
+                        <button type="button" disabled={busy} onClick={() => decline.mutate({})} className={dangerClass}>
+                          {decline.isPending ? "Declining…" : "Decline"}
                         </button>
                       </div>
                     </div>
                   ) : (
                     <div className="mt-5 flex flex-col items-start gap-5">
-                      <button
-                        type="button"
-                        onClick={accept}
-                        className="rounded-md bg-brand px-4 py-2.5 text-[15px] font-medium text-white hover:bg-brand/90"
-                      >
-                        Accept group booking
-                      </button>
-                      {problem && (
-                        <p role="alert" className="-mt-2 text-sm text-red-600">
-                          {problem}
-                        </p>
+                      {allowedActions.includes("ACCEPT") && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={handleAccept}
+                          className="rounded-md bg-brand px-4 py-2.5 text-[15px] font-medium text-white hover:bg-brand/90 disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                          {accept.isPending ? "Accepting…" : "Accept group booking"}
+                        </button>
                       )}
-                      <Link href={`/bookings/reschedule?id=${booking.id}`} className={buttonClass}>
-                        {booking.proposal ? "Change proposed time" : "Propose another time"}
-                      </Link>
-                      <button type="button" onClick={() => setConfirmingDecline(true)} className={dangerClass}>
-                        Decline
-                      </button>
+                      {allowedActions.includes("RESCHEDULE") && (
+                        <Link href={`/bookings/reschedule?id=${booking.id}`} className={buttonClass}>
+                          {booking.pendingReschedule ? "Change proposed time" : "Propose another time"}
+                        </Link>
+                      )}
+                      {allowedActions.includes("DECLINE") && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => setConfirmingDecline(true)}
+                          className={dangerClass}
+                        >
+                          Decline
+                        </button>
+                      )}
                     </div>
                   )}
 
-                  <p className="mt-5 text-sm text-muted">The organizer receives the decision by email and in-app.</p>
+                  {error && (
+                    <p role="alert" className="mt-4 text-sm text-red-600">
+                      {errorMessage(error, "We couldn't save your decision. Try again.")}
+                    </p>
+                  )}
+
+                  {pending && (
+                    <p className="mt-5 text-sm text-muted">The organizer receives the decision by email and in-app.</p>
+                  )}
+
+                  <MarkOutcome booking={booking} />
                 </>
               )
             )}
@@ -324,7 +314,6 @@ function GroupBookingView({ booking, group }: { booking: Booking; group: GroupDe
   );
 }
 
-// Static example: BRDRS has no hotel vendor type yet.
 function HotelGroupAlternative() {
   const { roomType, rooms, guests } = hotelGroupExample;
   return (

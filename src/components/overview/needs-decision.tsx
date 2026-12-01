@@ -1,20 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { formatShortDate, formatTime } from "@/lib/format";
-import { pendingRequests, type PendingStatus } from "@/lib/bookings";
-import { useVendorStore } from "@/store/vendor-store";
-import { bookingHref } from "@/components/bookings/status";
+import type { Overview } from "@/lib/api/overview";
+import { formatShortDate } from "@/lib/format";
 
-const actionLabel: Record<PendingStatus, string> = {
-  requested: "Review request",
-  group_request: "Review group",
-};
+// Group Trip bookings have their own page (screen 14), as in bookingHref.
+const requestHref = ({ id, type }: Overview["needsDecision"][number]) =>
+  type === "GROUP" ? `/bookings/group?id=${id}` : `/bookings/details?id=${id}`;
 
-export function NeedsDecision() {
-  const bookings = useVendorStore((s) => s.bookings);
-  const branchId = useVendorStore((s) => s.session.currentBranchId);
-  const items = pendingRequests(bookings, branchId);
+export function NeedsDecision({ items }: { items: Overview["needsDecision"] }) {
 
   return (
     <section className="rounded-lg border border-line bg-white p-6">
@@ -46,22 +40,22 @@ export function NeedsDecision() {
                   className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-md border border-line p-4 md:table-row md:rounded-none md:border-0 md:border-t md:p-0"
                 >
                   <td className="col-span-2 md:px-4 md:py-3.5">
-                    {item.name}
+                    {item.guestName}
                     <br />
-                    {item.id}
+                    {item.reference}
                   </td>
                   <td className="whitespace-nowrap md:px-4 md:py-3.5">
-                    {formatShortDate(item.startsAt)} · {formatTime(item.startsAt)}
+                    {formatShortDate(item.date)} · {item.startTime}
                   </td>
                   <td className="md:px-4 md:py-3.5">
                     {item.partySize} {item.partySize === 1 ? "guest" : "guests"}
                   </td>
                   <td className="col-span-2 pt-1 md:px-4 md:py-3.5">
                     <Link
-                      href={bookingHref(item)}
+                      href={requestHref(item)}
                       className="block rounded-md border border-line px-4 py-2 text-center font-medium whitespace-nowrap hover:bg-subtle md:inline-block"
                     >
-                      {actionLabel[item.status]}
+                      {item.actionLabel}
                     </Link>
                   </td>
                 </tr>

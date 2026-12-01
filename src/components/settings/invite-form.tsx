@@ -2,33 +2,40 @@
 
 import { useState } from "react";
 import { control, Field, inputClass, Select } from "@/components/listing/form-controls";
-import { staffRoleLabel } from "@/lib/labels";
-import { useVendorStore } from "@/store/vendor-store";
+import { errorMessage } from "@/lib/api/client";
+import { useInviteStaff, type EditableRole } from "@/lib/api/staff";
 import { editableRoles, isEmail } from "./staff-form";
 
-type Role = (typeof editableRoles)[number];
-
+// No branch field in the design: the backend gives invitees every branch, and their access
+// can be narrowed once they've accepted.
 export function InviteForm() {
-  const staff = useVendorStore((s) => s.staff);
-  const inviteStaff = useVendorStore((s) => s.inviteStaff);
+  const invite = useInviteStaff();
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState<Role>("front_desk");
+  const [role, setRole] = useState<EditableRole>("FRONT_DESK");
   const [error, setError] = useState("");
-  const [sentTo, setSentTo] = useState("");
+  const [status, setStatus] = useState("");
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     const address = email.trim();
-    const found = !isEmail(address)
-      ? "Enter an email address, like name@example.com."
-      : staff.some((m) => m.email.toLowerCase() === address.toLowerCase())
-        ? "Someone on your staff already uses this email."
-        : "";
+    const found = isEmail(address) ? "" : "Enter an email address, like name@example.com.";
     setError(found);
+    setStatus("");
     if (found) return;
-    inviteStaff(address, role);
-    setSentTo(address);
-    setEmail("");
+    invite.mutate(
+      { email: address, role },
+      {
+        onSuccess: ({ emailSent }) => {
+          setStatus(
+            emailSent
+              ? `Invitation sent to ${address}.`
+              : `${address} is invited, but the email couldn't be sent. Use Resend in Staff accounts.`,
+          );
+          setEmail("");
+        },
+        onError: (err) => setError(errorMessage(err, "We couldn't send the invitation. Try again.")),
+      },
+    );
   }
 
   return (
@@ -40,6 +47,7 @@ export function InviteForm() {
           <input
             {...control("invite-email", error)}
             type="email"
+            maxLength={150}
             className={inputClass}
             placeholder="newstaff@saharakitchen.com"
             value={email}
@@ -48,10 +56,10 @@ export function InviteForm() {
         </Field>
 
         <Field id="invite-role" label="Role">
-          <Select id="invite-role" value={role} onChange={(e) => setRole(e.target.value as Role)}>
-            {editableRoles.map((r) => (
-              <option key={r} value={r}>
-                {staffRoleLabel[r]}
+          <Select id="invite-role" value={role} onChange={(e) => setRole(e.target.value as EditableRole)}>
+            {editableRoles.map(({ role: value, label }) => (
+              <option key={value} value={value}>
+                {label}
               </option>
             ))}
           </Select>
@@ -60,12 +68,13 @@ export function InviteForm() {
         <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
           <button
             type="submit"
-            className="rounded-md bg-brand px-4 py-2.5 text-[15px] font-medium text-white hover:bg-brand/90"
+            disabled={invite.isPending}
+            className="rounded-md bg-brand px-4 py-2.5 text-[15px] font-medium text-white hover:bg-brand/90 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            Send invitation
+            {invite.isPending ? "Sending…" : "Send invitation"}
           </button>
           <p role="status" className="text-sm text-success">
-            {sentTo && `Invitation sent to ${sentTo}.`}
+            {status}
           </p>
         </div>
       </form>

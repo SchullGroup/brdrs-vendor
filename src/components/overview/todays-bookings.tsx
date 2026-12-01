@@ -1,14 +1,14 @@
 "use client";
 
-import { todaysBookings } from "@/lib/bookings";
-import { formatTime } from "@/lib/format";
-import { bookingStatusLabel } from "@/lib/labels";
-import { useVendorStore } from "@/store/vendor-store";
+import type { Overview } from "@/lib/api/overview";
 
-export function TodaysBookings() {
-  const all = useVendorStore((s) => s.bookings);
-  const branchId = useVendorStore((s) => s.session.currentBranchId);
-  const bookings = todaysBookings(all, branchId);
+const statusLabel: Record<Overview["todaysBookings"][number]["status"], string> = {
+  CONFIRMED: "Confirmed",
+  COMPLETED: "Completed",
+  NO_SHOW: "No-show",
+};
+
+export function TodaysBookings({ bookings }: { bookings: Overview["todaysBookings"] }) {
 
   return (
     <section className="rounded-lg border border-line bg-white p-6">
@@ -35,18 +35,18 @@ export function TodaysBookings() {
                   className="grid grid-cols-3 gap-x-4 gap-y-2 rounded-md border border-line p-4 md:table-row md:rounded-none md:border-0 md:border-t md:p-0"
                 >
                   <td className="col-span-3 md:px-4 md:py-[18px]">
-                    {booking.name} · <span className="whitespace-nowrap">{booking.id}</span>
+                    {booking.guestName} · <span className="whitespace-nowrap">{booking.reference}</span>
                   </td>
-                  <td className="md:px-4 md:py-[18px]">{formatTime(booking.startsAt)}</td>
+                  <td className="md:px-4 md:py-[18px]">{booking.startTime}</td>
                   <td className="md:px-4 md:py-[18px]">
                     {booking.partySize}
                     {/* No column header on the card, so say what the number is. */}
                     <span className="md:hidden"> {booking.partySize === 1 ? "guest" : "guests"}</span>
                   </td>
                   <td
-                    className={`text-sm md:px-4 md:py-[18px] ${booking.status === "confirmed" ? "text-success" : ""}`}
+                    className={`text-sm md:px-4 md:py-[18px] ${booking.status === "CONFIRMED" ? "text-success" : ""}`}
                   >
-                    {bookingStatusLabel[booking.status]}
+                    {statusLabel[booking.status]}
                   </td>
                 </tr>
               ))}
