@@ -5,38 +5,55 @@ import { flushSync } from "react-dom";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ImageIcon, Upload } from "lucide-react";
-import { dietaryTagLabel, menuCategoryLabel, weekdayLabel, weekdayShortLabel } from "@/lib/labels";
+import { ApiError, errorMessage } from "@/lib/api/client";
+import type { Day } from "@/lib/api/listing";
+import { useCurrentBranch, useMe } from "@/lib/api/me";
 import {
-  pricedPerGuest,
-  roomTypeExamples,
-  tourPackageExamples,
-  useVendorStore,
-  weekdays,
-  type DietaryTag,
-  type MenuCategory,
-  type MenuItem,
-  type Weekday,
-} from "@/store/vendor-store";
+  offeringKindFor,
+  useDeleteOffering,
+  useOffering,
+  useSaveOffering,
+  type Offering,
+  type OfferingInput,
+  type OfferingKind,
+} from "@/lib/api/offerings";
+import { parseTimes } from "@/lib/hours";
+import { weekdayLabel, weekdayShortLabel } from "@/lib/labels";
+import { uploadFile, UploadError } from "@/lib/upload";
+import { weekdays, type Weekday } from "@/store/vendor-store";
 import { control, Field, inputClass, Select } from "./form-controls";
-import { SetupTabs } from "./setup-tabs";
 
 const buttonClass = "rounded-md border border-line bg-white px-4 py-2.5 text-[15px] font-medium hover:bg-subtle";
 const checkboxClass = "size-4 shrink-0 accent-brand";
+const card = "rounded-lg border border-line bg-white p-6";
 
-// /listing/products/edit?id=jollof-rice-bowl
+// The backend stores the category as free text. A saved category outside this list is kept.
+const categories = ["Starter", "Main course", "Set menu", "Dessert", "Drinks"];
+// Set menus are priced and limited per guest; everything else per portion (screen 04's footnote).
+const perGuestCategory = "Set menu";
+
+const dietaryTags = [
+  { key: "vegetarian", label: "Vegetarian" },
+  { key: "glutenFree", label: "Gluten-free" },
+  { key: "spicy", label: "Spicy" },
+] as const;
+type DietaryTag = (typeof dietaryTags)[number]["key"];
+
+const maxDepartures = 12; // the backend's limit per package
+
+// Wording that changes with what's being sold.
+const copy: Record<OfferingKind, { section: string; noun: string; name: string; isNew: string; show: string }> = {
+  MENU_ITEM: { section: "Menu item", noun: "item", name: "Item name", isNew: "New menu item", show: "Show on public menu" },
+  ROOM_TYPE: { section: "Room type", noun: "room type", name: "Room type name", isNew: "New room type", show: "Show on your listing" },
+  TOUR_PACKAGE: { section: "Tour package", noun: "package", name: "Package name", isNew: "New tour package", show: "Show on your listing" },
+};
+
+// /listing/products/edit?id=<offering uuid>
 export function EditOffering() {
-  return <OfferingEditor itemId={useSearchParams().get("id") ?? ""} />;
-}
+  const id = useSearchParams().get("id") ?? "";
+  const offering = useOffering(id);
 
-export function OfferingEditor({ itemId }: { itemId: string | null }) {
-  const item = useVendorStore((s) => s.menuItems.find((m) => m.id === itemId));
-  const router = useRouter();
-  // Bumped on Save and Cancel. Next keeps this page alive after leaving it
-  // (docs: guides/preserving-ui-state), so the next visit starts from the stored values.
-  const [resets, setResets] = useState(0);
-
-  // An item added this session is gone after a reload.
-  if (itemId !== null && !item) {
+  if (id === "" || (offering.error instanceof ApiError && offering.error.status === 404)) {
     return (
       <>
         <h1 className="text-[30px] leading-none font-semibold">Offering not found</h1>
@@ -47,6 +64,34 @@ export function OfferingEditor({ itemId }: { itemId: string | null }) {
       </>
     );
   }
+  if (offering.isError) {
+    return (
+      <div role="alert">
+        <p className="text-[15px]">{errorMessage(offering.error, "We couldn't load this offering.")}</p>
+        <button type="button" onClick={() => offering.refetch()} className={`mt-4 ${buttonClass}`}>
+          Try again
+        </button>
+      </div>
+    );
+  }
+  if (!offering.data) {
+    return (
+      <p role="status" className="text-[15px] text-muted">
+        Loading the offering…
+      </p>
+    );
+  }
+  return <OfferingEditor item={offering.data} />;
+}
+
+export function OfferingEditor({ item }: { item: Offering | null }) {
+  const router = useRouter();
+  const vendorType = useMe().vendor.type;
+  // A new offering is what the vendor's type sells; a saved one keeps its own kind.
+  const kind = item?.kind ?? offeringKindFor[vendorType];
+  // Bumped on Save and Cancel. Next keeps this page alive after leaving it
+  // (docs: guides/preserving-ui-state), so the next visit starts from the saved values.
+  const [resets, setResets] = useState(0);
 
   function done() {
     setResets((n) => n + 1);
@@ -58,164 +103,247 @@ export function OfferingEditor({ itemId }: { itemId: string | null }) {
       <div className="flex flex-col items-start gap-4 sm:flex-row sm:justify-between">
         <div className="min-w-0">
           <h1 className="text-[30px] leading-none font-semibold">{item ? "Edit Offering" : "Add Offering"}</h1>
-          <p className="mt-3 text-[15px] text-muted">{item ? item.name : "New menu item"}</p>
+          <p className="mt-3 text-[15px] text-muted">{item ? item.name : copy[kind].isNew}</p>
         </div>
         <Link href="/listing/products" className={`shrink-0 ${buttonClass}`}>
           Back to products
         </Link>
       </div>
 
-      <div className="mt-6">
-        <SetupTabs
-          label="Offering type"
-          tabs={[
-            { label: "Restaurant item", href: "#menu-item" },
-            { label: "Hotel room type", href: "#example-hotel" },
-            { label: "Tour package", href: "#example-tour" },
-          ]}
-        />
-      </div>
-
       {/* The edit page stays mounted while ?id= changes, so a new id needs a fresh form. */}
-      <OfferingForm key={`${itemId}-${resets}`} item={item ?? null} onDone={done} />
+      <OfferingForm key={`${item?.id}-${resets}`} kind={kind} item={item} onDone={done} />
     </>
   );
 }
 
 type Values = {
   name: string;
-  category: MenuCategory;
+  category: string; // menu items
   description: string;
   price: string;
-  limit: string;
-  branchId: string;
-  days: Weekday[];
-  preOrder: boolean;
+  limit: string; // capacity: portions or guests per slot, rooms available, or guests per departure
+  maxGuests: string; // room types
+  branchId: string; // "" = all branches
+  days: Weekday[]; // menu items and tours
+  preOrder: boolean; // menu items
   showOnMenu: boolean;
   allergens: string;
   dietary: DietaryTag[];
+  bedType: string;
+  checkIn: string; // "HH:mm" or ""
+  checkOut: string;
+  durationHours: string;
+  departures: string; // "09:00 · 14:00"
+  meetingPoint: string;
+  includes: string;
+  imageUrl: string | null;
 };
 
-type Errors = Partial<Record<"name" | "price" | "limit" | "days", string>>;
+type Errors = Partial<Record<"name" | "price" | "limit" | "maxGuests" | "days" | "durationHours" | "departures", string>>;
 
 // "6,500" → 6500
 const parsePrice = (price: string) => Number(price.replace(/[,\s]/g, ""));
+const isWhole = (text: string, min: number, max: number) =>
+  /^\d+$/.test(text) && Number(text) >= min && Number(text) <= max;
 
-function validate(v: Values): Errors {
+function validate(kind: OfferingKind, v: Values): Errors {
   const errors: Errors = {};
-  if (!v.name.trim()) errors.name = "Enter the item name.";
+  if (v.name.trim().length < 2) errors.name = `Enter the ${copy[kind].noun} name.`;
   if (!/^\d+$/.test(v.price.replace(/[,\s]/g, "")) || parsePrice(v.price) < 1)
     errors.price = "Enter a price in whole naira, like 6,500.";
-  if (!/^\d+$/.test(v.limit) || Number(v.limit) < 1) errors.limit = "Enter at least 1.";
-  if (v.days.length === 0) errors.days = "Choose at least one day.";
+  if (kind === "ROOM_TYPE") {
+    if (!isWhole(v.limit, 0, 10000)) errors.limit = "Enter how many of these rooms you have, from 0 to 10,000.";
+    if (!isWhole(v.maxGuests, 1, 100)) errors.maxGuests = "Enter 1 to 100 guests.";
+  } else if (!isWhole(v.limit, 1, 10000)) {
+    errors.limit = "Enter at least 1.";
+  }
+  if (kind !== "ROOM_TYPE" && v.days.length === 0) errors.days = "Choose at least one day.";
+  if (kind === "TOUR_PACKAGE") {
+    const hours = Number(v.durationHours);
+    if (v.durationHours.trim() && !(hours > 0 && hours <= 240)) errors.durationHours = "Enter up to 240 hours, like 2 or 1.5.";
+    const departures = parseTimes(v.departures);
+    if (!departures || departures.length === 0)
+      errors.departures = "Enter departure times in 24-hour time, like 09:00 · 14:00.";
+    else if (departures.length > maxDepartures) errors.departures = `Enter up to ${maxDepartures} departure times.`;
+  }
   return errors;
+}
+
+const toDays = (v: Values) => weekdays.filter((d) => v.days.includes(d)).map((d) => d.toUpperCase() as Day); // in week order
+
+function toInput(kind: OfferingKind, v: Values): OfferingInput {
+  const base = {
+    name: v.name.trim(),
+    description: v.description.trim() || null,
+    price: parsePrice(v.price),
+    imageUrl: v.imageUrl,
+    capacity: Number(v.limit),
+    // The design has one checkbox, so it sets both: drafts stay off the listing.
+    showOnPublic: v.showOnMenu,
+    status: v.showOnMenu ? ("ACTIVE" as const) : ("DRAFT" as const),
+    branchId: v.branchId || null,
+  };
+  if (kind === "ROOM_TYPE") {
+    return {
+      ...base,
+      kind,
+      priceUnit: "PER_NIGHT",
+      maxGuests: Number(v.maxGuests),
+      // An empty time is left out: the backend refuses "" for a time, so a saved one can't be cleared.
+      details: { bedType: v.bedType.trim(), checkInTime: v.checkIn || undefined, checkOutTime: v.checkOut || undefined },
+    };
+  }
+  if (kind === "TOUR_PACKAGE") {
+    return {
+      ...base,
+      kind,
+      priceUnit: "PER_PERSON",
+      availableDays: toDays(v),
+      details: {
+        durationHours: v.durationHours.trim() ? Number(v.durationHours) : undefined,
+        departureTimes: parseTimes(v.departures) ?? [],
+        meetingPoint: v.meetingPoint.trim(),
+        includes: v.includes.trim(),
+      },
+    };
+  }
+  return {
+    ...base,
+    kind,
+    category: v.category || null,
+    priceUnit: v.category === perGuestCategory ? "PER_GUEST" : "PER_PORTION",
+    availableDays: toDays(v),
+    allowPreOrder: v.preOrder,
+    details: {
+      allergens: v.allergens.trim(),
+      vegetarian: v.dietary.includes("vegetarian"),
+      glutenFree: v.dietary.includes("glutenFree"),
+      spicy: v.dietary.includes("spicy"),
+    },
+  };
 }
 
 // Same rules as the Photos tab.
 const imageTypes = ["image/jpeg", "image/png"];
 const maxImageSize = 10 * 1024 * 1024;
 
-function OfferingForm({ item, onDone }: { item: MenuItem | null; onDone: () => void }) {
-  const currentBranchId = useVendorStore((s) => s.session.currentBranchId);
-  const branches = useVendorStore((s) => s.branches);
-  const saveMenuItem = useVendorStore((s) => s.saveMenuItem);
+function OfferingForm({ kind, item, onDone }: { kind: OfferingKind; item: Offering | null; onDone: () => void }) {
+  const { branches } = useMe();
+  const currentBranchId = useCurrentBranch()?.id ?? "";
+  const save = useSaveOffering();
 
   const [values, setValues] = useState<Values>(() => ({
     name: item?.name ?? "",
-    category: item?.category ?? "main_course",
+    category: item ? (item.category ?? "") : "Main course",
     description: item?.description ?? "",
     price: item ? item.price.toLocaleString("en-US") : "",
-    limit: item ? String(item.limit) : "",
-    branchId: item?.branchId ?? currentBranchId,
-    days: item?.days ?? weekdays,
-    preOrder: item?.preOrder ?? false,
-    showOnMenu: item ? item.status === "active" : true,
-    allergens: item?.allergens ?? "",
-    dietary: item?.dietary ?? [],
+    limit: item?.capacity != null ? String(item.capacity) : "",
+    maxGuests: item?.maxGuests != null ? String(item.maxGuests) : "2",
+    branchId: item ? (item.branchId ?? "") : currentBranchId,
+    days: item ? item.availableDays.map((d) => d.toLowerCase() as Weekday) : weekdays,
+    preOrder: item?.allowPreOrder ?? false,
+    showOnMenu: item ? item.status === "ACTIVE" && item.showOnPublic : true,
+    allergens: item?.details.allergens ?? "",
+    dietary: dietaryTags.filter((t) => item?.details[t.key]).map((t) => t.key),
+    bedType: item?.details.bedType ?? "",
+    checkIn: item?.details.checkInTime ?? (item ? "" : "14:00"),
+    checkOut: item?.details.checkOutTime ?? (item ? "" : "11:00"),
+    durationHours: item?.details.durationHours != null ? String(item.details.durationHours) : "",
+    departures: (item?.details.departureTimes ?? []).join(" · "),
+    meetingPoint: item?.details.meetingPoint ?? "",
+    includes: item?.details.includes ?? "",
+    imageUrl: item?.imageUrl ?? null,
   }));
   const [errors, setErrors] = useState<Errors>({});
-  const [photo, setPhoto] = useState(item?.photo ?? null);
+  const [uploadPercent, setUploadPercent] = useState<number | null>(null);
   const [photoError, setPhotoError] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
 
-  // Files picked in this draft. Save and Cancel release the ones that aren't kept.
-  const created = useRef<string[]>([]);
-  const releaseUnsaved = (kept?: string) =>
-    created.current.filter((u) => u !== kept).forEach((u) => URL.revokeObjectURL(u));
-
-  const perGuest = pricedPerGuest(values.category);
+  const words = copy[kind];
+  const perGuest = kind === "MENU_ITEM" && values.category === perGuestCategory;
+  const currency = item?.currency ?? "NGN";
+  const categoryOptions = categories.includes(values.category) ? categories : [values.category, ...categories];
   const change = (patch: Partial<Values>) => setValues((v) => ({ ...v, ...patch }));
-  const set = (key: "name" | "description" | "price" | "limit" | "branchId" | "allergens") =>
-    (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => change({ [key]: e.target.value });
+  const set =
+    (key: Exclude<keyof Values, "days" | "preOrder" | "showOnMenu" | "dietary" | "imageUrl">) =>
+    (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
+      change({ [key]: e.target.value });
 
-  function pickPhoto(file: File) {
+  const priceLabel = {
+    MENU_ITEM: perGuest ? "Price per guest" : "Price per portion",
+    ROOM_TYPE: "Nightly rate",
+    TOUR_PACKAGE: "Price per person",
+  }[kind];
+  const limitLabel = {
+    MENU_ITEM: perGuest ? "Guests per slot" : "Daily portion limit",
+    ROOM_TYPE: "Rooms available",
+    TOUR_PACKAGE: "Guests per departure",
+  }[kind];
+
+  async function pickPhoto(file: File) {
     if (!imageTypes.includes(file.type)) return setPhotoError("Choose a JPG or PNG file.");
     if (file.size > maxImageSize) return setPhotoError("Photos can be up to 10 MB.");
-    const url = URL.createObjectURL(file);
-    created.current.push(url);
-    setPhoto({ fileName: file.name, fileSize: file.size, fileUrl: url });
     setPhotoError("");
+    setUploadPercent(0);
+    try {
+      const url = await uploadFile(file, { folder: "vendorOfferings", onProgress: setUploadPercent });
+      change({ imageUrl: url });
+    } catch (error) {
+      setPhotoError(error instanceof UploadError ? error.message : "The upload failed. Try again.");
+    } finally {
+      setUploadPercent(null);
+    }
   }
 
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const found = validate(values);
+    const found = validate(kind, values);
     // Render the errors now, so focus can move to the first one.
     flushSync(() => setErrors(found));
     if (Object.keys(found).length > 0) {
       e.currentTarget.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
       return;
     }
-
-    releaseUnsaved(photo?.fileUrl);
-    saveMenuItem({
-      id: item?.id ?? `item-${crypto.randomUUID()}`,
-      branchId: values.branchId,
-      name: values.name.trim(),
-      category: values.category,
-      description: values.description.trim(),
-      price: parsePrice(values.price),
-      limit: Number(values.limit),
-      days: weekdays.filter((d) => values.days.includes(d)), // in week order
-      preOrder: values.preOrder,
-      status: values.showOnMenu ? "active" : "draft",
-      allergens: values.allergens.trim(),
-      dietary: values.dietary,
-      photo,
-    });
-    onDone();
+    save.mutate({ id: item?.id ?? null, input: toInput(kind, values) }, { onSuccess: onDone });
   }
+
+  const uploading = uploadPercent !== null;
 
   return (
     <form noValidate onSubmit={handleSubmit} className="mt-6">
       <div className="grid items-start gap-5 xl:grid-cols-[1fr_356px]">
         <div className="flex min-w-0 flex-col gap-5">
-          <section id="menu-item" className="scroll-mt-6 rounded-lg border border-line bg-white p-6">
-            <h2 className="text-lg font-semibold">Menu item</h2>
+          <section className={card}>
+            <h2 className="text-lg font-semibold">{words.section}</h2>
             <div className="mt-5 flex flex-col gap-5">
-              <div className="grid gap-5 sm:grid-cols-2">
-                <Field id="item-name" label="Item name" error={errors.name}>
-                  <input {...control("item-name", errors.name)} className={inputClass} value={values.name} onChange={set("name")} />
+              <div className={`grid gap-5 ${kind === "MENU_ITEM" ? "sm:grid-cols-2" : ""}`}>
+                <Field id="item-name" label={words.name} error={errors.name}>
+                  <input
+                    {...control("item-name", errors.name)}
+                    maxLength={120}
+                    className={inputClass}
+                    value={values.name}
+                    onChange={set("name")}
+                  />
                 </Field>
-                <Field id="item-category" label="Category">
-                  <Select
-                    id="item-category"
-                    value={values.category}
-                    onChange={(e) => change({ category: e.target.value as MenuCategory })}
-                  >
-                    {Object.entries(menuCategoryLabel).map(([value, label]) => (
-                      <option key={value} value={value}>
-                        {label}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
+                {kind === "MENU_ITEM" && (
+                  <Field id="item-category" label="Category">
+                    <Select id="item-category" value={values.category} onChange={set("category")}>
+                      {categoryOptions.map((c) => (
+                        <option key={c} value={c}>
+                          {c || "No category"}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                )}
               </div>
 
               <Field id="item-description" label="Description">
                 <textarea
                   id="item-description"
                   rows={3}
+                  maxLength={1000}
                   className="field-sizing-content min-h-24 w-full rounded-md border border-line bg-white px-3 py-2.5 text-[15px]"
                   value={values.description}
                   onChange={set("description")}
@@ -223,7 +351,7 @@ function OfferingForm({ item, onDone }: { item: MenuItem | null; onDone: () => v
               </Field>
 
               <div className="grid gap-5 sm:grid-cols-2">
-                <Field id="item-price" label={perGuest ? "Price per guest" : "Price per portion"} error={errors.price}>
+                <Field id="item-price" label={priceLabel} error={errors.price}>
                   <input
                     {...control("item-price", errors.price)}
                     inputMode="numeric"
@@ -232,28 +360,43 @@ function OfferingForm({ item, onDone }: { item: MenuItem | null; onDone: () => v
                     onChange={set("price")}
                   />
                 </Field>
-                {/* NGN only, and not stored (spec, Decisions). */}
+                {/* Not sent: new offerings are NGN (the backend's default), and the form doesn't change a saved currency. */}
                 <Field id="item-currency" label="Currency">
-                  <Select id="item-currency" defaultValue="NGN">
-                    <option value="NGN">NGN — Nigerian naira</option>
+                  <Select id="item-currency" defaultValue={currency}>
+                    <option value={currency}>{currency === "NGN" ? "NGN — Nigerian naira" : currency}</option>
                   </Select>
                 </Field>
               </div>
 
               <div className="grid gap-5 sm:grid-cols-2">
-                <Field id="item-limit" label={perGuest ? "Guests per slot" : "Daily portion limit"} error={errors.limit}>
+                <Field id="item-limit" label={limitLabel} error={errors.limit}>
                   <input
                     {...control("item-limit", errors.limit)}
                     type="number"
-                    min={1}
+                    min={kind === "ROOM_TYPE" ? 0 : 1}
                     step={1}
                     className={inputClass}
                     value={values.limit}
                     onChange={set("limit")}
                   />
                 </Field>
+                {kind === "ROOM_TYPE" && (
+                  <Field id="item-max-guests" label="Guests per room" error={errors.maxGuests}>
+                    <input
+                      {...control("item-max-guests", errors.maxGuests)}
+                      type="number"
+                      min={1}
+                      max={100}
+                      step={1}
+                      className={inputClass}
+                      value={values.maxGuests}
+                      onChange={set("maxGuests")}
+                    />
+                  </Field>
+                )}
                 <Field id="item-branch" label="Available at">
                   <Select id="item-branch" value={values.branchId} onChange={set("branchId")}>
+                    <option value="">All branches</option>
                     {branches.map((b) => (
                       <option key={b.id} value={b.id}>
                         {b.name}
@@ -263,42 +406,46 @@ function OfferingForm({ item, onDone }: { item: MenuItem | null; onDone: () => v
                 </Field>
               </div>
 
-              <fieldset aria-describedby={errors.days ? "item-days-error" : undefined}>
-                <legend className="text-sm font-medium">Served on</legend>
-                <div className="mt-3 flex flex-wrap gap-x-5 gap-y-3">
-                  {weekdays.map((day) => (
-                    <label key={day} className="flex items-center gap-2 text-[15px]">
-                      <input
-                        type="checkbox"
-                        className={checkboxClass}
-                        aria-invalid={errors.days ? true : undefined}
-                        checked={values.days.includes(day)}
-                        onChange={(e) =>
-                          change({ days: e.target.checked ? [...values.days, day] : values.days.filter((d) => d !== day) })
-                        }
-                      />
-                      <span aria-hidden>{weekdayShortLabel[day]}</span>
-                      <span className="sr-only">{weekdayLabel[day]}</span>
-                    </label>
-                  ))}
-                </div>
-                {errors.days && (
-                  <p id="item-days-error" className="mt-1.5 text-sm text-red-600">
-                    {errors.days}
-                  </p>
-                )}
-              </fieldset>
+              {kind !== "ROOM_TYPE" && (
+                <fieldset aria-describedby={errors.days ? "item-days-error" : undefined}>
+                  <legend className="text-sm font-medium">{kind === "TOUR_PACKAGE" ? "Runs on" : "Served on"}</legend>
+                  <div className="mt-3 flex flex-wrap gap-x-5 gap-y-3">
+                    {weekdays.map((day) => (
+                      <label key={day} className="flex items-center gap-2 text-[15px]">
+                        <input
+                          type="checkbox"
+                          className={checkboxClass}
+                          aria-invalid={errors.days ? true : undefined}
+                          checked={values.days.includes(day)}
+                          onChange={(e) =>
+                            change({ days: e.target.checked ? [...values.days, day] : values.days.filter((d) => d !== day) })
+                          }
+                        />
+                        <span aria-hidden>{weekdayShortLabel[day]}</span>
+                        <span className="sr-only">{weekdayLabel[day]}</span>
+                      </label>
+                    ))}
+                  </div>
+                  {errors.days && (
+                    <p id="item-days-error" className="mt-1.5 text-sm text-red-600">
+                      {errors.days}
+                    </p>
+                  )}
+                </fieldset>
+              )}
 
               <div className="flex flex-wrap gap-x-6 gap-y-3">
-                <label className="flex items-center gap-3 text-[15px]">
-                  <input
-                    type="checkbox"
-                    className={checkboxClass}
-                    checked={values.preOrder}
-                    onChange={(e) => change({ preOrder: e.target.checked })}
-                  />
-                  Available for pre-order
-                </label>
+                {kind === "MENU_ITEM" && (
+                  <label className="flex items-center gap-3 text-[15px]">
+                    <input
+                      type="checkbox"
+                      className={checkboxClass}
+                      checked={values.preOrder}
+                      onChange={(e) => change({ preOrder: e.target.checked })}
+                    />
+                    Available for pre-order
+                  </label>
+                )}
                 <label className="flex items-center gap-3 text-[15px]">
                   <input
                     type="checkbox"
@@ -306,51 +453,130 @@ function OfferingForm({ item, onDone }: { item: MenuItem | null; onDone: () => v
                     checked={values.showOnMenu}
                     onChange={(e) => change({ showOnMenu: e.target.checked })}
                   />
-                  Show on public menu
+                  {words.show}
                 </label>
               </div>
             </div>
           </section>
 
-          <section className="rounded-lg border border-line bg-white p-6">
-            <h2 className="text-lg font-semibold">Dietary &amp; allergen notes</h2>
-            <div className="mt-5 flex flex-col gap-5">
-              <Field id="item-allergens" label="Allergens">
-                <input id="item-allergens" className={inputClass} value={values.allergens} onChange={set("allergens")} />
-              </Field>
-              <fieldset>
-                <legend className="sr-only">Dietary tags</legend>
-                <div className="flex flex-wrap gap-x-6 gap-y-3">
-                  {(Object.keys(dietaryTagLabel) as DietaryTag[]).map((tag) => (
-                    <label key={tag} className="flex items-center gap-3 text-[15px]">
-                      <input
-                        type="checkbox"
-                        className={checkboxClass}
-                        checked={values.dietary.includes(tag)}
-                        onChange={(e) =>
-                          change({
-                            dietary: e.target.checked ? [...values.dietary, tag] : values.dietary.filter((t) => t !== tag),
-                          })
-                        }
-                      />
-                      {dietaryTagLabel[tag]}
-                    </label>
-                  ))}
+          {kind === "MENU_ITEM" && (
+            <section className={card}>
+              <h2 className="text-lg font-semibold">Dietary &amp; allergen notes</h2>
+              <div className="mt-5 flex flex-col gap-5">
+                <Field id="item-allergens" label="Allergens">
+                  <input
+                    id="item-allergens"
+                    maxLength={500}
+                    className={inputClass}
+                    value={values.allergens}
+                    onChange={set("allergens")}
+                  />
+                </Field>
+                <fieldset>
+                  <legend className="sr-only">Dietary tags</legend>
+                  <div className="flex flex-wrap gap-x-6 gap-y-3">
+                    {dietaryTags.map(({ key, label }) => (
+                      <label key={key} className="flex items-center gap-3 text-[15px]">
+                        <input
+                          type="checkbox"
+                          className={checkboxClass}
+                          checked={values.dietary.includes(key)}
+                          onChange={(e) =>
+                            change({
+                              dietary: e.target.checked ? [...values.dietary, key] : values.dietary.filter((t) => t !== key),
+                            })
+                          }
+                        />
+                        {label}
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+              </div>
+            </section>
+          )}
+
+          {kind === "ROOM_TYPE" && (
+            <section className={card}>
+              <h2 className="text-lg font-semibold">Room details</h2>
+              <div className="mt-5 grid gap-5 sm:grid-cols-3">
+                <Field id="room-bed" label="Bed type">
+                  <input
+                    id="room-bed"
+                    maxLength={60}
+                    placeholder="Double bed"
+                    className={inputClass}
+                    value={values.bedType}
+                    onChange={set("bedType")}
+                  />
+                </Field>
+                <Field id="room-check-in" label="Check-in from">
+                  <input id="room-check-in" type="time" className={inputClass} value={values.checkIn} onChange={set("checkIn")} />
+                </Field>
+                <Field id="room-check-out" label="Check-out by">
+                  <input id="room-check-out" type="time" className={inputClass} value={values.checkOut} onChange={set("checkOut")} />
+                </Field>
+              </div>
+            </section>
+          )}
+
+          {kind === "TOUR_PACKAGE" && (
+            <section className={card}>
+              <h2 className="text-lg font-semibold">Tour details</h2>
+              <div className="mt-5 flex flex-col gap-5">
+                <div className="grid gap-5 sm:grid-cols-[160px_1fr]">
+                  <Field id="tour-duration" label="Duration (hours)" error={errors.durationHours}>
+                    <input
+                      {...control("tour-duration", errors.durationHours)}
+                      inputMode="decimal"
+                      className={inputClass}
+                      value={values.durationHours}
+                      onChange={set("durationHours")}
+                    />
+                  </Field>
+                  <Field id="tour-departures" label="Departure times" error={errors.departures}>
+                    <input
+                      {...control("tour-departures", errors.departures)}
+                      placeholder="09:00 · 14:00"
+                      className={inputClass}
+                      value={values.departures}
+                      onChange={set("departures")}
+                    />
+                  </Field>
                 </div>
-              </fieldset>
-            </div>
-          </section>
+                <Field id="tour-meeting" label="Meeting point">
+                  <input
+                    id="tour-meeting"
+                    maxLength={250}
+                    placeholder="For example: Freedom Park main gate"
+                    className={inputClass}
+                    value={values.meetingPoint}
+                    onChange={set("meetingPoint")}
+                  />
+                </Field>
+                <Field id="tour-includes" label="What's included">
+                  <textarea
+                    id="tour-includes"
+                    rows={2}
+                    maxLength={500}
+                    className="field-sizing-content min-h-20 w-full rounded-md border border-line bg-white px-3 py-2.5 text-[15px]"
+                    value={values.includes}
+                    onChange={set("includes")}
+                  />
+                </Field>
+              </div>
+            </section>
+          )}
         </div>
 
         <div className="flex min-w-0 flex-col gap-5">
-          <section className="rounded-lg border border-line bg-white p-6">
-            <h2 className="text-lg font-semibold">Item photo</h2>
+          <section className={card}>
+            <h2 className="text-lg font-semibold">Photo</h2>
             <div className="mt-5">
-              {photo ? (
-                // eslint-disable-next-line @next/next/no-img-element -- object URLs can't go through next/image
-                <img src={photo.fileUrl} alt={values.name.trim() || "Item photo"} className="aspect-5/3 w-full rounded-md object-cover" />
+              {values.imageUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element -- uploaded files live on the upload service's bucket
+                <img src={values.imageUrl} alt={values.name.trim() || "Offering photo"} className="aspect-5/3 w-full rounded-md object-cover" />
               ) : (
-                // Seeded items have no photo (spec, Decisions).
                 <div className="grid aspect-5/3 w-full place-items-center rounded-md bg-subtle text-muted">
                   <ImageIcon className="size-8" aria-hidden />
                 </div>
@@ -370,11 +596,12 @@ function OfferingForm({ item, onDone }: { item: MenuItem | null; onDone: () => v
             />
             <button
               type="button"
+              disabled={uploading}
               onClick={() => fileInput.current?.click()}
-              className={`mt-5 flex items-center gap-2 ${buttonClass}`}
+              className={`mt-5 flex items-center gap-2 disabled:cursor-not-allowed disabled:opacity-60 ${buttonClass}`}
             >
               <Upload className="size-4" aria-hidden />
-              {photo ? "Replace photo" : "Upload photo"}
+              {uploading ? `Uploading… ${uploadPercent}%` : values.imageUrl ? "Replace photo" : "Upload photo"}
             </button>
             <p className="mt-2 text-[13px] text-muted">JPG or PNG, up to 10 MB</p>
             {photoError && (
@@ -383,72 +610,72 @@ function OfferingForm({ item, onDone }: { item: MenuItem | null; onDone: () => v
               </p>
             )}
           </section>
-
-          <VendorTypeExamples />
         </div>
       </div>
 
-      <div className="mt-6 flex justify-end gap-3">
-        <button
-          type="button"
-          onClick={() => {
-            releaseUnsaved();
-            onDone();
-          }}
-          className={buttonClass}
-        >
+      {save.error && (
+        <p role="alert" className="mt-6 text-right text-sm text-red-600">
+          {errorMessage(save.error, "We couldn't save this offering. Try again.")}
+        </p>
+      )}
+
+      <div className="mt-6 flex flex-wrap justify-end gap-3">
+        {item && <DeleteOffering item={item} onDeleted={onDone} />}
+        <button type="button" onClick={onDone} className={buttonClass}>
           Cancel
         </button>
-        <button type="submit" className="rounded-md bg-brand px-4 py-2.5 text-[15px] font-medium text-white hover:bg-brand/90">
-          Save offering
+        <button
+          type="submit"
+          disabled={uploading || save.isPending}
+          className="rounded-md bg-brand px-4 py-2.5 text-[15px] font-medium text-white hover:bg-brand/90 disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          {save.isPending ? "Saving…" : "Save offering"}
         </button>
       </div>
     </form>
   );
 }
 
-// Static examples of the other vendor setups (spec, Decisions): shown as values, not inputs.
-function VendorTypeExamples() {
-  const room = roomTypeExamples[0];
-  const tour = tourPackageExamples[0];
-  return (
-    <section className="rounded-lg border border-line bg-white p-6">
-      <h2 className="text-lg font-semibold">Vendor-type field examples</h2>
-      <Example
-        id="example-hotel"
-        title={`Hotel · ${room.name}`}
-        fields={[
-          ["Nightly rate · NGN", room.nightlyRate.toLocaleString("en-US")],
-          ["Rooms available", String(room.rooms)],
-        ]}
-        note={`${room.details} Room types replace menu categories.`}
-      />
-      <Example
-        id="example-tour"
-        title={`Tour · ${tour.name}`}
-        fields={[
-          ["Per guest · NGN", tour.pricePerGuest.toLocaleString("en-US")],
-          ["Guests per slot", String(tour.guestsPerSlot)],
-        ]}
-        note={tour.details}
-      />
-    </section>
-  );
-}
+// Left of Save. No delete control in the design; the backend archives an offering that bookings use.
+function DeleteOffering({ item, onDeleted }: { item: Offering; onDeleted: () => void }) {
+  const remove = useDeleteOffering();
+  const [confirming, setConfirming] = useState(false);
+  const dangerClass =
+    "rounded-md border border-line bg-white px-4 py-2.5 text-[15px] font-medium text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60";
 
-function Example({ id, title, fields, note }: { id: string; title: string; fields: [string, string][]; note: string }) {
+  if (!confirming) {
+    return (
+      <button type="button" onClick={() => setConfirming(true)} className={`mr-auto ${dangerClass}`}>
+        Delete offering
+      </button>
+    );
+  }
   return (
-    <div id={id} className="mt-5 scroll-mt-6">
-      <h3 className="text-[15px] font-semibold">{title}</h3>
-      <dl className="mt-4 grid grid-cols-2 gap-4">
-        {fields.map(([label, value]) => (
-          <div key={label} className="min-w-0">
-            <dt className="text-sm font-medium">{label}</dt>
-            <dd className="mt-2 flex h-11 items-center rounded-md border border-line bg-subtle px-3 text-[15px]">{value}</dd>
-          </div>
-        ))}
-      </dl>
-      <p className="mt-4 text-sm text-muted">{note}</p>
+    <div role="alertdialog" aria-labelledby="delete-offering-title" className="mr-auto w-full rounded-md border border-line bg-white p-4 sm:w-auto">
+      <p id="delete-offering-title" className="text-[15px] font-medium">
+        Delete {item.name}?
+      </p>
+      <p className="mt-1 text-sm text-muted">
+        It leaves your listing. If guests have booked it, it&apos;s archived instead so their bookings keep it.
+      </p>
+      <div className="mt-4 flex flex-wrap gap-3">
+        <button type="button" autoFocus onClick={() => setConfirming(false)} className={buttonClass}>
+          Keep offering
+        </button>
+        <button
+          type="button"
+          disabled={remove.isPending}
+          onClick={() => remove.mutate(item.id, { onSuccess: onDeleted })}
+          className={dangerClass}
+        >
+          {remove.isPending ? "Deleting…" : "Delete"}
+        </button>
+      </div>
+      {remove.error && (
+        <p role="alert" className="mt-3 text-sm text-red-600">
+          {errorMessage(remove.error, "We couldn't delete this offering. Try again.")}
+        </p>
+      )}
     </div>
   );
 }

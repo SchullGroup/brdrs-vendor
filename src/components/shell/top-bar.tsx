@@ -1,9 +1,8 @@
 import { Suspense } from "react";
 import { io } from "next/cache";
-import { Bell, ChevronDown } from "lucide-react";
 import { MobileNav } from "./mobile-nav";
 import { SectionTitle } from "./nav";
-import { UserBadge } from "./session";
+import { NotificationsBell, UserMenu } from "./session";
 import { SidebarContent } from "./sidebar";
 
 const dateParts = new Intl.DateTimeFormat("en-US", {
@@ -40,14 +39,9 @@ export function TopBar() {
           </Suspense>
         </p>
 
-        <Bell
-          className="size-5.5 text-muted"
-          strokeWidth={1.5}
-          aria-label="Notifications"
-        />
+        <NotificationsBell />
 
-        <UserBadge />
-        <ChevronDown className="hidden size-4 text-muted sm:block" />
+        <UserMenu />
       </div>
     </header>
   );

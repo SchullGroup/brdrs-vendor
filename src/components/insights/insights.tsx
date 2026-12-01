@@ -1,19 +1,24 @@
 "use client";
 
 import Link from "next/link";
+import { zoneLabel } from "@/components/bookings/status";
+import { errorMessage } from "@/lib/api/client";
+import { type Day, useTrends } from "@/lib/api/insights";
+import { useCurrentBranch } from "@/lib/api/me";
 import { formatDateRange, formatMoney, formatShortDate } from "@/lib/format";
-import { vendorTypeLabel, weekdayLabel, weekdayShortLabel } from "@/lib/labels";
-import { useVendorStore, weekdays, type Service, type WeeklyTrend } from "@/store/vendor-store";
 
 const card = "rounded-lg border border-line bg-white p-4 sm:p-6";
 const buttonClass = "rounded-md border border-line bg-white px-4 py-2.5 text-[15px] font-medium hover:bg-subtle";
 
-// ISO date → the ISO date n days later
-function addDays(iso: string, n: number) {
-  const d = new Date(`${iso}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + n);
-  return d.toISOString().slice(0, 10);
-}
+const dayName: Record<Day, string> = {
+  MON: "Monday",
+  TUE: "Tuesday",
+  WED: "Wednesday",
+  THU: "Thursday",
+  FRI: "Friday",
+  SAT: "Saturday",
+  SUN: "Sunday",
+};
 
 // 168000 → "168k"
 const compact = (n: number) => (n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
@@ -35,39 +40,45 @@ const shade = (n: number, max: number) => {
 };
 
 export function Insights() {
-  const branchId = useVendorStore((s) => s.session.currentBranchId);
-  const data = useVendorStore((s) => s.insights[branchId]);
-  const slots = useVendorStore((s) => s.availability[branchId]?.slots);
-  const vendorType = useVendorStore((s) => s.business.vendorType);
+  const branch = useCurrentBranch();
+  const trends = useTrends(branch?.id);
 
-  if (!data) {
+  if (trends.isError) {
     return (
       <>
         <h1 className="text-[30px] leading-none font-semibold">Insights</h1>
-        <p className={`mt-6 text-[15px] text-muted ${card}`}>
-          Insights appear here after this branch&apos;s first full week of completed bookings.
+        <div role="alert" className={`mt-6 ${card}`}>
+          <p className="text-[15px]">{errorMessage(trends.error, "We couldn't load your insights.")}</p>
+          <button type="button" onClick={() => trends.refetch()} className={`mt-4 ${buttonClass}`}>
+            Try again
+          </button>
+        </div>
+      </>
+    );
+  }
+  if (!trends.data) {
+    return (
+      <>
+        <h1 className="text-[30px] leading-none font-semibold">Insights</h1>
+        <p role="status" className="mt-6 text-[15px] text-muted">
+          Loading insights…
         </p>
       </>
     );
   }
 
-  const { weeks, peakDemand } = data;
-  const period = formatDateRange(weeks[0].weekStart, addDays(weeks.at(-1)!.weekStart, 6));
-  const bookings = weeks.reduce((sum, w) => sum + w.bookings, 0);
-  const gross = weeks.reduce((sum, w) => sum + w.gross, 0);
-  const bookingsMax = axisMax(Math.max(...weeks.map((w) => w.bookings)));
-  const grossMax = axisMax(Math.max(...weeks.map((w) => w.gross)));
-
-  const cells = peakDemand.flatMap((row) => weekdays.map((day) => ({ time: row.time, day, n: row.bookings[day] })));
-  const busiest = cells.reduce((a, b) => (b.n > a.n ? b : a));
-  const peakTotal = cells.reduce((sum, c) => sum + c.n, 0);
-  const service = slots && (Object.keys(slots) as Service[]).find((s) => slots[s].includes(busiest.time));
+  const { range, bookingVolume, revenue, peakDemand, timezone } = trends.data;
+  const period = formatDateRange(range.from, range.to);
+  const weekStarts = bookingVolume.weeks.map((w) => w.weekStart);
+  const bookingsMax = axisMax(Math.max(...bookingVolume.weeks.map((w) => w.count)));
+  const grossMax = axisMax(Math.max(...revenue.weeks.map((w) => w.amount)));
+  const insight = peakDemand.insight;
 
   return (
     <>
       <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
         <h1 className="text-[30px] leading-none font-semibold">Insights</h1>
-        {/* The last four complete weeks; BRDRS reports no other period yet. */}
+        {/* The last four complete weeks: the backend's default period. */}
         <p className="rounded-md border border-line bg-white px-4 py-2.5 text-[15px] font-medium">{period}</p>
       </div>
 
@@ -75,24 +86,32 @@ export function Insights() {
         <section className={card}>
           <h2 className="text-lg font-semibold">Booking volume</h2>
           <p className="mt-4 flex flex-wrap items-baseline gap-x-5 gap-y-1">
-            <span className="text-[30px] leading-none font-semibold">{bookings} bookings</span>
-            <span className="text-sm text-muted">Completed weekly totals</span>
+            <span className="text-[30px] leading-none font-semibold">
+              {bookingVolume.total} {bookingVolume.total === 1 ? "booking" : "bookings"}
+            </span>
+            <span className="text-sm text-muted">Weekly totals</span>
           </p>
-          <Plot weeks={weeks} max={bookingsMax} format={String}>
-            <Columns values={weeks.map((w) => w.bookings)} max={bookingsMax} />
+          <Plot weeks={weekStarts} max={bookingsMax} format={String}>
+            <Columns values={bookingVolume.weeks.map((w) => w.count)} max={bookingsMax} />
           </Plot>
-          <WeekTable caption="Completed bookings by week" weeks={weeks} value={(w) => String(w.bookings)} />
-          <p className="mt-6 text-[13px] text-muted">Week beginning · {vendorTypeLabel[vendorType]} reservations</p>
+          <WeekTable
+            caption="Bookings by week"
+            rows={bookingVolume.weeks.map((w) => ({ weekStart: w.weekStart, value: String(w.count) }))}
+          />
+          <p className="mt-6 text-[13px] text-muted">{bookingVolume.caption}</p>
         </section>
 
         <section className={card}>
-          <h2 className="text-lg font-semibold">Gross booking revenue · NGN</h2>
-          <p className="mt-4 text-[30px] leading-none font-semibold">{formatMoney(gross)}</p>
-          <Plot weeks={weeks} max={grossMax} format={compact}>
-            <Line values={weeks.map((w) => w.gross)} max={grossMax} />
+          <h2 className="text-lg font-semibold">Gross booking revenue · {revenue.currency}</h2>
+          <p className="mt-4 text-[30px] leading-none font-semibold">{formatMoney(revenue.total, revenue.currency)}</p>
+          <Plot weeks={weekStarts} max={grossMax} format={compact}>
+            <Line values={revenue.weeks.map((w) => w.amount)} max={grossMax} />
           </Plot>
-          <WeekTable caption="Gross booking revenue by week" weeks={weeks} value={(w) => formatMoney(w.gross)} />
-          <p className="mt-6 text-[13px] text-muted">Week beginning · Before fees and refunds</p>
+          <WeekTable
+            caption="Gross booking revenue by week"
+            rows={revenue.weeks.map((w) => ({ weekStart: w.weekStart, value: formatMoney(w.amount, revenue.currency) }))}
+          />
+          <p className="mt-6 text-[13px] text-muted">{revenue.caption}</p>
         </section>
       </div>
 
@@ -100,56 +119,56 @@ export function Insights() {
         <h2 className="text-lg font-semibold">Peak demand · Bookings by day &amp; service time</h2>
         <div className="mt-5 grid gap-x-8 gap-y-6 xl:grid-cols-[1fr_17rem]">
           <div>
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-72 table-fixed border-separate border-spacing-1 text-center text-sm sm:border-spacing-1.5">
-                <caption className="sr-only">Completed bookings by start time and weekday, {period}</caption>
-                <thead className="text-[13px] text-muted">
-                  <tr>
-                    <th scope="col" className="w-11 text-left font-normal sm:w-14">
-                      WAT
-                    </th>
-                    {weekdays.map((d) => (
-                      <th key={d} scope="col" className="pb-1 font-normal">
-                        <abbr title={weekdayLabel[d]} className="no-underline">
-                          {weekdayShortLabel[d]}
-                        </abbr>
+            {peakDemand.times.length === 0 ? (
+              <p className="text-[15px] text-muted">This branch has no service times or bookings in this period.</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-72 table-fixed border-separate border-spacing-1 text-center text-sm sm:border-spacing-1.5">
+                  <caption className="sr-only">Bookings by start time and weekday, {period}</caption>
+                  <thead className="text-[13px] text-muted">
+                    <tr>
+                      <th scope="col" className="w-11 text-left font-normal sm:w-14">
+                        {zoneLabel(timezone)}
                       </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {peakDemand.map((row) => (
-                    <tr key={row.time}>
-                      <th scope="row" className="text-left text-[13px] font-normal text-muted">
-                        {row.time}
-                      </th>
-                      {weekdays.map((d) => (
-                        <td key={d} className={`h-9 rounded-sm tabular-nums ${shade(row.bookings[d], busiest.n)}`}>
-                          {row.bookings[d]}
-                        </td>
+                      {peakDemand.days.map((d) => (
+                        <th key={d} scope="col" className="pb-1 font-normal">
+                          <abbr title={dayName[d]} className="no-underline">
+                            {dayName[d].slice(0, 3)}
+                          </abbr>
+                        </th>
                       ))}
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <p className="mt-4 text-[13px] text-muted">
-              {peakTotal} bookings in this period · Darker cells indicate busier service windows.
-            </p>
+                  </thead>
+                  <tbody>
+                    {peakDemand.times.map((time, r) => (
+                      <tr key={time}>
+                        <th scope="row" className="text-left text-[13px] font-normal text-muted">
+                          {time}
+                        </th>
+                        {peakDemand.cells[r].map((n, d) => (
+                          <td key={d} className={`h-9 rounded-sm tabular-nums ${shade(n, peakDemand.max)}`}>
+                            {n}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <p className="mt-4 text-[13px] text-muted">{peakDemand.footnote}</p>
           </div>
 
           <div className="text-[15px]">
-            <h3 className="font-semibold">
-              Plan for {weekdayLabel[busiest.day]} {service ?? `at ${busiest.time}`}
-            </h3>
-            <p className="mt-4">
-              {weekdayLabel[busiest.day]} at {busiest.time} is the busiest window, with {busiest.n} of the {peakTotal}{" "}
-              bookings in this period.
-            </p>
-            <p className="mt-4 text-muted">
-              Consider an extra front-of-house teammate for this service. Check party sizes and group requests before
-              finalizing cover.
-            </p>
+            {insight ? (
+              <>
+                <h3 className="font-semibold">{insight.title}</h3>
+                <p className="mt-4">{insight.body}</p>
+                <p className="mt-4 text-muted">{insight.suggestion}</p>
+              </>
+            ) : (
+              <p className="text-muted">The busiest service shows here once this period has bookings.</p>
+            )}
             <Link href="/bookings/availability" className={`mt-5 inline-block ${buttonClass}`}>
               Adjust availability
             </Link>
@@ -168,7 +187,7 @@ function Plot({
   format,
   children,
 }: {
-  weeks: WeeklyTrend[];
+  weeks: string[]; // week starts
   max: number;
   format: (n: number) => string;
   children: React.ReactNode;
@@ -187,7 +206,7 @@ function Plot({
       </div>
       <div className="mt-2 grid grid-flow-col auto-cols-fr text-center text-xs text-muted">
         {weeks.map((w) => (
-          <span key={w.weekStart}>{formatShortDate(w.weekStart)}</span>
+          <span key={w}>{formatShortDate(w)}</span>
         ))}
       </div>
     </div>
@@ -233,7 +252,7 @@ function Line({ values, max }: { values: number[]; max: number }) {
   );
 }
 
-function WeekTable({ caption, weeks, value }: { caption: string; weeks: WeeklyTrend[]; value: (w: WeeklyTrend) => string }) {
+function WeekTable({ caption, rows }: { caption: string; rows: { weekStart: string; value: string }[] }) {
   return (
     <table className="sr-only">
       <caption>{caption}</caption>
@@ -244,10 +263,10 @@ function WeekTable({ caption, weeks, value }: { caption: string; weeks: WeeklyTr
         </tr>
       </thead>
       <tbody>
-        {weeks.map((w) => (
+        {rows.map((w) => (
           <tr key={w.weekStart}>
             <th scope="row">{formatShortDate(w.weekStart)}</th>
-            <td>{value(w)}</td>
+            <td>{w.value}</td>
           </tr>
         ))}
       </tbody>
