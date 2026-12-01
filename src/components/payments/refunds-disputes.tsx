@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import Link from "next/link";
 import { CircleAlert, Upload, X } from "lucide-react";
-import { Field, Select, control, inputClass } from "@/components/listing/form-controls";
+import { AmountInput, Field, Select, control, inputClass } from "@/components/listing/form-controls";
 import { ViewOnlyNote } from "@/components/shell/access";
 import { errorMessage } from "@/lib/api/client";
 import { useCan } from "@/lib/api/me";
@@ -287,13 +287,12 @@ function RefundDecision({
         <form onSubmit={handleSubmit} noValidate className="mt-5 flex flex-col gap-5">
           <div className="grid gap-5 sm:grid-cols-2">
             <Field id={`${formId}-amount`} label="Refund amount" error={error ?? undefined}>
-              <input
+              <AmountInput
                 {...control(`${formId}-amount`, error ?? undefined)}
-                inputMode="decimal"
-                className={inputClass}
+                decimals
                 value={amountText}
-                onChange={(e) => {
-                  setAmountText(e.target.value);
+                onValueChange={(text) => {
+                  setAmountText(text);
                   setError(null);
                 }}
               />
