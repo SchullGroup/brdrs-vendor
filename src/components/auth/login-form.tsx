@@ -95,10 +95,9 @@ export function LoginForm() {
             <input type="checkbox" name="remember" defaultChecked className="size-4 shrink-0 accent-brand" />
             Keep me signed in for 30 days
           </label>
-          {/* MOCK: the backend has no password reset yet. */}
-          <button type="button" className="text-[15px] font-semibold text-brand hover:underline">
+          <Link href="/forgot-password" className="text-[15px] font-semibold text-brand hover:underline">
             Forgot password?
-          </button>
+          </Link>
         </div>
 
         {error && (

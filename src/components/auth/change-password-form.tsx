@@ -84,7 +84,7 @@ export function ChangePasswordForm() {
   );
 }
 
-function PasswordField({
+export function PasswordField({
   id,
   label,
   autoComplete,

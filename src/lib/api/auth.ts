@@ -26,3 +26,15 @@ export function signOut() {
   setSession(null);
   setWorkspace({ vendorId: null, branchId: null });
 }
+
+// Password reset is the general BRDRS account flow (/auth), so it changes the password the person
+// also uses in the BRDRS app. The backend answers the same whether or not the email has an account,
+// and emails a 6-digit code that lasts 10 minutes.
+export const requestPasswordReset = (email: string) => api.post("/auth/forgot-password", { email }, { auth: false });
+
+export const resendPasswordResetCode = (email: string) =>
+  api.post("/auth/resend-otp", { email, type: "PASSWORD_RESET" }, { auth: false });
+
+// Also clears a temporary password, so signing in afterwards goes straight to the portal.
+export const resetPassword = (email: string, otp: string, newPassword: string) =>
+  api.post("/auth/reset-password", { email, otp, newPassword, confirmPassword: newPassword }, { auth: false });
