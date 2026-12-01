@@ -1,5 +1,9 @@
 import { BrandPanel, Wordmark } from "@/components/auth/brand-panel";
 
+// The signed-out pages render on the server, so they keep instant-navigation validation
+// (next.config.ts only validates segments that opt in).
+export const instant = true;
+
 // Signed-out pages: no sidebar or top bar, the BRDRS pitch on the left and the page on the right.
 export default function AuthLayout({ children }: { children: React.ReactNode }) {
   return (
