@@ -4,7 +4,7 @@ import { useLayoutEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import Link from "next/link";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { control, Field, inputClass, Select } from "@/components/listing/form-controls";
+import { control, Field, inputClass, pickedTimes, Select, TimeList } from "@/components/listing/form-controls";
 import { Editable, ViewOnlyNote } from "@/components/shell/access";
 import {
   useAddDateBlock,
@@ -24,7 +24,6 @@ import {
 import { errorMessage } from "@/lib/api/client";
 import { useCurrentBranch, useMe } from "@/lib/api/me";
 import { formatDateRange, formatFullDate } from "@/lib/format";
-import { parseTimes } from "@/lib/hours";
 import { addDays } from "./status";
 
 const card = "rounded-lg border border-line bg-white p-6";
@@ -129,14 +128,13 @@ type TableRow = { key: string; id?: string; name: string; count: string; seats: 
 type Values = {
   capacity: string;
   duration: number;
-  lunch: string;
-  dinner: string;
+  lunch: string[]; // "HH:mm", "" for one not picked yet
+  dinner: string[];
   tables: TableRow[] | null; // null = not editing the table inventory
 };
 
-type Errors = Partial<Record<"capacity" | "lunch" | "dinner" | "tables", string>>;
+type Errors = Partial<Record<"capacity" | "slots" | "tables", string>>;
 
-const slotsError = "Enter start times in 24-hour time, like 12:00 · 13:30.";
 const isCount = (text: string, max: number) => /^\d+$/.test(text) && Number(text) >= 1 && Number(text) <= max;
 
 // Which parts of a table row are wrong.
@@ -149,13 +147,8 @@ const rowProblems = (row: TableRow) => ({
 function validate(v: Values): Errors {
   const errors: Errors = {};
   if (!isCount(v.capacity, 5000)) errors.capacity = "Enter between 1 and 5,000 guests.";
-  const lunch = parseTimes(v.lunch);
-  const dinner = parseTimes(v.dinner);
-  if (!lunch) errors.lunch = slotsError;
-  else if (lunch.length > maxSlots) errors.lunch = `Enter up to ${maxSlots} lunch slots.`;
-  if (!dinner) errors.dinner = slotsError;
-  else if (dinner.length > maxSlots) errors.dinner = `Enter up to ${maxSlots} dinner slots.`;
-  if (lunch?.length === 0 && dinner?.length === 0) errors.lunch = "Add at least one lunch or dinner slot.";
+  if (pickedTimes(v.lunch).length === 0 && pickedTimes(v.dinner).length === 0)
+    errors.slots = "Add at least one lunch or dinner slot.";
   if (v.tables?.some((row) => Object.values(rowProblems(row)).some(Boolean)))
     errors.tables = "Give each table type a name, 1–500 tables and 1–100 seats each.";
   return errors;
@@ -177,8 +170,8 @@ function CapacityForm({
   const [values, setValues] = useState<Values>(() => ({
     capacity: String(settings.guestsPerSlot),
     duration: settings.reservationDurationMinutes,
-    lunch: settings.lunchSlots.join(" · "),
-    dinner: settings.dinnerSlots.join(" · "),
+    lunch: settings.lunchSlots,
+    dinner: settings.dinnerSlots,
     tables: null,
   }));
   const [errors, setErrors] = useState<Errors>({});
@@ -187,8 +180,6 @@ function CapacityForm({
     setValues((v) => ({ ...v, ...patch }));
     onEdit();
   };
-  const set = (key: "capacity" | "lunch" | "dinner") => (e: React.ChangeEvent<HTMLInputElement>) =>
-    change({ [key]: e.target.value });
 
   const rows = values.tables;
   const editRow = (key: string, patch: Partial<TableRow>) =>
@@ -218,8 +209,8 @@ function CapacityForm({
       settings: {
         guestsPerSlot: Number(values.capacity),
         reservationDurationMinutes: values.duration,
-        lunchSlots: parseTimes(values.lunch)!,
-        dinnerSlots: parseTimes(values.dinner)!,
+        lunchSlots: pickedTimes(values.lunch),
+        dinnerSlots: pickedTimes(values.dinner),
       },
       tableTypes:
         rows?.map((r) => ({ id: r.id, name: r.name.trim(), tableCount: Number(r.count), seatsEach: Number(r.seats) })) ??
@@ -238,7 +229,7 @@ function CapacityForm({
               inputMode="numeric"
               className={inputClass}
               value={values.capacity}
-              onChange={set("capacity")}
+              onChange={(e) => change({ capacity: e.target.value })}
             />
           </Field>
           <Field id="duration" label="Reservation duration">
@@ -252,18 +243,27 @@ function CapacityForm({
                 ))}
             </Select>
           </Field>
-          <Field id="lunch-slots" label="Lunch slots" error={errors.lunch}>
-            <input {...control("lunch-slots", errors.lunch)} className={inputClass} value={values.lunch} onChange={set("lunch")} />
-          </Field>
-          <Field id="dinner-slots" label="Dinner slots" error={errors.dinner}>
-            <input
-              {...control("dinner-slots", errors.dinner)}
-              className={inputClass}
-              value={values.dinner}
-              onChange={set("dinner")}
-            />
-          </Field>
         </div>
+        {(["lunch", "dinner"] as const).map((service) => (
+          <fieldset key={service} className="mt-5">
+            <legend className="text-sm font-medium">{service === "lunch" ? "Lunch slots" : "Dinner slots"}</legend>
+            <div className="mt-2">
+              <TimeList
+                label={service === "lunch" ? "Lunch slot" : "Dinner slot"}
+                times={values[service]}
+                onChange={(times) => change({ [service]: times })}
+                max={maxSlots}
+                invalid={!!errors.slots}
+                describedBy={errors.slots ? "slots-error" : undefined}
+              />
+            </div>
+          </fieldset>
+        ))}
+        {errors.slots && (
+          <p id="slots-error" className="mt-1.5 text-sm text-red-600">
+            {errors.slots}
+          </p>
+        )}
 
         {rows ? (
           <TableEditor
@@ -650,9 +650,9 @@ function DayCapacity({ branchId, note }: { branchId: string | undefined; note: s
   );
 }
 
-// One room type or tour package being edited. Hotels: rooms available and guests per room.
-// Tours: guests per departure and departure times ("09:00 · 14:00").
-type InventoryRow = { offeringId: string; name: string; count: string; second: string };
+// One room type or tour package being edited. Hotels: rooms available and guests per room (second).
+// Tours: guests per departure and departure times (times, "HH:mm", "" for one not picked yet).
+type InventoryRow = { offeringId: string; name: string; count: string; second: string; times: string[] };
 
 const maxDepartures = 12; // the backend's limit per package
 
@@ -675,7 +675,7 @@ const inventoryCopy = {
     second: "Departure times",
     empty: "No tour packages yet.",
     add: "Add a tour package",
-    error: `Give each package 1 to 10,000 guests and 1 to ${maxDepartures} departure times in 24-hour time, like 09:00 · 14:00.`,
+    error: "Give each package 1 to 10,000 guests and at least one departure time.",
     about:
       "Guests per departure and departure times are saved on each package, so Products & pricing shows them too. Add, rename or price packages there.",
   },
@@ -688,12 +688,14 @@ function toInventoryRows(data: HotelAvailability | TourAvailability): InventoryR
         name: r.name,
         count: r.roomsAvailable == null ? "" : String(r.roomsAvailable),
         second: r.maxGuests == null ? "" : String(r.maxGuests),
+        times: [],
       }))
     : data.packages.map((p) => ({
         offeringId: p.offeringId,
         name: p.name,
         count: p.guestsPerSlot == null ? "" : String(p.guestsPerSlot),
-        second: p.departureTimes.join(" · "),
+        second: "",
+        times: p.departureTimes,
       }));
 }
 
@@ -702,8 +704,7 @@ const isWhole = (text: string, min: number, max: number) => /^\d+$/.test(text) &
 // Which parts of a row are wrong.
 function inventoryProblems(type: "HOTEL" | "TOUR", row: InventoryRow) {
   if (type === "HOTEL") return { count: !isWhole(row.count, 0, 10000), second: !isWhole(row.second, 1, 100) };
-  const times = parseTimes(row.second);
-  return { count: !isWhole(row.count, 1, 10000), second: !times || times.length === 0 || times.length > maxDepartures };
+  return { count: !isWhole(row.count, 1, 10000), second: pickedTimes(row.times).length === 0 };
 }
 
 function toInventoryInput(type: "HOTEL" | "TOUR", rows: InventoryRow[]): InventoryInput {
@@ -717,7 +718,7 @@ function toInventoryInput(type: "HOTEL" | "TOUR", rows: InventoryRow[]): Invento
         packages: rows.map((r) => ({
           offeringId: r.offeringId,
           guestsPerSlot: Number(r.count),
-          departureTimes: parseTimes(r.second)!,
+          departureTimes: pickedTimes(r.times),
         })),
       };
 }
@@ -882,18 +883,31 @@ function InventoryForm({
                       {...invalidProps(problems.count)}
                     />
                   </label>
-                  <label className={label}>
-                    <span className={hint}>{words.second}</span>
-                    <input
-                      className={inputClass}
-                      inputMode={type === "HOTEL" ? "numeric" : undefined}
-                      placeholder={type === "TOUR" ? "09:00 · 14:00" : undefined}
-                      aria-label={`${words.second}: ${row.name}`}
-                      value={row.second}
-                      onChange={(e) => edit(row.offeringId, { second: e.target.value })}
-                      {...invalidProps(problems.second)}
-                    />
-                  </label>
+                  {type === "HOTEL" ? (
+                    <label className={label}>
+                      <span className={hint}>{words.second}</span>
+                      <input
+                        className={inputClass}
+                        inputMode="numeric"
+                        aria-label={`${words.second}: ${row.name}`}
+                        value={row.second}
+                        onChange={(e) => edit(row.offeringId, { second: e.target.value })}
+                        {...invalidProps(problems.second)}
+                      />
+                    </label>
+                  ) : (
+                    <div role="group" aria-label={`${words.second}: ${row.name}`} className={`col-span-2 md:col-span-1 ${label}`}>
+                      <span className={hint}>{words.second}</span>
+                      <TimeList
+                        label="Departure time"
+                        times={row.times}
+                        onChange={(times) => edit(row.offeringId, { times })}
+                        max={maxDepartures}
+                        invalid={showErrors && problems.second}
+                        describedBy={showErrors && problems.second ? "inventory-error" : undefined}
+                      />
+                    </div>
+                  )}
                 </div>
               );
             })}
