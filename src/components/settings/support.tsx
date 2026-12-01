@@ -72,7 +72,7 @@ export function Support() {
       <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
         <h1 className="text-[30px] leading-none font-semibold">Support &amp; Agreement</h1>
         <button type="button" onClick={focusForm} className={buttonClass}>
-          Contact vendor success
+          Contact vendor
         </button>
       </div>
 

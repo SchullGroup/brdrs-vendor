@@ -17,11 +17,10 @@ import {
   type OfferingInput,
   type OfferingKind,
 } from "@/lib/api/offerings";
-import { parseTimes } from "@/lib/hours";
 import { weekdayLabel, weekdayShortLabel } from "@/lib/labels";
 import { uploadFile, UploadError } from "@/lib/upload";
 import { weekdays, type Weekday } from "@/store/vendor-store";
-import { control, Field, inputClass, Select } from "./form-controls";
+import { AmountInput, control, Field, inputClass, pickedTimes, Select, TimeList } from "./form-controls";
 
 const buttonClass = "rounded-md border border-line bg-white px-4 py-2.5 text-[15px] font-medium hover:bg-subtle";
 const checkboxClass = "size-4 shrink-0 accent-brand";
@@ -133,7 +132,7 @@ type Values = {
   checkIn: string; // "HH:mm" or ""
   checkOut: string;
   durationHours: string;
-  departures: string; // "09:00 · 14:00"
+  departures: string[]; // "HH:mm", "" for one not picked yet
   meetingPoint: string;
   includes: string;
   imageUrl: string | null;
@@ -142,15 +141,14 @@ type Values = {
 type Errors = Partial<Record<"name" | "price" | "limit" | "maxGuests" | "days" | "durationHours" | "departures", string>>;
 
 // "6,500" → 6500
-const parsePrice = (price: string) => Number(price.replace(/[,\s]/g, ""));
+const parseWhole = (text: string) => Number(text.replace(/[,\s]/g, ""));
 const isWhole = (text: string, min: number, max: number) =>
-  /^\d+$/.test(text) && Number(text) >= min && Number(text) <= max;
+  /^\d+$/.test(text.replace(/[,\s]/g, "")) && parseWhole(text) >= min && parseWhole(text) <= max;
 
 function validate(kind: OfferingKind, v: Values): Errors {
   const errors: Errors = {};
   if (v.name.trim().length < 2) errors.name = `Enter the ${copy[kind].noun} name.`;
-  if (!/^\d+$/.test(v.price.replace(/[,\s]/g, "")) || parsePrice(v.price) < 1)
-    errors.price = "Enter a price in whole naira, like 6,500.";
+  if (!isWhole(v.price, 1, Number.MAX_SAFE_INTEGER)) errors.price = "Enter a price in whole naira, like 6,500.";
   if (kind === "ROOM_TYPE") {
     if (!isWhole(v.limit, 0, 10000)) errors.limit = "Enter how many of these rooms you have, from 0 to 10,000.";
     if (!isWhole(v.maxGuests, 1, 100)) errors.maxGuests = "Enter 1 to 100 guests.";
@@ -161,10 +159,7 @@ function validate(kind: OfferingKind, v: Values): Errors {
   if (kind === "TOUR_PACKAGE") {
     const hours = Number(v.durationHours);
     if (v.durationHours.trim() && !(hours > 0 && hours <= 240)) errors.durationHours = "Enter up to 240 hours, like 2 or 1.5.";
-    const departures = parseTimes(v.departures);
-    if (!departures || departures.length === 0)
-      errors.departures = "Enter departure times in 24-hour time, like 09:00 · 14:00.";
-    else if (departures.length > maxDepartures) errors.departures = `Enter up to ${maxDepartures} departure times.`;
+    if (pickedTimes(v.departures).length === 0) errors.departures = "Add at least one departure time.";
   }
   return errors;
 }
@@ -175,9 +170,9 @@ function toInput(kind: OfferingKind, v: Values): OfferingInput {
   const base = {
     name: v.name.trim(),
     description: v.description.trim() || null,
-    price: parsePrice(v.price),
+    price: parseWhole(v.price),
     imageUrl: v.imageUrl,
-    capacity: Number(v.limit),
+    capacity: parseWhole(v.limit),
     // The design has one checkbox, so it sets both: drafts stay off the listing.
     showOnPublic: v.showOnMenu,
     status: v.showOnMenu ? ("ACTIVE" as const) : ("DRAFT" as const),
@@ -201,7 +196,7 @@ function toInput(kind: OfferingKind, v: Values): OfferingInput {
       availableDays: toDays(v),
       details: {
         durationHours: v.durationHours.trim() ? Number(v.durationHours) : undefined,
-        departureTimes: parseTimes(v.departures) ?? [],
+        departureTimes: pickedTimes(v.departures),
         meetingPoint: v.meetingPoint.trim(),
         includes: v.includes.trim(),
       },
@@ -237,7 +232,7 @@ function OfferingForm({ kind, item, onDone }: { kind: OfferingKind; item: Offeri
     category: item ? (item.category ?? "") : "Main course",
     description: item?.description ?? "",
     price: item ? item.price.toLocaleString("en-US") : "",
-    limit: item?.capacity != null ? String(item.capacity) : "",
+    limit: item?.capacity != null ? item.capacity.toLocaleString("en-US") : "",
     maxGuests: item?.maxGuests != null ? String(item.maxGuests) : "2",
     branchId: item ? (item.branchId ?? "") : currentBranchId,
     days: item ? item.availableDays.map((d) => d.toLowerCase() as Weekday) : weekdays,
@@ -249,7 +244,7 @@ function OfferingForm({ kind, item, onDone }: { kind: OfferingKind; item: Offeri
     checkIn: item?.details.checkInTime ?? (item ? "" : "14:00"),
     checkOut: item?.details.checkOutTime ?? (item ? "" : "11:00"),
     durationHours: item?.details.durationHours != null ? String(item.details.durationHours) : "",
-    departures: (item?.details.departureTimes ?? []).join(" · "),
+    departures: item?.details.departureTimes ?? [""], // a new package starts with one time to pick
     meetingPoint: item?.details.meetingPoint ?? "",
     includes: item?.details.includes ?? "",
     imageUrl: item?.imageUrl ?? null,
@@ -265,7 +260,7 @@ function OfferingForm({ kind, item, onDone }: { kind: OfferingKind; item: Offeri
   const categoryOptions = categories.includes(values.category) ? categories : [values.category, ...categories];
   const change = (patch: Partial<Values>) => setValues((v) => ({ ...v, ...patch }));
   const set =
-    (key: Exclude<keyof Values, "days" | "preOrder" | "showOnMenu" | "dietary" | "imageUrl">) =>
+    (key: Exclude<keyof Values, "days" | "preOrder" | "showOnMenu" | "dietary" | "imageUrl" | "departures">) =>
     (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
       change({ [key]: e.target.value });
 
@@ -352,12 +347,10 @@ function OfferingForm({ kind, item, onDone }: { kind: OfferingKind; item: Offeri
 
               <div className="grid gap-5 sm:grid-cols-2">
                 <Field id="item-price" label={priceLabel} error={errors.price}>
-                  <input
+                  <AmountInput
                     {...control("item-price", errors.price)}
-                    inputMode="numeric"
-                    className={inputClass}
                     value={values.price}
-                    onChange={set("price")}
+                    onValueChange={(price) => change({ price })}
                   />
                 </Field>
                 {/* Not sent: new offerings are NGN (the backend's default), and the form doesn't change a saved currency. */}
@@ -370,14 +363,10 @@ function OfferingForm({ kind, item, onDone }: { kind: OfferingKind; item: Offeri
 
               <div className="grid gap-5 sm:grid-cols-2">
                 <Field id="item-limit" label={limitLabel} error={errors.limit}>
-                  <input
+                  <AmountInput
                     {...control("item-limit", errors.limit)}
-                    type="number"
-                    min={kind === "ROOM_TYPE" ? 0 : 1}
-                    step={1}
-                    className={inputClass}
                     value={values.limit}
-                    onChange={set("limit")}
+                    onValueChange={(limit) => change({ limit })}
                   />
                 </Field>
                 {kind === "ROOM_TYPE" && (
@@ -524,7 +513,7 @@ function OfferingForm({ kind, item, onDone }: { kind: OfferingKind; item: Offeri
             <section className={card}>
               <h2 className="text-lg font-semibold">Tour details</h2>
               <div className="mt-5 flex flex-col gap-5">
-                <div className="grid gap-5 sm:grid-cols-[160px_1fr]">
+                <div className="sm:w-40">
                   <Field id="tour-duration" label="Duration (hours)" error={errors.durationHours}>
                     <input
                       {...control("tour-duration", errors.durationHours)}
@@ -534,16 +523,25 @@ function OfferingForm({ kind, item, onDone }: { kind: OfferingKind; item: Offeri
                       onChange={set("durationHours")}
                     />
                   </Field>
-                  <Field id="tour-departures" label="Departure times" error={errors.departures}>
-                    <input
-                      {...control("tour-departures", errors.departures)}
-                      placeholder="09:00 · 14:00"
-                      className={inputClass}
-                      value={values.departures}
-                      onChange={set("departures")}
-                    />
-                  </Field>
                 </div>
+                <fieldset>
+                  <legend className="text-sm font-medium">Departure times</legend>
+                  <div className="mt-2">
+                    <TimeList
+                      label="Departure time"
+                      times={values.departures}
+                      onChange={(departures) => change({ departures })}
+                      max={maxDepartures}
+                      invalid={!!errors.departures}
+                      describedBy={errors.departures ? "tour-departures-error" : undefined}
+                    />
+                  </div>
+                  {errors.departures && (
+                    <p id="tour-departures-error" className="mt-1.5 text-sm text-red-600">
+                      {errors.departures}
+                    </p>
+                  )}
+                </fieldset>
                 <Field id="tour-meeting" label="Meeting point">
                   <input
                     id="tour-meeting"

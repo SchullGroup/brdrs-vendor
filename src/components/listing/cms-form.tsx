@@ -22,7 +22,7 @@ import {
 } from "@/lib/api/cms";
 import { useCan } from "@/lib/api/me";
 import { uploadFile, UploadError } from "@/lib/upload";
-import { control, Field, inputClass, Select } from "./form-controls";
+import { AmountInput, control, Field, groupAmount, inputClass, Select } from "./form-controls";
 import { ApplyToDays } from "./hours-editor";
 
 const card = "rounded-lg border border-line bg-white p-6";
@@ -155,7 +155,7 @@ function validate(v: Values): Errors {
   if (!v.location.trim()) errors.location = "Enter the address.";
   const price = v.price.replace(/[,\s]/g, "");
   if (price && !/^\d+(\.\d{1,2})?(-\d+(\.\d{1,2})?)?$/.test(price))
-    errors.price = "Enter a price like 15000, or a range like 10000-20000.";
+    errors.price = "Enter a price like 15,000, or a range like 10,000-20,000.";
   if (v.phoneNumber && !/^[0-9+\s()-]{5,15}$/.test(v.phoneNumber.trim()))
     errors.phoneNumber = "Enter a phone number of up to 15 characters.";
   if (v.websiteLink.trim() && !isUrl(v.websiteLink.trim())) errors.websiteLink = "Enter a full link, starting https://";
@@ -204,7 +204,8 @@ function CmsEditor({ item, world, categoryId }: { item: CmsItem | null; world: C
     name: item?.name ?? "",
     description: item?.description ?? "",
     location: item?.meta?.location ?? "",
-    price: item?.price ?? "",
+    // A price an admin wrote in another shape ("Free") is shown as is rather than stripped to digits.
+    price: /^[\d.,\s-]*$/.test(item?.price ?? "") ? groupAmount(item?.price ?? "", { decimals: true, range: true }) : (item?.price ?? ""),
     currency: item?.meta?.currency ?? "NGN",
     phoneNumber: item?.meta?.phoneNumber ?? "",
     websiteLink: item?.meta?.websiteLink ?? "",
@@ -417,13 +418,13 @@ function CmsEditor({ item, world, categoryId }: { item: CmsItem | null; world: C
                 </Field>
                 <div className="grid gap-5 sm:grid-cols-[1fr_140px]">
                   <Field id="cms-price" label="Price (optional)" error={err("price")}>
-                    <input
+                    <AmountInput
                       {...control("cms-price", err("price"))}
-                      inputMode="decimal"
-                      placeholder="15000, or 10000-20000"
-                      className={inputClass}
+                      decimals
+                      range
+                      placeholder="15,000, or 10,000-20,000"
                       value={values.price}
-                      onChange={(e) => set("price", e.target.value)}
+                      onValueChange={(price) => set("price", price)}
                     />
                   </Field>
                   <Field id="cms-currency" label="Currency">
