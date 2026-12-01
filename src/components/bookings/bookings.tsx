@@ -1,12 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ChevronDown, ChevronLeft, ChevronRight, Search } from "lucide-react";
-import { formatDateRange, formatShortDate, formatTime, lagosDay } from "@/lib/format";
-import { bookingStatusLabel } from "@/lib/labels";
-import { lagosDate, selectCurrentBranch, useVendorStore, type Booking, type BookingStatus } from "@/store/vendor-store";
-import { bookingHref, guests, statusTextClass } from "./status";
+import { useBookingCalendar, useBookingList, type BookingStatus, type BookingType } from "@/lib/api/bookings";
+import { errorMessage } from "@/lib/api/client";
+import { useCurrentBranch, useMe } from "@/lib/api/me";
+import { formatDateRange, formatShortDate } from "@/lib/format";
+import { addDays, bookingHref, guests, statusTextClass } from "./status";
 import { WeekCalendar } from "./week-calendar";
 
 type When = "today" | "upcoming" | "past";
@@ -18,44 +19,44 @@ const listTitle: Record<When, string> = {
   past: "Past bookings",
 };
 
-const actionLabel: Partial<Record<BookingStatus, string>> = {
-  requested: "Review request",
-  group_request: "Review group",
+// "Requested" and "Group request" are both REQUESTED, told apart by type.
+const statusFilters: Record<string, { label: string; status: BookingStatus; type?: BookingType }> = {
+  requested: { label: "Requested", status: "REQUESTED", type: "INDIVIDUAL" },
+  group_request: { label: "Group request", status: "REQUESTED", type: "GROUP" },
+  confirmed: { label: "Confirmed", status: "CONFIRMED" },
+  completed: { label: "Completed", status: "COMPLETED" },
+  no_show: { label: "No-show", status: "NO_SHOW" },
+  declined: { label: "Declined", status: "DECLINED" },
+  cancelled: { label: "Cancelled", status: "CANCELLED" },
 };
 
-const statuses = Object.keys(bookingStatusLabel) as BookingStatus[];
+const pageSize = 50;
 
-// The seven ISO dates, Monday first, of the week `offset` weeks from this one (Africa/Lagos).
-function weekDays(offset: number) {
-  const weekday = new Date(`${lagosDate(0)}T00:00:00Z`).getUTCDay(); // 0 = Sunday
-  const monday = -((weekday + 6) % 7) + offset * 7;
-  return Array.from({ length: 7 }, (_, i) => lagosDate(monday + i));
+// Monday of the week `offset` weeks from the one holding `today`.
+function weekStartOf(today: string, offset: number) {
+  const weekday = new Date(`${today}T00:00:00Z`).getUTCDay(); // 0 = Sunday
+  return addDays(today, -((weekday + 6) % 7) + offset * 7);
 }
 
 // The list shows the shown week, cut to today, from today on, or before today.
 // Today ignores the week. null = nothing in the week matches.
-function listRange(when: When, week: string[]) {
-  const today = lagosDate(0);
+function listRange(when: When, from: string, to: string, today: string) {
   if (when === "today") return { from: today, to: today };
-  const from = when === "upcoming" && today > week[0] ? today : week[0];
-  const yesterday = lagosDate(-1);
-  const to = when === "past" && yesterday < week[6] ? yesterday : week[6];
-  return from <= to ? { from, to } : null;
+  const start = when === "upcoming" && today > from ? today : from;
+  const yesterday = addDays(today, -1);
+  const end = when === "past" && yesterday < to ? yesterday : to;
+  return start <= end ? { from: start, to: end } : null;
 }
 
 export function Bookings() {
-  const branch = useVendorStore(selectCurrentBranch);
-  const all = useVendorStore((s) => s.bookings);
+  const { today } = useMe();
+  const branch = useCurrentBranch();
   const [weekOffset, setWeekOffset] = useState(0);
   const [when, setWhen] = useState<When>("upcoming");
 
-  const today = lagosDate(0);
-  const week = weekDays(weekOffset);
-  const bookings = all.filter((b) => b.branchId === branch?.id);
-  // Declined bookings have no table, so they're left off the calendar.
-  const inWeek = bookings.filter(
-    (b) => b.status !== "declined" && lagosDay(b.startsAt) >= week[0] && lagosDay(b.startsAt) <= week[6],
-  );
+  const weekStart = weekStartOf(today, weekOffset);
+  const weekEnd = addDays(weekStart, 6);
+  const calendar = useBookingCalendar(branch?.id, weekStart);
 
   function pick(next: When) {
     setWhen(next);
@@ -103,7 +104,7 @@ export function Bookings() {
                 <ChevronLeft className="size-4" aria-hidden />
               </button>
               <p aria-live="polite" className="px-1 text-[15px] font-medium whitespace-nowrap">
-                {formatDateRange(week[0], week[6])}
+                {formatDateRange(weekStart, weekEnd)}
               </p>
               <button
                 type="button"
@@ -126,49 +127,102 @@ export function Bookings() {
         </div>
 
         <div className="mt-5">
-          <WeekCalendar days={week} today={today} bookings={inWeek} />
+          {calendar.isError ? (
+            <LoadError error={calendar.error} what="the calendar" retry={() => calendar.refetch()} />
+          ) : calendar.data ? (
+            <WeekCalendar days={calendar.data.days} bookings={calendar.data.items} />
+          ) : (
+            <p role="status" className="rounded-md border border-line px-4 py-8 text-center text-[15px] text-muted">
+              Loading the week…
+            </p>
+          )}
         </div>
       </section>
 
-      <BookingsList when={when} range={listRange(when, week)} bookings={bookings} branchName={branch?.name ?? ""} />
+      <BookingsList
+        when={when}
+        range={listRange(when, weekStart, weekEnd, today)}
+        branchId={branch?.id}
+        branchName={branch?.name ?? ""}
+      />
     </>
+  );
+}
+
+function LoadError({ error, what, retry }: { error: unknown; what: string; retry: () => void }) {
+  return (
+    <div role="alert" className="rounded-md border border-line p-4">
+      <p className="text-[15px]">{errorMessage(error, `We couldn't load ${what}.`)}</p>
+      <button
+        type="button"
+        onClick={retry}
+        className="mt-4 rounded-md border border-line px-4 py-2 text-[15px] font-medium hover:bg-subtle"
+      >
+        Try again
+      </button>
+    </div>
   );
 }
 
 const cell = "md:px-4 md:py-[18px]";
 const headCell = "px-4 py-3 font-normal";
+const pagerButton =
+  "rounded-md border border-line px-4 py-2 text-[15px] font-medium hover:bg-subtle disabled:cursor-not-allowed disabled:text-muted disabled:hover:bg-transparent";
 
 function BookingsList({
   when,
   range,
-  bookings,
+  branchId,
   branchName,
 }: {
   when: When;
   range: { from: string; to: string } | null;
-  bookings: Booking[];
+  branchId: string | undefined;
   branchName: string;
 }) {
   const [query, setQuery] = useState("");
-  const [status, setStatus] = useState<BookingStatus | "all">("all");
+  const [search, setSearch] = useState("");
+  const [statusKey, setStatusKey] = useState("all");
 
-  const q = query.trim().toLowerCase();
-  const rows = range
-    ? bookings
-        .filter((b) => lagosDay(b.startsAt) >= range.from && lagosDay(b.startsAt) <= range.to)
-        .filter((b) => status === "all" || b.status === status)
-        .filter((b) => !q || b.id.toLowerCase().includes(q) || b.name.toLowerCase().includes(q))
-        .sort((a, b) => a.startsAt.localeCompare(b.startsAt))
-    : [];
-  const filtered = q !== "" || status !== "all";
+  // Search once typing pauses, not on every key.
+  useEffect(() => {
+    const timer = setTimeout(() => setSearch(query.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [query]);
+
+  // Back to page 1 whenever what's listed changes.
+  const filterKey = JSON.stringify([range, search, statusKey, branchId]);
+  const [paging, setPaging] = useState({ key: filterKey, page: 1 });
+  const page = paging.key === filterKey ? paging.page : 1;
+
+  const filter = statusFilters[statusKey];
+  const list = useBookingList(
+    range && {
+      branchId,
+      from: range.from,
+      to: range.to,
+      status: filter?.status,
+      type: filter?.type,
+      search: search || undefined,
+      page,
+      limit: pageSize,
+    },
+  );
+
+  const rows = range ? (list.data?.bookings ?? []) : [];
+  const pagination = range ? list.data?.pagination : undefined;
+  const count = pagination?.total ?? 0;
+  const filtered = search !== "" || statusKey !== "all";
 
   return (
     <section className="mt-6 rounded-lg border border-line bg-white p-4 sm:p-6">
       <div className="flex items-baseline justify-between gap-4">
         <h2 className="text-lg font-semibold">{listTitle[when]}</h2>
-        <p className="text-[15px] font-medium whitespace-nowrap text-brand">
-          {rows.length} {rows.length === 1 ? "booking" : "bookings"}
-        </p>
+        {(list.data || !range) && (
+          <p className="text-[15px] font-medium whitespace-nowrap text-brand">
+            {count} {count === 1 ? "booking" : "bookings"}
+          </p>
+        )}
       </div>
 
       <div className="mt-5 flex flex-wrap gap-3">
@@ -192,14 +246,14 @@ function BookingsList({
         <div className="relative">
           <select
             aria-label="Status"
-            value={status}
-            onChange={(e) => setStatus(e.target.value as BookingStatus | "all")}
+            value={statusKey}
+            onChange={(e) => setStatusKey(e.target.value)}
             className="h-10 appearance-none rounded-md border border-line bg-white pr-9 pl-4 text-[15px] font-medium"
           >
             <option value="all">Status: All</option>
-            {statuses.map((s) => (
-              <option key={s} value={s}>
-                Status: {bookingStatusLabel[s]}
+            {Object.entries(statusFilters).map(([key, { label }]) => (
+              <option key={key} value={key}>
+                Status: {label}
               </option>
             ))}
           </select>
@@ -208,7 +262,15 @@ function BookingsList({
         <p className="flex h-10 items-center rounded-md bg-subtle px-4 text-[15px] font-medium">Branch: {branchName}</p>
       </div>
 
-      {rows.length === 0 ? (
+      {range && list.isError ? (
+        <div className="mt-5">
+          <LoadError error={list.error} what="bookings" retry={() => list.refetch()} />
+        </div>
+      ) : range && !list.data ? (
+        <p role="status" className="mt-5 text-[15px] text-muted">
+          Loading bookings…
+        </p>
+      ) : rows.length === 0 ? (
         <p className="mt-5 rounded-md border border-line p-4 text-[15px] text-muted">
           {filtered
             ? "No bookings match your search."
@@ -238,23 +300,23 @@ function BookingsList({
                   className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-md border border-line p-4 md:table-row md:rounded-none md:border-0 md:border-t md:p-0"
                 >
                   <td className={`col-span-2 font-medium md:font-normal ${cell}`}>
-                    <span className="whitespace-nowrap">{b.id}</span> · {b.name}
+                    <span className="whitespace-nowrap">{b.reference}</span> · {b.guestName}
                   </td>
                   <td className={`whitespace-nowrap ${cell}`}>
-                    {formatShortDate(b.startsAt)} · {formatTime(b.startsAt)}
+                    {formatShortDate(b.date)} · {b.startTime}
                   </td>
                   <td className={`text-right md:text-left ${cell}`}>
                     {b.partySize}
                     {/* No column header on the card, so say what the number is. */}
                     <span className="md:hidden"> {b.partySize === 1 ? "guest" : "guests"}</span>
                   </td>
-                  <td className={`text-sm ${statusTextClass[b.status]} ${cell}`}>{bookingStatusLabel[b.status]}</td>
+                  <td className={`text-sm ${statusTextClass[b.status]} ${cell}`}>{b.statusLabel}</td>
                   <td className={`text-right md:text-left ${cell}`}>
                     <Link href={bookingHref(b)} className="whitespace-nowrap hover:text-brand">
-                      {actionLabel[b.status] ?? "View booking"}
+                      {b.actionLabel}
                       <span className="sr-only">
                         {" "}
-                        {b.id}, {b.name}, {guests(b.partySize)}
+                        {b.reference}, {b.guestName}, {guests(b.partySize)}
                       </span>
                     </Link>
                   </td>
@@ -263,6 +325,30 @@ function BookingsList({
             </tbody>
           </table>
         </div>
+      )}
+
+      {pagination && pagination.totalPages > 1 && (
+        <nav aria-label="Bookings pages" className="mt-5 flex items-center justify-end gap-3">
+          <p className="text-[15px] text-muted">
+            Page {pagination.page} of {pagination.totalPages}
+          </p>
+          <button
+            type="button"
+            disabled={page <= 1}
+            onClick={() => setPaging({ key: filterKey, page: page - 1 })}
+            className={pagerButton}
+          >
+            Previous
+          </button>
+          <button
+            type="button"
+            disabled={page >= pagination.totalPages}
+            onClick={() => setPaging({ key: filterKey, page: page + 1 })}
+            className={pagerButton}
+          >
+            Next
+          </button>
+        </nav>
       )}
     </section>
   );

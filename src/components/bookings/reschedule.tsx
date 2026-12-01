@@ -6,148 +6,140 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Info } from "lucide-react";
 import { control, Field, inputClass, Select } from "@/components/listing/form-controls";
-import {
-  addMinutes,
-  daySlots,
-  lagosDateTime,
-  minutesBetween,
-  services,
-  tablesLabel,
-  tableTaken,
-  type Slot,
-} from "@/lib/availability";
-import { isPending } from "@/lib/bookings";
-import { formatDate, formatFullDate, formatMoney, formatShortDate, formatTime, lagosDay } from "@/lib/format";
-import { lagosDate, useVendorStore, type Booking } from "@/store/vendor-store";
-import { total } from "./booking-details";
-import { bookingHref, contactFirstName, guests } from "./status";
+import { useProposeReschedule, useRescheduleOptions, type BookingDetail } from "@/lib/api/bookings";
+import { errorMessage } from "@/lib/api/client";
+import { useMe } from "@/lib/api/me";
+import { formatDate, formatFullDate, formatMoney, formatShortDate } from "@/lib/format";
+import { contactName, LoadBooking } from "./booking-details";
+import { addDays, bookingHref, firstName, guests } from "./status";
 
 const card = "rounded-lg border border-line bg-white p-6";
 const buttonClass = "rounded-md border border-line bg-white px-4 py-2.5 text-[15px] font-medium hover:bg-subtle";
 const textareaClass = `${inputClass} h-auto py-2.5 leading-relaxed`;
 
-const durations = [60, 90, 120, 150, 180];
 const bookableDays = 60; // how far ahead a new date can be
 
-// /bookings/reschedule?id=SK-1048
+const toMinutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+// ("21:00", 90) → "22:30"
+function addMinutes(time: string, minutes: number) {
+  const total = (toMinutes(time) + minutes) % 1440;
+  return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+}
+
+// /bookings/reschedule?id=<booking UUID>
 export function ReschedulePage() {
   const id = useSearchParams().get("id") ?? "";
   // The page stays mounted while ?id= changes, so a new id needs fresh state.
-  return <Reschedule key={id} id={id} />;
-}
-
-function Reschedule({ id }: { id: string }) {
-  const booking = useVendorStore((s) => s.bookings.find((b) => b.id === id));
-
-  if (!booking || !isPending(booking)) {
-    return (
-      <>
-        <h1 className="text-[30px] leading-none font-semibold">
-          {booking ? "This booking can't be rescheduled" : "Booking not found"}
-        </h1>
-        <p className="mt-3 text-[15px] text-muted">
-          {booking
-            ? "Only requests waiting for your decision can be moved to a new time."
-            : "Check the link, or find the booking in your bookings."}
-        </p>
-        <Link href={booking ? bookingHref(booking) : "/bookings"} className={`mt-6 inline-block ${buttonClass}`}>
-          {booking ? "Back to booking" : "Back to bookings"}
-        </Link>
-      </>
-    );
-  }
-
-  return <RescheduleForm booking={booking} />;
-}
-
-const slotLabel = { lunch: "lunch", dinner: "dinner" };
-
-function defaultMessage(booking: Booking, date: string, time: string | null) {
-  const when = time ? `at ${time} on ${formatShortDate(date)}` : `on ${formatShortDate(date)}`;
-  const { dietary, accessibility, occasion } = booking.requests;
-  const requests = dietary || accessibility || occasion ? " Your special requests will stay attached to the booking." : "";
-  return `Hi ${contactFirstName(booking)}, we can accommodate your party of ${booking.partySize} ${when}.${requests} Please confirm the new time.`;
-}
-
-type Errors = Partial<Record<"time" | "table" | "message", string>>;
-
-function RescheduleForm({ booking }: { booking: Booking }) {
-  const router = useRouter();
-  const branch = useVendorStore((s) => s.branches.find((b) => b.id === booking.branchId));
-  const availability = useVendorStore((s) => s.availability[booking.branchId]);
-  const allBookings = useVendorStore((s) => s.bookings);
-  const allBlocks = useVendorStore((s) => s.dateBlocks);
-  const proposeReschedule = useVendorStore((s) => s.proposeReschedule);
-
-  // A proposal already sent is the starting point for changing it.
-  const start = booking.proposal ?? booking;
-  const [date, setDate] = useState(() => lagosDay(start.startsAt));
-  const [time, setTime] = useState<string | null>(() => (booking.proposal ? formatTime(booking.proposal.startsAt) : null));
-  const [duration, setDuration] = useState(() => minutesBetween(start.startsAt, start.endsAt));
-  const [tableName, setTableName] = useState(() => start.tables[0]?.name ?? "");
-  const [reason, setReason] = useState(() => booking.proposal?.reason ?? "");
-  const [notify, setNotify] = useState(() => booking.proposal?.message !== null);
-  // null = follow the chosen time; set once the vendor edits the message.
-  const [editedMessage, setEditedMessage] = useState<string | null>(() => booking.proposal?.message ?? null);
-  const [errors, setErrors] = useState<Errors>({});
-  // When the form opened: today's slots before it count as passed.
-  const [openedAt] = useState(() => Date.now());
-
-  if (!branch || !availability) return null;
-
-  const branchBookings = allBookings.filter((b) => b.branchId === booking.branchId);
-  const slots = daySlots(
-    date,
-    branch.capacityPerSlot,
-    availability,
-    branchBookings,
-    allBlocks.filter((b) => b.branchId === booking.branchId),
-    booking.id,
+  return (
+    <LoadBooking key={id} id={id}>
+      {(booking) =>
+        booking.decision.allowedActions.includes("RESCHEDULE") ? (
+          <RescheduleForm booking={booking} />
+        ) : (
+          <>
+            <h1 className="text-[30px] leading-none font-semibold">This booking can&apos;t be rescheduled</h1>
+            <p className="mt-3 text-[15px] text-muted">
+              Only requests and confirmed bookings can be moved to a new time.
+            </p>
+            <Link href={bookingHref(booking)} className={`mt-6 inline-block ${buttonClass}`}>
+              Back to booking
+            </Link>
+          </>
+        )
+      }
+    </LoadBooking>
   );
-  const days = [...new Set([...Array.from({ length: bookableDays }, (_, i) => lagosDate(i)), date])].sort();
+}
 
-  // Tables that seat the party on their own. Groups bigger than any table are allocated on the
-  // group booking page, so their proposal keeps the current allocation.
-  const fitting = availability.tables
-    .filter((t) => t.seats >= booking.partySize)
-    .sort((a, b) => a.seats - b.seats || a.name.localeCompare(b.name));
-  const table = fitting.find((t) => t.name === tableName) ?? fitting[0];
-  const tables = table ? [table] : booking.tables;
+function defaultMessage(booking: BookingDetail, date: string, time: string | null) {
+  const when = time ? `at ${time} on ${formatShortDate(date)}` : `on ${formatShortDate(date)}`;
+  const { dietary, accessibility, occasionAndNotes } = booking.specialRequests;
+  const requests =
+    dietary || accessibility || occasionAndNotes ? " Your special requests will stay attached to the booking." : "";
+  return `Hi ${firstName(contactName(booking))}, we can accommodate your party of ${booking.partySize} ${when}.${requests} Please confirm the new time.`;
+}
 
-  const startsAt = time ? lagosDateTime(date, time) : null;
-  const endsAt = startsAt ? addMinutes(startsAt, duration) : null;
-  const tableBusy = !!(table && startsAt && endsAt && tableTaken(table, startsAt, endsAt, branchBookings, booking.id));
+type Errors = Partial<Record<"time" | "message", string>>;
+
+function RescheduleForm({ booking }: { booking: BookingDetail }) {
+  const router = useRouter();
+  const me = useMe();
+  const propose = useProposeReschedule(booking.id);
+  const { reservation } = booking;
+  // A proposal already sent is the starting point for changing it.
+  const proposal = booking.pendingReschedule;
+
+  const [date, setDate] = useState(() => proposal?.proposedDate.slice(0, 10) ?? reservation.date);
+  const [time, setTime] = useState<string | null>(() => proposal?.startTime ?? null);
+  const [duration, setDuration] = useState(
+    () => proposal?.durationMinutes ?? (toMinutes(reservation.endTime) - toMinutes(reservation.startTime) + 1440) % 1440,
+  );
+  // "" = the tables the backend suggests.
+  const [tableChoice, setTableChoice] = useState(() =>
+    proposal?.tableLabels.length === 1 ? proposal.tableLabels[0] : "",
+  );
+  const [reason, setReason] = useState(() => proposal?.reason ?? "");
+  const [notify, setNotify] = useState(() => proposal?.notifyGuest ?? true);
+  // null = follow the chosen time; set once the vendor edits the message.
+  const [editedMessage, setEditedMessage] = useState<string | null>(() => proposal?.message ?? null);
+  const [errors, setErrors] = useState<Errors>({});
+  // The vendor's clock when the form opened: today's slots before it count as passed.
+  const [openedAt] = useState(() =>
+    new Intl.DateTimeFormat("en-GB", {
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+      timeZone: reservation.timezone,
+    }).format(new Date()),
+  );
+
+  const options = useRescheduleOptions(booking.id, date, time);
+  // While another date or time loads, the last answer stays up but can't be acted on.
+  const current = options.data && !options.isPlaceholderData ? options.data : null;
+  const slots = options.data?.slots ?? [];
+  const days = [...new Set([...Array.from({ length: bookableDays }, (_, i) => addDays(me.today, i)), date])].sort();
+
+  // Single free tables that seat the party; otherwise the backend's suggestion (which may join tables).
+  const tables = current?.tables ?? [];
+  const suggested = current?.suggestedTables ?? [];
+  const fitting = tables
+    .filter((t) => t.status === "AVAILABLE" && t.seats >= booking.partySize)
+    .sort((a, b) => a.seats - b.seats);
+  const chosenTable = fitting.some((t) => t.label === tableChoice) ? tableChoice : "";
+  const proposedTables = chosenTable ? [chosenTable] : suggested;
+
+  const durations = [...new Set([...(options.data?.durations ?? []), duration])].sort((a, b) => a - b);
   const message = editedMessage ?? defaultMessage(booking, date, time);
-  const firstName = contactFirstName(booking);
+  const name = firstName(contactName(booking));
 
-  const isCurrent = (slot: Slot) => date === lagosDay(booking.startsAt) && slot.time === formatTime(booking.startsAt);
-  const hasPassed = (slot: Slot) => Date.parse(lagosDateTime(date, slot.time)) <= openedAt;
-  const canPick = (slot: Slot) =>
-    !isCurrent(slot) && !hasPassed(slot) && !slot.blocked && slot.available >= booking.partySize;
+  const hasPassed = (slotTime: string) => date < me.today || (date === me.today && slotTime <= openedAt);
+  const canPick = (slot: (typeof slots)[number]) => !slot.isCurrent && !hasPassed(slot.time) && slot.fits;
   const firstPickable = slots.find(canPick);
 
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const found: Errors = {};
-    if (!startsAt || !endsAt) found.time = "Choose a new time.";
-    if (tableBusy) found.table = `${table?.name} is booked at that time. Choose another table.`;
-    if (notify && !message.trim()) found.message = `Enter a message to ${firstName}.`;
+    if (!time) found.time = "Choose a new time.";
+    if (notify && !message.trim()) found.message = `Enter a message to ${name}.`;
     // Render the errors now, so focus can move to the first one.
     flushSync(() => setErrors(found));
-    if (Object.keys(found).length > 0 || !startsAt || !endsAt) {
+    if (Object.keys(found).length > 0 || !time) {
       e.currentTarget.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
       return;
     }
 
-    proposeReschedule(booking.id, {
-      startsAt,
-      endsAt,
-      tables,
-      reason: reason.trim(),
-      message: notify ? message.trim() : null,
-      sentAt: new Date().toISOString(),
-    });
-    router.push(bookingHref(booking));
+    propose.mutate(
+      {
+        date,
+        startTime: time,
+        durationMinutes: duration,
+        tableLabels: chosenTable ? [chosenTable] : undefined,
+        reason: reason.trim() || undefined,
+        notifyGuest: notify,
+        message: notify ? message.trim() : undefined,
+      },
+      { onSuccess: () => router.push(bookingHref(booking)) },
+    );
   }
 
   return (
@@ -156,7 +148,7 @@ function RescheduleForm({ booking }: { booking: Booking }) {
         <div className="min-w-0">
           <h1 className="text-[30px] leading-none font-semibold">Reschedule Booking</h1>
           <p className="mt-3 text-[15px] text-muted">
-            {booking.id} · {booking.name} · {guests(booking.partySize)}
+            {booking.reference} · {booking.guestName} · {guests(booking.partySize)}
           </p>
         </div>
         <Link href={bookingHref(booking)} className={`shrink-0 ${buttonClass}`}>
@@ -188,7 +180,18 @@ function RescheduleForm({ booking }: { booking: Booking }) {
                   </Select>
                 </Field>
 
-                {slots.length === 0 ? (
+                {options.isError ? (
+                  <div role="alert">
+                    <p className="text-[15px]">{errorMessage(options.error, "We couldn't load the free slots.")}</p>
+                    <button type="button" onClick={() => options.refetch()} className={`mt-3 ${buttonClass}`}>
+                      Try again
+                    </button>
+                  </div>
+                ) : !options.data ? (
+                  <p role="status" className="text-[15px] text-muted">
+                    Loading free slots…
+                  </p>
+                ) : slots.length === 0 ? (
                   <p className="text-[15px] text-muted">
                     No slots are set up.{" "}
                     <Link href="/bookings/availability" className="text-brand hover:underline">
@@ -196,45 +199,42 @@ function RescheduleForm({ booking }: { booking: Booking }) {
                     </Link>
                   </p>
                 ) : (
-                  services
-                    .filter((service) => slots.some((s) => s.service === service))
-                    .map((service) => (
-                      <div key={service}>
-                        <p id={`${service}-slots`} className="text-sm font-medium">
-                          Available {slotLabel[service]} slots · {guests(booking.partySize)}
-                        </p>
-                        <div role="group" aria-labelledby={`${service}-slots`} className="mt-3 flex flex-wrap gap-3">
-                          {slots
-                            .filter((s) => s.service === service)
-                            .map((slot) => (
-                              <button
-                                key={slot.time}
-                                type="button"
-                                aria-pressed={slot.time === time}
-                                // The first free slot takes focus when no time is chosen.
-                                aria-invalid={errors.time && slot === firstPickable ? true : undefined}
-                                aria-describedby={errors.time ? "time-error" : undefined}
-                                disabled={!canPick(slot)}
-                                onClick={() => setTime(slot.time)}
-                                className={`rounded-md border px-4 py-2 text-[15px] disabled:cursor-not-allowed disabled:text-muted ${
-                                  slot.time === time
-                                    ? "border-brand bg-brand-soft font-medium text-brand"
-                                    : "border-line hover:bg-subtle disabled:hover:bg-transparent"
-                                }`}
-                              >
-                                {slot.time} ·{" "}
-                                {isCurrent(slot)
-                                  ? "Current"
-                                  : slot.blocked
-                                    ? "Blocked"
-                                    : hasPassed(slot)
-                                      ? "Passed"
-                                      : `${slot.available} seats`}
-                              </button>
-                            ))}
-                        </div>
-                      </div>
-                    ))
+                  <div>
+                    <p id="slots-label" className="text-sm font-medium">
+                      Available slots · {guests(booking.partySize)}
+                    </p>
+                    <div role="group" aria-labelledby="slots-label" className="mt-3 flex flex-wrap gap-3">
+                      {slots.map((slot) => (
+                        <button
+                          key={slot.time}
+                          type="button"
+                          aria-pressed={slot.time === time}
+                          // The first free slot takes focus when no time is chosen.
+                          aria-invalid={errors.time && slot === firstPickable ? true : undefined}
+                          aria-describedby={errors.time ? "time-error" : undefined}
+                          disabled={!canPick(slot) || options.isPlaceholderData}
+                          onClick={() => {
+                            setTime(slot.time);
+                            setErrors((e) => ({ ...e, time: undefined }));
+                          }}
+                          className={`rounded-md border px-4 py-2 text-[15px] disabled:cursor-not-allowed disabled:text-muted ${
+                            slot.time === time
+                              ? "border-brand bg-brand-soft font-medium text-brand"
+                              : "border-line hover:bg-subtle disabled:hover:bg-transparent"
+                          }`}
+                        >
+                          {slot.time} ·{" "}
+                          {slot.isCurrent
+                            ? "Current"
+                            : hasPassed(slot.time)
+                              ? "Passed"
+                              : slot.seatsAvailable === 0
+                                ? "Full"
+                                : `${slot.seatsAvailable} seats`}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 )}
                 {errors.time && (
                   <p id="time-error" className="-mt-3 text-sm text-red-600">
@@ -243,16 +243,13 @@ function RescheduleForm({ booking }: { booking: Booking }) {
                 )}
 
                 <div className="grid gap-5 sm:grid-cols-2">
-                  {fitting.length > 0 ? (
-                    <Field id="table" label="Table" error={errors.table}>
-                      <Select
-                        {...control("table", errors.table)}
-                        value={table?.name}
-                        onChange={(e) => setTableName(e.target.value)}
-                      >
+                  {time && current && fitting.length + suggested.length > 0 ? (
+                    <Field id="table" label="Table">
+                      <Select id="table" value={chosenTable} onChange={(e) => setTableChoice(e.target.value)}>
+                        {suggested.length > 0 && <option value="">Suggested: {suggested.join(" + ")}</option>}
                         {fitting.map((t) => (
-                          <option key={t.name} value={t.name}>
-                            {t.name} · {t.seats} seats
+                          <option key={t.label} value={t.label}>
+                            {t.label} · {t.seats} seats
                           </option>
                         ))}
                       </Select>
@@ -261,34 +258,42 @@ function RescheduleForm({ booking }: { booking: Booking }) {
                     <div>
                       <p className="text-sm font-medium">Table</p>
                       <p className="mt-2 text-[15px] text-muted">
-                        {booking.group ? "Allocated on the group booking" : "No single table seats this party"}
+                        {!time
+                          ? "Choose a time to see free tables"
+                          : !current
+                            ? "Checking tables…"
+                            : tables.length === 0
+                              ? "No tables are set up"
+                              : "No free table seats this party"}
                       </p>
                     </div>
                   )}
                   <Field id="duration" label="Duration">
                     <Select id="duration" value={duration} onChange={(e) => setDuration(Number(e.target.value))}>
-                      {[...new Set([...durations, duration])]
-                        .sort((a, b) => a - b)
-                        .map((m) => (
-                          <option key={m} value={m}>
-                            {m} minutes
-                          </option>
-                        ))}
+                      {durations.map((m) => (
+                        <option key={m} value={m}>
+                          {m} minutes
+                        </option>
+                      ))}
                     </Select>
                   </Field>
                 </div>
 
-                {startsAt &&
-                  (tableBusy ? (
-                    <p className="text-sm font-medium text-warning">{table?.name} is booked at that time</p>
-                  ) : (
-                    <p className="text-sm font-medium text-success">Capacity available</p>
-                  ))}
+                {time && current?.availability && (
+                  <p
+                    className={`text-sm font-medium ${current.availability.available ? "text-success" : "text-warning"}`}
+                  >
+                    {current.availability.available
+                      ? current.availability.headline
+                      : `${current.availability.headline}. ${current.availability.message}`}
+                  </p>
+                )}
 
                 <Field id="reason" label="Reason for rescheduling">
                   <textarea
                     id="reason"
                     rows={3}
+                    maxLength={500}
                     className={textareaClass}
                     value={reason}
                     onChange={(e) => setReason(e.target.value)}
@@ -309,10 +314,11 @@ function RescheduleForm({ booking }: { booking: Booking }) {
                 Send email and in-app notification
               </label>
               <div className="mt-5">
-                <Field id="message" label={`Message to ${firstName}`} error={errors.message}>
+                <Field id="message" label={`Message to ${name}`} error={errors.message}>
                   <textarea
                     {...control("message", errors.message)}
                     rows={4}
+                    maxLength={1500}
                     disabled={!notify}
                     className={`${textareaClass} disabled:bg-subtle disabled:text-muted`}
                     value={message}
@@ -328,13 +334,15 @@ function RescheduleForm({ booking }: { booking: Booking }) {
             <section className={card}>
               <h2 className="text-lg font-semibold">Current reservation</h2>
               <div className="mt-5 flex flex-col gap-4 text-[15px]">
-                <p>Date: {formatDate(booking.startsAt)}</p>
+                <p>Date: {formatDate(reservation.date)}</p>
                 <p>
-                  Time: {formatTime(booking.startsAt)}–{formatTime(booking.endsAt)}
+                  Time: {reservation.startTime}–{reservation.endTime}
                 </p>
-                <p>Table: {booking.tables.length > 0 ? tablesLabel(booking.tables) : "Not assigned yet"}</p>
+                <p>
+                  Table: {reservation.tableLabels.length > 0 ? reservation.tableLabels.join(" + ") : "Not assigned yet"}
+                </p>
                 <p>Party: {guests(booking.partySize)}</p>
-                <p>Value: {formatMoney(total(booking))}</p>
+                <p>Value: {formatMoney(booking.totalAmount, booking.currency)}</p>
               </div>
             </section>
 
@@ -342,25 +350,37 @@ function RescheduleForm({ booking }: { booking: Booking }) {
               <h2 className="text-lg font-semibold">Proposed reservation</h2>
               <div aria-live="polite" className="mt-5 flex flex-col gap-4 text-[15px]">
                 <p>Date: {formatDate(date)}</p>
-                <p>Time: {startsAt && endsAt ? `${time}–${formatTime(endsAt)}` : "Choose a time"}</p>
-                <p>Table: {tables.length > 0 ? tablesLabel(tables) : "Not assigned yet"}</p>
+                <p>Time: {time ? `${time}–${addMinutes(time, duration)}` : "Choose a time"}</p>
+                <p>Table: {time && proposedTables.length > 0 ? proposedTables.join(" + ") : "Not assigned yet"}</p>
                 {/* The booking's items carry over unchanged, so the price doesn't move. */}
-                <p>Price change: {formatMoney(0)}</p>
+                <p>Price change: {formatMoney(0, booking.currency)}</p>
               </div>
               <div className="mt-5 flex gap-3 rounded-md bg-brand-soft p-4 text-sm">
                 <Info className="mt-0.5 size-4 shrink-0 text-brand" aria-hidden />
-                <p>The existing request remains unchanged until {firstName} accepts the new time.</p>
+                <p>
+                  The existing {booking.status === "REQUESTED" ? "request" : "booking"} remains unchanged until {name}{" "}
+                  accepts the new time.
+                </p>
               </div>
             </section>
           </div>
         </div>
 
+        {propose.error && (
+          <p role="alert" className="mt-6 text-right text-sm text-red-600">
+            {errorMessage(propose.error, "We couldn't send the proposal. Try again.")}
+          </p>
+        )}
         <div className="mt-6 flex flex-wrap justify-end gap-3">
           <Link href={bookingHref(booking)} className={buttonClass}>
             Cancel
           </Link>
-          <button type="submit" className="rounded-md bg-brand px-4 py-2.5 text-[15px] font-medium text-white hover:bg-brand/90">
-            Send reschedule proposal
+          <button
+            type="submit"
+            disabled={propose.isPending}
+            className="rounded-md bg-brand px-4 py-2.5 text-[15px] font-medium text-white hover:bg-brand/90 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {propose.isPending ? "Sending…" : "Send reschedule proposal"}
           </button>
         </div>
       </form>

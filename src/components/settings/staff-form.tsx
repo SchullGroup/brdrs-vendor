@@ -3,48 +3,54 @@
 import { useState } from "react";
 import { flushSync } from "react-dom";
 import { control, Field, inputClass, Select } from "@/components/listing/form-controls";
-import { staffRoleLabel } from "@/lib/labels";
-import { useVendorStore, type StaffEdits, type StaffMember } from "@/store/vendor-store";
+import { useBranches } from "@/lib/api/branches";
+import { errorMessage } from "@/lib/api/client";
+import {
+  useDeactivateStaff,
+  useUpdateStaff,
+  type EditableRole,
+  type StaffMember,
+  type StaffUpdate,
+} from "@/lib/api/staff";
 
-export const editableRoles = ["manager", "front_desk"] as const;
+export const editableRoles: { role: EditableRole; label: string }[] = [
+  { role: "MANAGER", label: "Manager" },
+  { role: "FRONT_DESK", label: "Front-desk" },
+];
 export const isEmail = (email: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 
 const buttonClass = "rounded-md border border-line px-4 py-2.5 text-[15px] font-medium hover:bg-subtle";
-const dangerClass = "rounded-md border border-line px-4 py-2.5 text-[15px] font-medium text-red-700 hover:bg-red-50";
+const dangerClass =
+  "rounded-md border border-line px-4 py-2.5 text-[15px] font-medium text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60";
 
-type Errors = Partial<Record<"name" | "email" | "branchIds", string>>;
+type Values = { name: string; role: EditableRole; branchIds: string[] };
+type Errors = Partial<Record<"name" | "branchIds", string>>;
 
-function validate(v: StaffEdits, staff: StaffMember[], id: string): Errors {
+function validate(v: Values): Errors {
   const errors: Errors = {};
-  const email = v.email.trim().toLowerCase();
   if (!v.name.trim()) errors.name = "Enter their name.";
-  if (!isEmail(email)) errors.email = "Enter an email address, like name@example.com.";
-  else if (staff.some((m) => m.id !== id && m.email.toLowerCase() === email))
-    errors.email = "Someone on your staff already uses this email.";
   if (v.branchIds.length === 0) errors.branchIds = "Choose at least one branch.";
   return errors;
 }
 
 export function StaffForm({
-  memberId,
-  onCancel,
+  member,
+  onDone,
   onDeactivated,
 }: {
-  memberId: string | null;
-  onCancel: () => void;
+  member: StaffMember | null;
+  onDone: () => void; // after Save or Cancel
   onDeactivated: () => void;
 }) {
-  const member = useVendorStore((s) => s.staff.find((m) => m.id === memberId));
-
   return (
     <section className="rounded-lg border border-line bg-white p-6">
-      <h2 className="text-lg font-semibold">{member?.role === "owner" ? "Staff access" : "Edit staff access"}</h2>
+      <h2 className="text-lg font-semibold">{member?.role === "OWNER" ? "Staff access" : "Edit staff access"}</h2>
       {!member ? (
         <p className="mt-5 text-[15px] text-muted">Choose someone in Staff accounts to edit their access.</p>
-      ) : member.role === "owner" ? (
+      ) : member.role === "OWNER" ? (
         <OwnerAccess member={member} />
       ) : (
-        <AccessForm member={member} onCancel={onCancel} onDeactivated={onDeactivated} />
+        <AccessForm member={member} onDone={onDone} onDeactivated={onDeactivated} />
       )}
     </section>
   );
@@ -57,7 +63,7 @@ function OwnerAccess({ member }: { member: StaffMember }) {
       {[
         ["Name", member.name],
         ["Email", member.email],
-        ["Role", staffRoleLabel.owner],
+        ["Role", member.roleLabel],
         ["Branch access", "All branches"],
       ].map(([term, value]) => (
         <div key={term}>
@@ -72,45 +78,49 @@ function OwnerAccess({ member }: { member: StaffMember }) {
 
 function AccessForm({
   member,
-  onCancel,
+  onDone,
   onDeactivated,
 }: {
   member: StaffMember;
-  onCancel: () => void;
+  onDone: () => void;
   onDeactivated: () => void;
 }) {
-  const staff = useVendorStore((s) => s.staff);
-  const branches = useVendorStore((s) => s.branches);
-  const updateStaff = useVendorStore((s) => s.updateStaff);
-  const deactivateStaff = useVendorStore((s) => s.deactivateStaff);
+  const branches = useBranches();
+  const update = useUpdateStaff();
+  const deactivate = useDeactivateStaff();
+  const allIds = branches.data?.map((b) => b.id) ?? [];
+  // "All branches" shows every branch ticked.
+  const savedIds = member.allBranches ? allIds : member.branches.map((b) => b.id);
 
-  const [values, setValues] = useState<StaffEdits>(() => ({
+  const [values, setValues] = useState<Omit<Values, "branchIds">>(() => ({
     name: member.name,
-    email: member.email,
-    role: member.role,
-    branchIds: member.branchIds,
+    role: member.role as EditableRole,
   }));
+  // null = not touched, so it follows the saved access once the branches load.
+  const [pickedIds, setPickedIds] = useState<string[] | null>(null);
+  const branchIds = pickedIds ?? savedIds;
   const [errors, setErrors] = useState<Errors>({});
   const [confirming, setConfirming] = useState(false);
 
-  const change = (patch: Partial<StaffEdits>) => setValues((v) => ({ ...v, ...patch }));
+  const change = (patch: Partial<typeof values>) => setValues((v) => ({ ...v, ...patch }));
 
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const found = validate(values, staff, member.id);
+    const found = validate({ ...values, branchIds });
     // Render the errors now, so focus can move to the first one.
     flushSync(() => setErrors(found));
     if (Object.keys(found).length > 0) {
       e.currentTarget.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
       return;
     }
-    updateStaff(member.id, {
-      ...values,
-      name: values.name.trim(),
-      email: values.email.trim(),
-      branchIds: branches.map((b) => b.id).filter((id) => values.branchIds.includes(id)), // in branch order
-    });
+    const input: StaffUpdate = { name: values.name.trim(), role: values.role };
+    // Sending branches ends "All branches", so only send them when they changed.
+    const changed = branchIds.length !== savedIds.length || branchIds.some((id) => !savedIds.includes(id));
+    if (changed) input.branchIds = allIds.filter((id) => branchIds.includes(id)); // in branch order
+    update.mutate({ id: member.id, input }, { onSuccess: onDone });
   }
+
+  const error = update.error ?? deactivate.error;
 
   return (
     <>
@@ -118,31 +128,24 @@ function AccessForm({
         <Field id="staff-name" label="Name" error={errors.name}>
           <input
             {...control("staff-name", errors.name)}
+            maxLength={120}
             className={inputClass}
             value={values.name}
             onChange={(e) => change({ name: e.target.value })}
           />
         </Field>
 
-        <Field id="staff-email" label="Email" error={errors.email}>
-          <input
-            {...control("staff-email", errors.email)}
-            type="email"
-            className={inputClass}
-            value={values.email}
-            onChange={(e) => change({ email: e.target.value })}
-          />
-        </Field>
+        {/* The backend doesn't change a staff member's email: it's their sign-in. */}
+        <div>
+          <p className="text-sm font-medium">Email</p>
+          <p className="mt-2 text-[15px] wrap-break-word">{member.email}</p>
+        </div>
 
         <Field id="staff-role" label="Role">
-          <Select
-            id="staff-role"
-            value={values.role}
-            onChange={(e) => change({ role: e.target.value as StaffEdits["role"] })}
-          >
-            {editableRoles.map((role) => (
+          <Select id="staff-role" value={values.role} onChange={(e) => change({ role: e.target.value as EditableRole })}>
+            {editableRoles.map(({ role, label }) => (
               <option key={role} value={role}>
-                {staffRoleLabel[role]}
+                {label}
               </option>
             ))}
           </Select>
@@ -150,26 +153,32 @@ function AccessForm({
 
         <fieldset aria-describedby={errors.branchIds ? "staff-branches-error" : undefined}>
           <legend className="text-sm font-medium">Branch access</legend>
-          <div className="mt-3 flex flex-col gap-3">
-            {branches.map((branch) => (
-              <label key={branch.id} className="flex items-center gap-3 text-[15px]">
-                <input
-                  type="checkbox"
-                  className="size-4 shrink-0 accent-brand"
-                  aria-invalid={errors.branchIds ? true : undefined}
-                  checked={values.branchIds.includes(branch.id)}
-                  onChange={(e) =>
-                    change({
-                      branchIds: e.target.checked
-                        ? [...values.branchIds, branch.id]
-                        : values.branchIds.filter((id) => id !== branch.id),
-                    })
-                  }
-                />
-                {branch.name}
-              </label>
-            ))}
-          </div>
+          {branches.isError ? (
+            <p role="alert" className="mt-3 text-sm text-red-600">
+              {errorMessage(branches.error, "We couldn't load your branches.")}
+            </p>
+          ) : !branches.data ? (
+            <p role="status" className="mt-3 text-sm text-muted">
+              Loading branches…
+            </p>
+          ) : (
+            <div className="mt-3 flex flex-col gap-3">
+              {branches.data.map((branch) => (
+                <label key={branch.id} className="flex items-center gap-3 text-[15px]">
+                  <input
+                    type="checkbox"
+                    className="size-4 shrink-0 accent-brand"
+                    aria-invalid={errors.branchIds ? true : undefined}
+                    checked={branchIds.includes(branch.id)}
+                    onChange={(e) =>
+                      setPickedIds(e.target.checked ? [...branchIds, branch.id] : branchIds.filter((id) => id !== branch.id))
+                    }
+                  />
+                  {branch.name}
+                </label>
+              ))}
+            </div>
+          )}
           {errors.branchIds && (
             <p id="staff-branches-error" className="mt-1.5 text-sm text-red-600">
               {errors.branchIds}
@@ -177,15 +186,22 @@ function AccessForm({
           )}
         </fieldset>
 
+        {error && (
+          <p role="alert" className="text-sm text-red-600">
+            {errorMessage(error, "We couldn't update this account. Try again.")}
+          </p>
+        )}
+
         <div className="flex justify-end gap-3">
-          <button type="button" onClick={onCancel} className={buttonClass}>
+          <button type="button" onClick={onDone} className={buttonClass}>
             Cancel
           </button>
           <button
             type="submit"
-            className="rounded-md bg-brand px-4 py-2.5 text-[15px] font-medium text-white hover:bg-brand/90"
+            disabled={!branches.data || update.isPending}
+            className="rounded-md bg-brand px-4 py-2.5 text-[15px] font-medium text-white hover:bg-brand/90 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            Save access
+            {update.isPending ? "Saving…" : "Save access"}
           </button>
         </div>
       </form>
@@ -203,13 +219,11 @@ function AccessForm({
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  deactivateStaff(member.id);
-                  onDeactivated();
-                }}
+                disabled={deactivate.isPending}
+                onClick={() => deactivate.mutate(member.id, { onSuccess: onDeactivated })}
                 className={dangerClass}
               >
-                Deactivate
+                {deactivate.isPending ? "Deactivating…" : "Deactivate"}
               </button>
             </div>
           </div>

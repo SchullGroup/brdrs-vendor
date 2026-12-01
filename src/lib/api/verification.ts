@@ -1,0 +1,65 @@
+"use client";
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api } from "./client";
+import type { VerificationStatus } from "./branches";
+
+// Shapes from BRDRS-BACKEND vendorListingService.getVerification. Every branch needs both documents;
+// BRDRS approves or rejects them, and the branch's status follows.
+
+export type DocumentType = "BUSINESS_LICENSE" | "TAX_ID";
+export type DocumentStatus = "NOT_SUBMITTED" | "SUBMITTED" | "APPROVED" | "REJECTED";
+
+export type RequiredDocument = {
+  type: DocumentType;
+  label: string;
+  status: DocumentStatus;
+  document: {
+    id: string;
+    fileName: string;
+    fileUrl: string;
+    fileSizeBytes: number | null;
+    registrationNumber: string | null;
+    uploadedAt: string;
+    reviewedAt: string | null;
+    reviewNote: string | null; // BRDRS's reason for a rejection
+  } | null;
+};
+
+export type BranchVerification = {
+  branchId: string;
+  branchName: string;
+  verificationStatus: VerificationStatus;
+  approvedAt: string | null;
+  message: string; // e.g. "Not verified. This branch stays a draft until BRDRS approves both documents."
+  requiredDocuments: RequiredDocument[];
+};
+
+export type Verification = { branches: BranchVerification[]; approvalProcess: string };
+
+// Every branch the user can see, main branch first.
+export function useVerification() {
+  return useQuery({ queryKey: ["verification"], queryFn: () => api.get<Verification>("/vendor/verification") });
+}
+
+export type DocumentInput = {
+  branchId: string;
+  type: DocumentType;
+  fileUrl: string;
+  fileName: string; // must end in .pdf
+  fileSizeBytes: number;
+  registrationNumber?: string; // required for a business license
+  confirmedValid: true;
+};
+
+// Replaces the branch's current document of that type, which sends the branch back to review.
+export function useSubmitDocument() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: DocumentInput) => api.post("/vendor/verification/documents", input),
+    onSuccess: () =>
+      Promise.all(
+        [["verification"], ["branches"], ["me"], ["preview"]].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+      ),
+  });
+}

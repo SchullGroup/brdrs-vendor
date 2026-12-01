@@ -1,5 +1,5 @@
 import { weekdayShortLabel } from "@/lib/labels";
-import { weekdays, type Branch, type Weekday } from "@/store/vendor-store";
+import { weekdays, type Weekday } from "@/store/vendor-store";
 
 const timeZone = "Africa/Lagos";
 
@@ -23,8 +23,8 @@ const isoDay = new Intl.DateTimeFormat("en-CA", { timeZone });
 const time = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone });
 
 // 194400 → "NGN 194,400"
-export function formatMoney(amount: number) {
-  return `NGN ${amount.toLocaleString("en-US")}`;
+export function formatMoney(amount: number, currency = "NGN") {
+  return `${currency} ${amount.toLocaleString("en-US")}`;
 }
 
 // ISO date or date-time → "9 Oct"
@@ -102,7 +102,3 @@ export function formatDays(days: Weekday[]) {
     .join(", ");
 }
 
-// → "12 Marina, Lagos Island, Lagos, Nigeria"
-export function formatAddress({ street, city, country }: Branch["address"]) {
-  return [street, city, country].filter(Boolean).join(", ");
-}
