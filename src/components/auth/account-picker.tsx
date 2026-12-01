@@ -4,8 +4,8 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, Store, Users, type LucideIcon } from "lucide-react";
 
-// The organizer app's sign-in page. Falls back to its local Vite dev server.
-const organizerLoginUrl = process.env.NEXT_PUBLIC_ORGANIZER_LOGIN_URL || "http://localhost:5173/login";
+// The organizer app (BRDRS-Organizer). Its home page sends anyone signed out to its sign-in page.
+const organizerLoginUrl = process.env.NEXT_PUBLIC_ORGANIZER_LOGIN_URL || "https://brdrs-organizer.vercel.app";
 
 // MOCK: BRDRS hasn't given the partner sign-up URL yet.
 export const partnerSignupUrl = "#";
