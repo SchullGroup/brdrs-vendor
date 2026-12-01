@@ -1,24 +1,23 @@
 import { Fragment } from "react";
 import Link from "next/link";
-import { formatTime, lagosDay } from "@/lib/format";
-import { bookingStatusLabel, weekdayShortLabel } from "@/lib/labels";
-import { weekdays, type Booking } from "@/store/vendor-store";
+import type { BookingCalendar, BookingListItem } from "@/lib/api/bookings";
 import { bookingHref, guests, statusCardClass } from "./status";
+
+const weekdayFormat = new Intl.DateTimeFormat("en-GB", { weekday: "short", timeZone: "UTC" });
 
 // "2026-10-07" → "Wed 7"
 function dayLabel(date: string) {
-  const weekday = weekdays[(new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7];
-  return { weekday: weekdayShortLabel[weekday], day: Number(date.slice(8)) };
+  return { weekday: weekdayFormat.format(new Date(`${date}T00:00:00Z`)), day: Number(date.slice(8)) };
 }
 
 // Rows are six-hour bands labelled by their start ("12:00" holds 12:00–17:59), as the design
 // groups 12:30 and 13:00 under 12:00. Only bands with a booking that week are shown.
-const band = (b: Booking) => Math.floor(Number(formatTime(b.startsAt).slice(0, 2)) / 6) * 6;
+const band = (b: BookingListItem) => Math.floor(Number(b.startTime.slice(0, 2)) / 6) * 6;
 const bandLabel = (start: number) => `${String(start).padStart(2, "0")}:00`;
 
-export function WeekCalendar({ days, today, bookings }: { days: string[]; today: string; bookings: Booking[] }) {
-  const byDay = (date: string) =>
-    bookings.filter((b) => lagosDay(b.startsAt) === date).sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+export function WeekCalendar({ days, bookings }: { days: BookingCalendar["days"]; bookings: BookingListItem[] }) {
+  // The API sorts by date, then time.
+  const byDay = (date: string) => bookings.filter((b) => b.date === date);
   const bands = [...new Set(bookings.map(band))].sort((a, b) => a - b);
 
   return (
@@ -26,14 +25,11 @@ export function WeekCalendar({ days, today, bookings }: { days: string[]; today:
       {/* From xl: the week as a grid of days by time band. */}
       <div className="hidden overflow-hidden rounded-md border border-line xl:grid xl:grid-cols-[72px_repeat(7,minmax(0,1fr))]">
         <div className="bg-subtle" />
-        {days.map((date) => {
+        {days.map(({ date, isToday }) => {
           const { weekday, day } = dayLabel(date);
           return (
-            <div
-              key={date}
-              className={`border-l border-line px-3 py-4 ${date === today ? "bg-brand-soft/60 text-brand" : ""}`}
-            >
-              <span className={`text-[13px] ${date === today ? "" : "text-muted"}`}>{weekday}</span>{" "}
+            <div key={date} className={`border-l border-line px-3 py-4 ${isToday ? "bg-brand-soft/60 text-brand" : ""}`}>
+              <span className={`text-[13px] ${isToday ? "" : "text-muted"}`}>{weekday}</span>{" "}
               <span className="text-[17px] font-semibold">{day}</span>
             </div>
           );
@@ -47,17 +43,17 @@ export function WeekCalendar({ days, today, bookings }: { days: string[]; today:
         {bands.map((start) => (
           <Fragment key={start}>
             <div className="border-t border-line bg-subtle px-3 py-4 text-[13px] text-muted">{bandLabel(start)}</div>
-            {days.map((date) => (
+            {days.map(({ date, isToday }) => (
               <div
                 key={date}
                 className={`flex min-h-25 flex-col gap-2 border-t border-l border-line p-1.5 ${
-                  date === today ? "bg-brand-soft/60" : ""
+                  isToday ? "bg-brand-soft/60" : ""
                 }`}
               >
                 {byDay(date)
                   .filter((b) => band(b) === start)
                   .map((b) => (
-                    <Entry key={b.id} booking={b} date={date} />
+                    <Entry key={b.id} booking={b} />
                   ))}
               </div>
             ))}
@@ -67,16 +63,13 @@ export function WeekCalendar({ days, today, bookings }: { days: string[]; today:
 
       {/* Below xl seven columns don't fit, so the week is a list of days. */}
       <ul className="flex flex-col divide-y divide-line rounded-md border border-line xl:hidden">
-        {days.map((date) => {
+        {days.map(({ date, isToday }) => {
           const { weekday, day } = dayLabel(date);
           const entries = byDay(date);
           return (
-            <li
-              key={date}
-              className={`grid grid-cols-[56px_1fr] gap-3 p-3 ${date === today ? "bg-brand-soft/60" : ""}`}
-            >
-              <p className={date === today ? "text-brand" : ""}>
-                <span className={`block text-[13px] ${date === today ? "" : "text-muted"}`}>{weekday}</span>
+            <li key={date} className={`grid grid-cols-[56px_1fr] gap-3 p-3 ${isToday ? "bg-brand-soft/60" : ""}`}>
+              <p className={isToday ? "text-brand" : ""}>
+                <span className={`block text-[13px] ${isToday ? "" : "text-muted"}`}>{weekday}</span>
                 <span className="text-[17px] font-semibold">{day}</span>
               </p>
               {entries.length === 0 ? (
@@ -84,7 +77,7 @@ export function WeekCalendar({ days, today, bookings }: { days: string[]; today:
               ) : (
                 <div className="grid gap-2 sm:grid-cols-2">
                   {entries.map((b) => (
-                    <Entry key={b.id} booking={b} date={date} />
+                    <Entry key={b.id} booking={b} />
                   ))}
                 </div>
               )}
@@ -96,8 +89,8 @@ export function WeekCalendar({ days, today, bookings }: { days: string[]; today:
   );
 }
 
-function Entry({ booking, date }: { booking: Booking; date: string }) {
-  const { weekday, day } = dayLabel(date);
+function Entry({ booking }: { booking: BookingListItem }) {
+  const { weekday, day } = dayLabel(booking.date);
   return (
     <Link
       href={bookingHref(booking)}
@@ -106,9 +99,9 @@ function Entry({ booking, date }: { booking: Booking; date: string }) {
       <span className="sr-only">
         {weekday} {day},{" "}
       </span>
-      {formatTime(booking.startsAt)} · {booking.name}
+      {booking.startTime} · {booking.guestName}
       <br />
-      {guests(booking.partySize)} · {bookingStatusLabel[booking.status]}
+      {guests(booking.partySize)} · {booking.statusLabel}
     </Link>
   );
 }

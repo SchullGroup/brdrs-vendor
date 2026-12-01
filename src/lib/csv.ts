@@ -5,8 +5,11 @@ function csvCell(value: string | number) {
 }
 
 export function downloadCsv(fileName: string, header: string[], lines: (string | number)[][]) {
-  const csv = [header, ...lines].map((line) => line.map(csvCell).join(",")).join("\r\n");
-  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+  saveFile(fileName, [header, ...lines].map((line) => line.map(csvCell).join(",")).join("\r\n"), "text/csv");
+}
+
+export function saveFile(fileName: string, content: string, type: string) {
+  const url = URL.createObjectURL(new Blob([content], { type }));
   const link = document.createElement("a");
   link.href = url;
   link.download = fileName;

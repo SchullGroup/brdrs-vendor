@@ -5,6 +5,7 @@ const tabs = [
   { href: "/listing/photos", label: "Photos & amenities" },
   { href: "/listing/products", label: "Products & pricing" },
   { href: "/listing/locations", label: "Locations" },
+  { href: "/listing/cms", label: "Discovery" }, // no design: the backend's /vendor/cms
   { href: "/listing/verification", label: "Verification" },
   { href: "/listing/preview", label: "Preview" },
 ];
