@@ -3,8 +3,9 @@
  * multipart flow: initialize → presigned part URLs → PUT each 5 MB chunk
  * straight to S3 → finalize. The returned link is what BRDRS-BACKEND stores.
  *
- * Ported from BRDRS-Organizer's services/upload.ts, public files only: private
- * files (signed links) can come over when a screen needs them.
+ * Ported from BRDRS-Organizer's services/upload.ts. Private files (documents,
+ * evidence, attachments) have no plain link: BRDRS-BACKEND stores their key and
+ * hands out short-lived signed links.
  */
 const UPLOAD_BASE_URL = (process.env.NEXT_PUBLIC_UPLOAD_BASE_URL ?? "").replace(/\/+$/, "");
 
@@ -96,11 +97,35 @@ function putPart(url: string, chunk: Blob, onLoaded: (bytes: number) => void, si
   });
 }
 
+// Private keys are private/{project}/{folder}/{file}; the backend checks the shape.
+const PROJECT_NAME = "brdrs";
+
 // Uploads a public file and resolves with its link.
-export async function uploadFile(file: File, { folder, onProgress, signal }: UploadOptions): Promise<string> {
+export async function uploadFile(file: File, options: UploadOptions): Promise<string> {
+  const { url } = await upload(file, options, "public");
+  if (!url) throw new UploadError("Upload finished but no file link came back.");
+  return url;
+}
+
+// Uploads a private file and resolves with its key, which is what the backend stores.
+export async function uploadPrivateFile(file: File, options: UploadOptions): Promise<string> {
+  return (await upload(file, options, "private")).key;
+}
+
+async function upload(
+  file: File,
+  { folder, onProgress, signal }: UploadOptions,
+  visibility: "public" | "private",
+): Promise<{ key: string; url?: string }> {
   const { fileId, fileKey } = await postJson<{ fileId: string; fileKey: string }>(
     "/multipart/initialize",
-    { name: storedName(file), folderName: folder, contentType: file.type || "application/octet-stream", visibility: "public" },
+    {
+      name: storedName(file),
+      folderName: folder,
+      contentType: file.type || "application/octet-stream",
+      visibility,
+      ...(visibility === "private" && { projectName: PROJECT_NAME }),
+    },
     signal,
   );
   if (!fileId || !fileKey) throw new UploadError("The upload couldn't be started.");
@@ -159,7 +184,5 @@ export async function uploadFile(file: File, { folder, onProgress, signal }: Upl
   );
   onProgress?.(100);
 
-  const url = finalized.data?.Location;
-  if (!url) throw new UploadError("Upload finished but no file link came back.");
-  return url;
+  return { key: fileKey, url: finalized.data?.Location };
 }

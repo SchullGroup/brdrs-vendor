@@ -97,9 +97,10 @@ export function MarkOutcome({ booking }: { booking: BookingDetail }) {
 }
 
 // "Edit allocation" opening the tables, seats, area and kitchen note of a requested or confirmed booking.
+// Hotel stays have rooms, not tables.
 export function AllocationEditor({ booking }: { booking: BookingDetail }) {
   const [editing, setEditing] = useState(false);
-  if (booking.status !== "REQUESTED" && booking.status !== "CONFIRMED") return null;
+  if ((booking.status !== "REQUESTED" && booking.status !== "CONFIRMED") || booking.stay) return null;
 
   if (!editing) {
     return (

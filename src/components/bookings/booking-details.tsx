@@ -13,7 +13,7 @@ import {
 import { ApiError, errorMessage } from "@/lib/api/client";
 import { formatLongDate, formatMoney } from "@/lib/format";
 import { AllocationEditor, MarkOutcome } from "./booking-actions";
-import { at, firstName, guests, paymentStatusLabel, statusTextClass, zoneLabel } from "./status";
+import { at, firstName, guests, nights, paymentStatusLabel, rooms, statusTextClass, zoneLabel } from "./status";
 
 const card = "rounded-lg border border-line bg-white p-6";
 const buttonClass = "rounded-md border border-line bg-white px-4 py-2.5 text-[15px] font-medium hover:bg-subtle";
@@ -109,21 +109,53 @@ function Line({ label, children }: { label: string; children: React.ReactNode })
 }
 
 function Reservation({ booking }: { booking: BookingDetail }) {
-  const { guest, reservation } = booking;
+  const { guest, reservation, stay } = booking;
   const assigned = reservation.tableLabels;
   // Tables are assigned on accepting; until then show what the availability check suggests.
-  const suggested = booking.decision.availability?.suggestedTables ?? [];
+  const check = booking.decision.availability;
+  const suggested = check && "suggestedTables" in check ? check.suggestedTables : [];
   const tables = assigned.length > 0 ? assigned : suggested;
+
+  const guestLines = (
+    <div className="flex min-w-0 flex-col gap-4 wrap-break-word">
+      <Line label="Guest">{guest.name}</Line>
+      <Line label="Email">{guest.email ?? "Not given"}</Line>
+      <Line label="Phone">{guest.phone ?? "Not given"}</Line>
+    </div>
+  );
+
+  // A hotel stay: dates and rooms, no tables.
+  if (stay) {
+    const zone = zoneLabel(reservation.timezone);
+    return (
+      <section className={card}>
+        <h2 className="text-lg font-semibold">Guest &amp; stay</h2>
+        <div className="mt-5 grid gap-x-8 gap-y-4 text-[15px] sm:grid-cols-2">
+          {guestLines}
+          <div className="flex flex-col gap-4">
+            <Line label="Check-in">
+              {formatLongDate(stay.checkInDate)} · from {reservation.startTime} {zone}
+            </Line>
+            <Line label="Check-out">
+              {formatLongDate(stay.checkOutDate)} · by {reservation.endTime} {zone}
+            </Line>
+            <Line label="Length of stay">{nights(stay.nights)}</Line>
+          </div>
+          <div className="flex flex-col gap-4 border-t border-line pt-5 sm:col-span-2">
+            <Line label="Rooms">{rooms(stay)}</Line>
+            <Line label="Guests">{guests(reservation.partySize)}</Line>
+            <Line label="Branch">{reservation.branch.name}</Line>
+          </div>
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section className={card}>
       <h2 className="text-lg font-semibold">Guest &amp; reservation</h2>
       <div className="mt-5 grid gap-x-8 gap-y-4 text-[15px] sm:grid-cols-2">
-        <div className="flex min-w-0 flex-col gap-4 wrap-break-word">
-          <Line label="Guest">{guest.name}</Line>
-          <Line label="Email">{guest.email ?? "Not given"}</Line>
-          <Line label="Phone">{guest.phone ?? "Not given"}</Line>
-        </div>
+        {guestLines}
         <div className="flex flex-col gap-4">
           <Line label="Date">{reservation.dateLabel}</Line>
           <Line label="Time">
@@ -282,7 +314,7 @@ function Decision({ booking }: { booking: BookingDetail }) {
               )}
               {allowedActions.includes("RESCHEDULE") && (
                 <Link href={`/bookings/reschedule?id=${booking.id}`} className={buttonClass}>
-                  {booking.pendingReschedule ? "Change proposed time" : "Reschedule"}
+                  {booking.pendingReschedule ? `Change proposed ${booking.stay ? "dates" : "time"}` : "Reschedule"}
                 </Link>
               )}
               {allowedActions.includes("DECLINE") && (
@@ -312,12 +344,20 @@ function Decision({ booking }: { booking: BookingDetail }) {
 export function ProposalSummary({ booking, proposal }: { booking: BookingDetail; proposal: PendingReschedule }) {
   const timeZone = booking.reservation.timezone;
   const name = firstName(contactName(booking));
+  const checkIn = proposal.proposedDate.slice(0, 10);
+  const checkOut = proposal.proposedCheckOutDate?.slice(0, 10);
   return (
     <div className="mt-5 rounded-md bg-brand-soft p-4 text-sm">
-      <p className="font-medium">New time proposed</p>
+      <p className="font-medium">{checkOut ? "New dates proposed" : "New time proposed"}</p>
       <p className="mt-1.5">
-        {formatLongDate(proposal.proposedDate.slice(0, 10))} · {proposal.startTime}–{proposal.endTime}
-        {proposal.tableLabels.length > 0 && ` · ${proposal.tableLabels.join(" + ")}`}
+        {checkOut ? (
+          `${formatLongDate(checkIn)} to ${formatLongDate(checkOut)}`
+        ) : (
+          <>
+            {formatLongDate(checkIn)} · {proposal.startTime}–{proposal.endTime}
+            {proposal.tableLabels.length > 0 && ` · ${proposal.tableLabels.join(" + ")}`}
+          </>
+        )}
       </p>
       <p className="mt-1.5 text-muted">
         {proposal.notifyGuest

@@ -24,7 +24,18 @@ export type BookingListItem = {
   partySize: number;
   branch: { id: string; name: string };
   groupTripId: string | null;
+  // Hotel stays: `date` is the check-in and the times are the room type's check-in and check-out.
+  stay: Stay | null;
   hasSpecialRequests: boolean;
+};
+
+export type Stay = {
+  checkInDate: string;
+  checkOutDate: string; // the morning the guest leaves: the last night is the day before
+  nights: number;
+  roomOfferingId: string;
+  roomType: string | null; // null once the room type is deleted
+  rooms: number;
 };
 
 export type Pagination = { page: number; limit: number; total: number; totalPages: number };
@@ -57,11 +68,21 @@ export type AvailabilityCheck = {
   message: string;
 };
 
+// Can the rooms be held on every night of a stay? (vendorAvailabilityService.checkStay)
+export type StayCheck = {
+  available: boolean;
+  roomsAvailable: number; // the fewest free on any night
+  nights: { date: string; total: number; booked: number; blocked: boolean; available: number }[];
+  headline: string; // "Deluxe king available", "Not enough rooms"
+  message: string;
+};
+
 export type BookingAction = "ACCEPT" | "RESCHEDULE" | "DECLINE";
 
 export type PendingReschedule = {
   id: string;
   proposedDate: string; // ISO date-time at UTC midnight
+  proposedCheckOutDate: string | null; // stays only, the same form
   startTime: string;
   endTime: string;
   durationMinutes: number;
@@ -96,7 +117,7 @@ export type BookingDetail = BookingListItem & {
   totalAmount: number;
   currency: string;
   decision: {
-    availability: AvailabilityCheck | null; // only while REQUESTED
+    availability: AvailabilityCheck | StayCheck | null; // only while REQUESTED; StayCheck for a stay
     allowedActions: BookingAction[];
     note: string;
     declineReason: string | null;
@@ -141,6 +162,19 @@ export type RescheduleOptions = {
   suggestedTables: string[];
   durations: number[]; // minutes
   availability: AvailabilityCheck | null;
+};
+
+// A stay keeps its room type and number of rooms; only the dates move.
+export type StayOptions = {
+  kind: "STAY";
+  checkInDate: string;
+  checkOutDate: string;
+  nights: number;
+  roomType: string;
+  rooms: number;
+  current: { checkInDate: string; checkOutDate: string; nights: number };
+  nightly: { date: string; roomsAvailable: number; blocked: boolean; fits: boolean }[];
+  availability: { available: boolean; roomsAvailable: number; headline: string; message: string };
 };
 
 export type ListBookingsParams = {
@@ -189,6 +223,16 @@ export function useRescheduleOptions(id: string, date: string, time: string | nu
   });
 }
 
+// For a stay: `date` is the new check-in.
+export function useStayRescheduleOptions(id: string, date: string, checkOut: string) {
+  return useQuery({
+    queryKey: ["bookings", "reschedule-options", id, date, checkOut],
+    queryFn: () =>
+      api.get<StayOptions>(`/vendor/bookings/${id}/reschedule-options`, { query: { date, checkOut } }),
+    placeholderData: keepPreviousData,
+  });
+}
+
 // A decision changes the booking, the lists, the calendar, the overview and the booking's payment.
 function useInvalidateBookings() {
   const queryClient = useQueryClient();
@@ -222,8 +266,9 @@ export function useDeclineBooking(id: string) {
 }
 
 export type RescheduleInput = {
-  date: string;
-  startTime: string;
+  date: string; // a stay's new check-in
+  checkOutDate?: string; // stays only
+  startTime: string; // a stay keeps its own
   durationMinutes?: number;
   tableLabels?: string[]; // left out: the tables the backend suggests
   reason?: string;
