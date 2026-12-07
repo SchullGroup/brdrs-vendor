@@ -94,7 +94,7 @@ export function BranchDocuments({
           ))}
         </Table>
         <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:gap-5">
-          {license && (
+          {license?.fileUrl && (
             <a href={license.fileUrl} target="_blank" rel="noopener noreferrer" className={secondaryButton}>
               View business license
             </a>

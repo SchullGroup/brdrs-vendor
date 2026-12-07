@@ -6,8 +6,8 @@ import { ChevronDown, ChevronLeft, ChevronRight, Search } from "lucide-react";
 import { useBookingCalendar, useBookingList, type BookingStatus, type BookingType } from "@/lib/api/bookings";
 import { errorMessage } from "@/lib/api/client";
 import { useCurrentBranch, useMe } from "@/lib/api/me";
-import { formatDateRange, formatShortDate } from "@/lib/format";
-import { addDays, bookingHref, guests, statusTextClass } from "./status";
+import { formatDateRange, formatShortDate, formatShortDateRange } from "@/lib/format";
+import { addDays, bookingHref, guests, nights, statusTextClass } from "./status";
 import { WeekCalendar } from "./week-calendar";
 
 type When = "today" | "upcoming" | "past";
@@ -303,7 +303,9 @@ function BookingsList({
                     <span className="whitespace-nowrap">{b.reference}</span> · {b.guestName}
                   </td>
                   <td className={`whitespace-nowrap ${cell}`}>
-                    {formatShortDate(b.date)} · {b.startTime}
+                    {b.stay
+                      ? `${formatShortDateRange(b.stay.checkInDate, b.stay.checkOutDate)} · ${nights(b.stay.nights)}`
+                      : `${formatShortDate(b.date)} · ${b.startTime}`}
                   </td>
                   <td className={`text-right md:text-left ${cell}`}>
                     {b.partySize}

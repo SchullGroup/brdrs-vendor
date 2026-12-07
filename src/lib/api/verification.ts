@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./client";
+import { signedLinkRefresh } from "./files";
 import type { VerificationStatus } from "./branches";
 
 // Shapes from BRDRS-BACKEND vendorListingService.getVerification. Every branch needs both documents;
@@ -17,7 +18,8 @@ export type RequiredDocument = {
   document: {
     id: string;
     fileName: string;
-    fileUrl: string;
+    fileUrl: string | null; // a signed link for a private document, null when none could be made
+    isPrivate: boolean;
     fileSizeBytes: number | null;
     registrationNumber: string | null;
     uploadedAt: string;
@@ -39,13 +41,17 @@ export type Verification = { branches: BranchVerification[]; approvalProcess: st
 
 // Every branch the user can see, main branch first.
 export function useVerification() {
-  return useQuery({ queryKey: ["verification"], queryFn: () => api.get<Verification>("/vendor/verification") });
+  return useQuery({
+    queryKey: ["verification"],
+    queryFn: () => api.get<Verification>("/vendor/verification"),
+    refetchInterval: signedLinkRefresh,
+  });
 }
 
 export type DocumentInput = {
   branchId: string;
   type: DocumentType;
-  fileUrl: string;
+  objectKey: string; // a private upload
   fileName: string; // must end in .pdf
   fileSizeBytes: number;
   registrationNumber?: string; // required for a business license

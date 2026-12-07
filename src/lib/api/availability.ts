@@ -44,9 +44,22 @@ export type RestaurantAvailability = AvailabilityBase & {
 
 // The room types and tour packages at the branch (and those at every branch). These numbers are the
 // offerings' own: rooms available is a room type's capacity, guests per slot a package's.
-export type RoomInventory = { offeringId: string; name: string; roomsAvailable: number | null; maxGuests: number | null };
+export type RoomInventory = {
+  offeringId: string;
+  name: string;
+  roomsAvailable: number | null;
+  maxGuests: number | null;
+  // The night starting on `day`: rooms held by confirmed stays, and those left.
+  booked: number;
+  available: number;
+  blocked: boolean;
+};
 export type PackageInventory = { offeringId: string; name: string; guestsPerSlot: number | null; departureTimes: string[] };
-export type HotelAvailability = AvailabilityBase & { type: "HOTEL"; rooms: RoomInventory[] };
+export type HotelAvailability = AvailabilityBase & {
+  type: "HOTEL";
+  day: { date: string; label: string }; // today unless a date is asked for
+  rooms: RoomInventory[];
+};
 export type TourAvailability = AvailabilityBase & { type: "TOUR"; packages: PackageInventory[] };
 
 const getAvailability = (branchId: string | undefined, date?: string) =>
@@ -66,6 +79,17 @@ export function useDayCapacity(branchId: string | undefined, date: string) {
     queryKey: ["availability", branchId, "day", date],
     queryFn: () => getAvailability(branchId, date),
     select: (data) => data.day,
+    placeholderData: keepPreviousData,
+  });
+}
+
+// Rooms booked and free per room type on one night.
+export function useRoomNight(branchId: string | undefined, date: string) {
+  return useQuery({
+    queryKey: ["availability", branchId, "HOTEL", date],
+    queryFn: () =>
+      api.get<HotelAvailability>("/vendor/availability", { query: { branchId, type: "HOTEL", date } }),
+    select: (data) => data.rooms,
     placeholderData: keepPreviousData,
   });
 }

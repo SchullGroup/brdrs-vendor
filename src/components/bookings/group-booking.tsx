@@ -6,7 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { control, Field, inputClass, Select } from "@/components/listing/form-controls";
 import { useAcceptBooking, useDeclineBooking, type BookingDetail } from "@/lib/api/bookings";
 import { errorMessage } from "@/lib/api/client";
-import { formatMoney } from "@/lib/format";
+import { formatLongDate, formatMoney } from "@/lib/format";
 import { AllocationEditor, MarkOutcome } from "./booking-actions";
 import { contactName, LoadBooking, ProposalSummary } from "./booking-details";
 import { bookingHref, guests, paymentStatusLabel, statusTextClass } from "./status";
@@ -103,7 +103,10 @@ function GroupBookingView({ booking, group }: { booking: BookingDetail; group: N
               <p>Organizer: {organizer}</p>
               <p>Contact: {group.organizer?.email ?? booking.guest.email ?? "Not given"}</p>
               <p>
-                Booking: {booking.reservation.dateLabel} · {booking.reservation.startTime}
+                Booking:{" "}
+                {booking.stay
+                  ? `${formatLongDate(booking.stay.checkInDate)} to ${formatLongDate(booking.stay.checkOutDate)}`
+                  : `${booking.reservation.dateLabel} · ${booking.reservation.startTime}`}
               </p>
               <p>Party size: {guests(booking.partySize)}</p>
             </div>
