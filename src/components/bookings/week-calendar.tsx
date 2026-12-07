@@ -1,7 +1,7 @@
 import { Fragment } from "react";
 import Link from "next/link";
 import type { BookingCalendar, BookingListItem } from "@/lib/api/bookings";
-import { bookingHref, guests, statusCardClass } from "./status";
+import { bookingHref, guests, nights, statusCardClass } from "./status";
 
 const weekdayFormat = new Intl.DateTimeFormat("en-GB", { weekday: "short", timeZone: "UTC" });
 
@@ -99,7 +99,8 @@ function Entry({ booking }: { booking: BookingListItem }) {
       <span className="sr-only">
         {weekday} {day},{" "}
       </span>
-      {booking.startTime} · {booking.guestName}
+      {/* A stay shows on its check-in day. */}
+      {booking.stay ? `Check-in, ${nights(booking.stay.nights)}` : booking.startTime} · {booking.guestName}
       <br />
       {guests(booking.partySize)} · {booking.statusLabel}
     </Link>

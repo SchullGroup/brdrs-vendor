@@ -40,7 +40,15 @@ export type Profile = {
 };
 
 export type ProfileInput = {
-  business: { name: string; type: VendorType; category: string | null; description: string; phone: string; email: string };
+  business: {
+    name: string;
+    type: VendorType;
+    category: string | null;
+    description: string;
+    phone: string;
+    email: string;
+    logoUrl: string | null; // a public image; null removes it
+  };
   branch: {
     id: string;
     streetAddress: string;

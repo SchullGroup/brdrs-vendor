@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import Link from "next/link";
 import { MapPin } from "lucide-react";
@@ -14,6 +14,7 @@ import {
 } from "@/lib/api/listing";
 import { useCurrentBranch } from "@/lib/api/me";
 import { groupHours } from "@/lib/hours";
+import { uploadFile, UploadError } from "@/lib/upload";
 import type { Branch } from "@/store/vendor-store";
 import { AddressMap, type LatLng } from "./address-map";
 import { control, Field, inputClass, Select } from "./form-controls";
@@ -34,6 +35,10 @@ const vendorTypeLabel: Record<VendorType, string> = { RESTAURANT: "Restaurant", 
 
 // Only Nigeria until BRDRS lists the countries it operates in. A saved country outside it is kept.
 const countries = ["Nigeria"];
+
+// The backend takes any image link; these limits are the portal's.
+const logoTypes = ["image/jpeg", "image/png", "image/webp"];
+const logoMaxBytes = 5 * 1024 * 1024;
 
 export function Profile() {
   const branchId = useCurrentBranch()?.id;
@@ -125,6 +130,7 @@ type Values = {
   description: string;
   phone: string;
   email: string;
+  logoUrl: string | null;
   street: string;
   city: string;
   country: string;
@@ -183,6 +189,7 @@ function ProfileForm({
     description: business.description ?? "",
     phone: business.phone ?? "",
     email: business.email ?? "",
+    logoUrl: business.logoUrl,
     street: branch.streetAddress ?? "",
     city: branch.city ?? "",
     country: branch.country ?? countries[0],
@@ -239,6 +246,7 @@ function ProfileForm({
         description: values.description.trim(),
         phone: values.phone.trim(),
         email: values.email.trim(),
+        logoUrl: values.logoUrl,
       },
       branch: {
         id: branch.id,
@@ -258,6 +266,8 @@ function ProfileForm({
         <section className="rounded-lg border border-line bg-white p-6">
           <h2 className="text-lg font-semibold">Business details</h2>
           <div className="mt-5 flex flex-col gap-5">
+            <LogoField url={values.logoUrl} onChange={(logoUrl) => change({ logoUrl })} />
+
             <Field id="profile-name" label="Business name" error={errors.name}>
               <input
                 {...control("profile-name", errors.name)}
@@ -451,6 +461,64 @@ function ProfileForm({
         </p>
       </div>
     </form>
+  );
+}
+
+// The logo uploads as soon as it's picked; Save changes stores it.
+function LogoField({ url, onChange }: { url: string | null; onChange: (url: string | null) => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  const [percent, setPercent] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function pick(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = ""; // so picking the same file again still fires
+    if (!file) return;
+    if (!logoTypes.includes(file.type)) return setError("Choose a JPG, PNG or WebP image.");
+    if (file.size > logoMaxBytes) return setError("Choose an image of 5 MB or less.");
+    setError(null);
+    setPercent(0);
+    try {
+      onChange(await uploadFile(file, { folder: "vendorLogos", onProgress: setPercent }));
+    } catch (err) {
+      setError(err instanceof UploadError ? err.message : "The upload failed. Try again.");
+    } finally {
+      setPercent(null);
+    }
+  }
+
+  return (
+    <div role="group" aria-labelledby="profile-logo-label">
+      <p id="profile-logo-label" className="text-sm font-medium">
+        Logo
+      </p>
+      <div className="mt-2 flex flex-wrap items-center gap-4">
+        {url ? (
+          // eslint-disable-next-line @next/next/no-img-element -- an uploaded file on another host
+          <img src={url} alt="Business logo" className="size-16 shrink-0 rounded-md border border-line object-cover" />
+        ) : (
+          <div aria-hidden className="size-16 shrink-0 rounded-md border border-dashed border-line bg-subtle" />
+        )}
+        <div className="flex flex-wrap gap-3">
+          <button type="button" disabled={percent !== null} onClick={() => input.current?.click()} className={buttonClass}>
+            {percent !== null ? `Uploading… ${percent}%` : url ? "Replace logo" : "Upload logo"}
+          </button>
+          {url && percent === null && (
+            <button type="button" onClick={() => onChange(null)} className={buttonClass}>
+              Remove
+            </button>
+          )}
+        </div>
+        <input ref={input} type="file" accept={logoTypes.join(",")} hidden onChange={pick} />
+      </div>
+      {error ? (
+        <p role="alert" className="mt-1.5 text-sm text-red-600">
+          {error}
+        </p>
+      ) : (
+        <p className="mt-1.5 text-sm text-muted">JPG, PNG or WebP, up to 5 MB. It shows in the sidebar and on your listing.</p>
+      )}
+    </div>
   );
 }
 

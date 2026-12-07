@@ -5,7 +5,7 @@ import { ChevronDown, Upload } from "lucide-react";
 import { errorMessage } from "@/lib/api/client";
 import { useSubmitDocument, type DocumentType } from "@/lib/api/verification";
 import { formatFileSize } from "@/lib/format";
-import { uploadFile, UploadError } from "@/lib/upload";
+import { uploadPrivateFile, UploadError } from "@/lib/upload";
 
 const documentTypes: { type: DocumentType; label: string; reference: string }[] = [
   { type: "BUSINESS_LICENSE", label: "Business license", reference: "Business registration number" },
@@ -58,9 +58,9 @@ export function UploadForm({
     if (!valid || busy || !file) return;
     setError(null);
     setUploadPercent(0);
-    let fileUrl: string;
+    let objectKey: string;
     try {
-      fileUrl = await uploadFile(file, { folder: "vendorDocuments", onProgress: setUploadPercent });
+      objectKey = await uploadPrivateFile(file, { folder: "vendorDocuments", onProgress: setUploadPercent });
     } catch (err) {
       setError(err instanceof UploadError ? err.message : "The upload failed. Try again.");
       return;
@@ -71,7 +71,7 @@ export function UploadForm({
       {
         branchId,
         type,
-        fileUrl,
+        objectKey,
         fileName: file.name,
         fileSizeBytes: file.size,
         registrationNumber: reference.trim() || undefined,

@@ -6,12 +6,18 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Info } from "lucide-react";
 import { control, Field, inputClass, Select } from "@/components/listing/form-controls";
-import { useProposeReschedule, useRescheduleOptions, type BookingDetail } from "@/lib/api/bookings";
+import {
+  useProposeReschedule,
+  useRescheduleOptions,
+  useStayRescheduleOptions,
+  type BookingDetail,
+  type Stay,
+} from "@/lib/api/bookings";
 import { errorMessage } from "@/lib/api/client";
 import { useMe } from "@/lib/api/me";
-import { formatDate, formatFullDate, formatMoney, formatShortDate } from "@/lib/format";
+import { formatDate, formatFullDate, formatLongDate, formatMoney, formatShortDate } from "@/lib/format";
 import { contactName, LoadBooking } from "./booking-details";
-import { addDays, bookingHref, firstName, guests } from "./status";
+import { addDays, bookingHref, firstName, guests, nights, rooms } from "./status";
 
 const card = "rounded-lg border border-line bg-white p-6";
 const buttonClass = "rounded-md border border-line bg-white px-4 py-2.5 text-[15px] font-medium hover:bg-subtle";
@@ -33,9 +39,7 @@ export function ReschedulePage() {
   return (
     <LoadBooking key={id} id={id}>
       {(booking) =>
-        booking.decision.allowedActions.includes("RESCHEDULE") ? (
-          <RescheduleForm booking={booking} />
-        ) : (
+        !booking.decision.allowedActions.includes("RESCHEDULE") ? (
           <>
             <h1 className="text-[30px] leading-none font-semibold">This booking can&apos;t be rescheduled</h1>
             <p className="mt-3 text-[15px] text-muted">
@@ -45,6 +49,10 @@ export function ReschedulePage() {
               Back to booking
             </Link>
           </>
+        ) : booking.stay ? (
+          <StayRescheduleForm booking={booking} stay={booking.stay} />
+        ) : (
+          <RescheduleForm booking={booking} />
         )
       }
     </LoadBooking>
@@ -302,32 +310,15 @@ function RescheduleForm({ booking }: { booking: BookingDetail }) {
               </div>
             </section>
 
-            <section className={card}>
-              <h2 className="text-lg font-semibold">Notify the guest</h2>
-              <label className="mt-5 flex items-center gap-3 text-[15px]">
-                <input
-                  type="checkbox"
-                  className="size-4 shrink-0 accent-brand"
-                  checked={notify}
-                  onChange={(e) => setNotify(e.target.checked)}
-                />
-                Send email and in-app notification
-              </label>
-              <div className="mt-5">
-                <Field id="message" label={`Message to ${name}`} error={errors.message}>
-                  <textarea
-                    {...control("message", errors.message)}
-                    rows={4}
-                    maxLength={1500}
-                    disabled={!notify}
-                    className={`${textareaClass} disabled:bg-subtle disabled:text-muted`}
-                    value={message}
-                    onChange={(e) => setEditedMessage(e.target.value)}
-                  />
-                </Field>
-              </div>
-              <p className="mt-5 text-sm text-muted">The new time is proposed to the guest before it is confirmed.</p>
-            </section>
+            <NotifyGuest
+              name={name}
+              notify={notify}
+              onNotify={setNotify}
+              message={message}
+              onMessage={setEditedMessage}
+              error={errors.message}
+              note="The new time is proposed to the guest before it is confirmed."
+            />
           </div>
 
           <div className="flex flex-col gap-5">
@@ -378,6 +369,286 @@ function RescheduleForm({ booking }: { booking: BookingDetail }) {
           <button
             type="submit"
             disabled={propose.isPending}
+            className="rounded-md bg-brand px-4 py-2.5 text-[15px] font-medium text-white hover:bg-brand/90 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {propose.isPending ? "Sending…" : "Send reschedule proposal"}
+          </button>
+        </div>
+      </form>
+    </>
+  );
+}
+
+function NotifyGuest({
+  name,
+  notify,
+  onNotify,
+  message,
+  onMessage,
+  error,
+  note,
+}: {
+  name: string;
+  notify: boolean;
+  onNotify: (notify: boolean) => void;
+  message: string;
+  onMessage: (message: string) => void;
+  error: string | undefined;
+  note: string;
+}) {
+  return (
+    <section className={card}>
+      <h2 className="text-lg font-semibold">Notify the guest</h2>
+      <label className="mt-5 flex items-center gap-3 text-[15px]">
+        <input
+          type="checkbox"
+          className="size-4 shrink-0 accent-brand"
+          checked={notify}
+          onChange={(e) => onNotify(e.target.checked)}
+        />
+        Send email and in-app notification
+      </label>
+      <div className="mt-5">
+        <Field id="message" label={`Message to ${name}`} error={error}>
+          <textarea
+            {...control("message", error)}
+            rows={4}
+            maxLength={1500}
+            disabled={!notify}
+            className={`${textareaClass} disabled:bg-subtle disabled:text-muted`}
+            value={message}
+            onChange={(e) => onMessage(e.target.value)}
+          />
+        </Field>
+      </div>
+      <p className="mt-5 text-sm text-muted">{note}</p>
+    </section>
+  );
+}
+
+const longestStay = 30; // nights offered after the check-in
+// ("2026-10-07", "2026-10-09") → 2
+const nightsBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
+
+// A hotel stay moves to new check-in and check-out dates; its room type and rooms stay the same.
+function StayRescheduleForm({ booking, stay }: { booking: BookingDetail; stay: Stay }) {
+  const router = useRouter();
+  const me = useMe();
+  const propose = useProposeReschedule(booking.id);
+  // A proposal already sent is the starting point for changing it.
+  const proposal = booking.pendingReschedule;
+  const [checkIn, setCheckIn] = useState(() => proposal?.proposedDate.slice(0, 10) ?? stay.checkInDate);
+  const [checkOut, setCheckOut] = useState(
+    () => proposal?.proposedCheckOutDate?.slice(0, 10) ?? stay.checkOutDate,
+  );
+  const [reason, setReason] = useState(() => proposal?.reason ?? "");
+  const [notify, setNotify] = useState(() => proposal?.notifyGuest ?? true);
+  // null = follow the chosen dates; set once the vendor edits the message.
+  const [editedMessage, setEditedMessage] = useState<string | null>(() => proposal?.message ?? null);
+  const [errors, setErrors] = useState<Errors & { dates?: string }>({});
+
+  const options = useStayRescheduleOptions(booking.id, checkIn, checkOut);
+  // While other dates load, the last answer stays up but can't be acted on.
+  const current = options.data && !options.isPlaceholderData ? options.data : null;
+  const length = nightsBetween(checkIn, checkOut);
+  const name = firstName(contactName(booking));
+  const message =
+    editedMessage ??
+    `Hi ${name}, we can host you from ${formatShortDate(checkIn)} to ${formatShortDate(checkOut)} (${nights(length)}). Please confirm the new dates.`;
+
+  const checkInDays = [...new Set([...Array.from({ length: bookableDays }, (_, i) => addDays(me.today, i)), checkIn])].sort();
+  const checkOutDays = [
+    ...new Set([...Array.from({ length: longestStay }, (_, i) => addDays(checkIn, i + 1)), checkOut]),
+  ].sort();
+  const unchanged = checkIn === stay.checkInDate && checkOut === stay.checkOutDate;
+
+  function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const found: typeof errors = {};
+    if (unchanged) found.dates = "Choose new dates.";
+    if (notify && !message.trim()) found.message = `Enter a message to ${name}.`;
+    // Render the errors now, so focus can move to the first one.
+    flushSync(() => setErrors(found));
+    if (Object.keys(found).length > 0) {
+      e.currentTarget.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+      return;
+    }
+    propose.mutate(
+      {
+        date: checkIn,
+        checkOutDate: checkOut,
+        startTime: booking.reservation.startTime,
+        reason: reason.trim() || undefined,
+        notifyGuest: notify,
+        message: notify ? message.trim() : undefined,
+      },
+      { onSuccess: () => router.push(bookingHref(booking)) },
+    );
+  }
+
+  return (
+    <>
+      <div className="flex flex-col items-start gap-4 sm:flex-row sm:justify-between">
+        <div className="min-w-0">
+          <h1 className="text-[30px] leading-none font-semibold">Reschedule Stay</h1>
+          <p className="mt-3 text-[15px] text-muted">
+            {booking.reference} · {booking.guestName} · {rooms(stay)}
+          </p>
+        </div>
+        <Link href={bookingHref(booking)} className={`shrink-0 ${buttonClass}`}>
+          Back to booking
+        </Link>
+      </div>
+
+      <form noValidate onSubmit={handleSubmit} className="mt-6">
+        {/* Two columns from xl: below that the nights list needs the full width. */}
+        <div className="grid items-start gap-5 xl:grid-cols-[1fr_360px]">
+          <div className="flex min-w-0 flex-col gap-5">
+            <section className={card}>
+              <h2 className="text-lg font-semibold">Choose new dates</h2>
+              <div className="mt-5 flex flex-col gap-5">
+                <div className="grid gap-5 sm:grid-cols-2">
+                  <Field id="check-in" label="Check-in" error={errors.dates}>
+                    <Select
+                      {...control("check-in", errors.dates)}
+                      value={checkIn}
+                      onChange={(e) => {
+                        const next = e.target.value;
+                        // Keep the length of stay.
+                        setCheckOut(addDays(next, length));
+                        setCheckIn(next);
+                        setErrors((x) => ({ ...x, dates: undefined }));
+                      }}
+                    >
+                      {checkInDays.map((d) => (
+                        <option key={d} value={d}>
+                          {formatFullDate(d)}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                  <Field id="check-out" label="Check-out">
+                    <Select
+                      id="check-out"
+                      value={checkOut}
+                      onChange={(e) => {
+                        setCheckOut(e.target.value);
+                        setErrors((x) => ({ ...x, dates: undefined }));
+                      }}
+                    >
+                      {checkOutDays.map((d) => (
+                        <option key={d} value={d}>
+                          {formatFullDate(d)} · {nights(nightsBetween(checkIn, d))}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                </div>
+
+                {options.isError ? (
+                  <div role="alert">
+                    <p className="text-[15px]">{errorMessage(options.error, "We couldn't check the rooms.")}</p>
+                    <button type="button" onClick={() => options.refetch()} className={`mt-3 ${buttonClass}`}>
+                      Try again
+                    </button>
+                  </div>
+                ) : !options.data ? (
+                  <p role="status" className="text-[15px] text-muted">
+                    Checking the rooms…
+                  </p>
+                ) : (
+                  <div aria-live="polite">
+                    <p
+                      className={`text-sm font-medium ${options.data.availability.available ? "text-success" : "text-warning"}`}
+                    >
+                      {options.data.availability.available
+                        ? options.data.availability.headline
+                        : `${options.data.availability.headline}. ${options.data.availability.message}`}
+                    </p>
+                    <p id="nights-label" className="mt-5 text-sm font-medium">
+                      {options.data.roomType} free each night · {stay.rooms} needed
+                    </p>
+                    <ul aria-labelledby="nights-label" className="mt-3 flex flex-col gap-2 text-[15px]">
+                      {options.data.nightly.map((n) => (
+                        <li key={n.date} className="flex justify-between gap-4 rounded-md border border-line px-4 py-2.5">
+                          <span>{formatFullDate(n.date)}</span>
+                          <span className={n.fits ? "" : "font-medium text-warning"}>
+                            {n.blocked ? "Blocked" : `${n.roomsAvailable} free`}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                <Field id="reason" label="Reason for rescheduling">
+                  <textarea
+                    id="reason"
+                    rows={3}
+                    maxLength={500}
+                    className={textareaClass}
+                    value={reason}
+                    onChange={(e) => setReason(e.target.value)}
+                  />
+                </Field>
+              </div>
+            </section>
+
+            <NotifyGuest
+              name={name}
+              notify={notify}
+              onNotify={setNotify}
+              message={message}
+              onMessage={setEditedMessage}
+              error={errors.message}
+              note="The new dates are proposed to the guest before they are confirmed."
+            />
+          </div>
+
+          <div className="flex flex-col gap-5">
+            <section className={card}>
+              <h2 className="text-lg font-semibold">Current stay</h2>
+              <div className="mt-5 flex flex-col gap-4 text-[15px]">
+                <p>Check-in: {formatLongDate(stay.checkInDate)}</p>
+                <p>Check-out: {formatLongDate(stay.checkOutDate)}</p>
+                <p>Length: {nights(stay.nights)}</p>
+                <p>Rooms: {rooms(stay)}</p>
+                <p>Value: {formatMoney(booking.totalAmount, booking.currency)}</p>
+              </div>
+            </section>
+
+            <section className={card}>
+              <h2 className="text-lg font-semibold">Proposed stay</h2>
+              <div aria-live="polite" className="mt-5 flex flex-col gap-4 text-[15px]">
+                <p>Check-in: {formatLongDate(checkIn)}</p>
+                <p>Check-out: {formatLongDate(checkOut)}</p>
+                <p>Length: {nights(length)}</p>
+                {/* The backend keeps the booking's items, so the price doesn't move. */}
+                <p>Price change: {formatMoney(0, booking.currency)}</p>
+              </div>
+              <div className="mt-5 flex gap-3 rounded-md bg-brand-soft p-4 text-sm">
+                <Info className="mt-0.5 size-4 shrink-0 text-brand" aria-hidden />
+                <p>
+                  The existing {booking.status === "REQUESTED" ? "request" : "booking"} remains unchanged until {name}{" "}
+                  accepts the new dates.
+                </p>
+              </div>
+            </section>
+          </div>
+        </div>
+
+        {propose.error && (
+          <p role="alert" className="mt-6 text-right text-sm text-red-600">
+            {errorMessage(propose.error, "We couldn't send the proposal. Try again.")}
+          </p>
+        )}
+        <div className="mt-6 flex flex-wrap justify-end gap-3">
+          <Link href={bookingHref(booking)} className={buttonClass}>
+            Cancel
+          </Link>
+          <button
+            type="submit"
+            disabled={propose.isPending || !current?.availability.available}
             className="rounded-md bg-brand px-4 py-2.5 text-[15px] font-medium text-white hover:bg-brand/90 disabled:cursor-not-allowed disabled:opacity-60"
           >
             {propose.isPending ? "Sending…" : "Send reschedule proposal"}

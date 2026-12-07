@@ -4,6 +4,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { saveFile } from "@/lib/csv";
 import type { Pagination, PaymentStatus } from "./bookings";
 import { api } from "./client";
+import { signedLinkRefresh, type FileLink, type NewFile } from "./files";
 
 // Shapes from BRDRS-BACKEND vendorPaymentService. Dates are "YYYY-MM-DD" in the vendor's time
 // zone, date-times are ISO, money is a plain number in `currency`.
@@ -218,7 +219,7 @@ export type PayoutSettings = {
 };
 
 export type PayoutAccountInput =
-  | { method: "BANK"; bankName: string; accountHolder: string; accountNumber: string }
+  | { method: "BANK"; bankName: string; bankCode?: string; accountHolder: string; accountNumber: string }
   | { method: "MOBILE_MONEY"; mobileProvider: string; walletPhone: string; accountHolder: string };
 
 const settingsKey = ["payments", "payout-settings"];
@@ -239,6 +240,31 @@ export function useSaveSchedule() {
       queryClient.setQueryData(settingsKey, settings);
       return queryClient.invalidateQueries({ queryKey: ["payments", "payouts"] });
     },
+  });
+}
+
+// Nigerian banks from the payment provider. An NGN bank account needs one of these codes.
+export type Bank = { name: string; code: string };
+
+export function useBanks() {
+  return useQuery({
+    queryKey: ["payments", "banks"],
+    queryFn: () => api.get<Bank[]>("/vendor/payments/banks"),
+    staleTime: Infinity,
+  });
+}
+
+// The name the bank holds for a 10-digit NGN account number. Saving stores this name, not a typed one.
+export function useAccountName(bankCode: string, accountNumber: string) {
+  return useQuery({
+    queryKey: ["payments", "account-name", bankCode, accountNumber],
+    queryFn: () =>
+      api.post<{ accountName: string; bankCode: string; accountNumber: string }>(
+        "/vendor/payments/payout-accounts/verify",
+        { bankCode, accountNumber },
+      ),
+    enabled: !!bankCode && /^\d{10}$/.test(accountNumber),
+    staleTime: Infinity,
   });
 }
 
@@ -306,8 +332,6 @@ export type CaseRow = {
   respondBy: string | null; // date-time, disputes only
 };
 
-export type Evidence = { name: string; url: string };
-
 type CaseBase = CaseRow & {
   booking: { id: string; reference: string; date: string };
   transaction: { id: string; reference: string; gross: number; refunded: number; status: PaymentStatus };
@@ -333,14 +357,19 @@ export type CaseDetail =
         heldAmount: number;
         banner: string; // "NGN 21,600 net is held while this case is open."
         response: string | null;
-        evidence: Evidence[];
+        evidence: FileLink[];
         canRespond: boolean; // waiting for a response, before the deadline
       };
     });
 
 export type CaseList = { cases: CaseRow[]; pagination: Pagination };
 
-export function useCases(params: { filter: "all" | "open" | "closed"; page: number; limit: number }) {
+export function useCases(params: {
+  filter: "all" | "open" | "closed";
+  branchId?: string; // every branch the user can see when left out
+  page: number;
+  limit: number;
+}) {
   return useQuery({
     queryKey: ["payments", "cases", params],
     queryFn: () => api.get<CaseList>("/vendor/payments/cases", { query: params }),
@@ -352,14 +381,15 @@ export function useCase(id: string) {
   return useQuery({
     queryKey: ["payments", "case", id],
     queryFn: () => api.get<CaseDetail>(`/vendor/payments/cases/${id}`),
+    refetchInterval: signedLinkRefresh,
   });
 }
 
 export type CaseAction =
   | { action: "refund"; body: { amount: number; reason?: string } }
   | { action: "decline-refund"; body: { reason: string } }
-  | { action: "response"; body: { response: string; evidence?: Evidence[] } }
-  | { action: "evidence"; body: { evidence: Evidence[] } } // an open dispute, up to 20 files in all
+  | { action: "response"; body: { response: string; evidence?: NewFile[] } }
+  | { action: "evidence"; body: { evidence: NewFile[] } } // an open dispute, up to 20 files in all
   | { action: "accept-dispute"; body?: undefined };
 
 // A decision changes the case, the transaction, any pending payout and the overview.

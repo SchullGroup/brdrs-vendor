@@ -94,7 +94,6 @@ function NotificationsForm({
   const [email, setEmail] = useState(settings.delivery.email ?? "");
   const [phone, setPhone] = useState(settings.delivery.smsPhone ?? "");
   const [timeZone, setTimeZone] = useState(settings.delivery.timeZone);
-  const [urgent, setUrgent] = useState(settings.delivery.urgentAlertsImmediate);
   const [errors, setErrors] = useState<Errors>({});
   // A saved time zone stays in the list even when it isn't one of ours.
   const zones = timeZones.some((tz) => tz.id === timeZone) ? timeZones : [{ id: timeZone, label: timeZone }, ...timeZones];
@@ -131,7 +130,7 @@ function NotificationsForm({
     save.mutate(
       {
         events: Object.fromEntries(events.map((event) => [event.key, event.channels])),
-        delivery: { email: address || null, smsPhone: number || null, timeZone, urgentAlertsImmediate: urgent },
+        delivery: { email: address || null, smsPhone: number || null, timeZone },
       },
       { onSuccess: onSaved },
     );
@@ -232,12 +231,6 @@ function NotificationsForm({
               </Select>
             </Field>
           </div>
-          <div className="mt-5 flex items-center justify-between gap-4">
-            <span id="urgent-alerts" className="text-[15px]">
-              Send urgent booking alerts immediately
-            </span>
-            <Switch labelledBy="urgent-alerts" checked={urgent} onChange={() => edit(setUrgent)(!urgent)} />
-          </div>
           <p className="mt-5 text-sm text-muted">{settings.notes.schedule}</p>
         </section>
       </div>
@@ -247,12 +240,10 @@ function NotificationsForm({
 
 function Switch({
   label,
-  labelledBy,
   checked,
   onChange,
 }: {
-  label?: string;
-  labelledBy?: string;
+  label: string;
   checked: boolean;
   onChange: () => void;
 }) {
@@ -262,7 +253,6 @@ function Switch({
       role="switch"
       aria-checked={checked}
       aria-label={label}
-      aria-labelledby={labelledBy}
       onClick={onChange}
       className={`relative h-6 w-10 shrink-0 rounded-full align-middle transition-colors ${checked ? "bg-brand" : "bg-line"}`}
     >
