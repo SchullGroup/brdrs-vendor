@@ -7,8 +7,8 @@ import { Check, Store, Users, type LucideIcon } from "lucide-react";
 // The organizer app (BRDRS-Organizer). Its home page sends anyone signed out to its sign-in page.
 const organizerLoginUrl = process.env.NEXT_PUBLIC_ORGANIZER_LOGIN_URL || "https://brdrs-organizer.vercel.app";
 
-// MOCK: BRDRS hasn't given the partner sign-up URL yet.
-export const partnerSignupUrl = "#";
+// Where a business applies to sell on BRDRS.
+export const partnerSignupUrl = process.env.NEXT_PUBLIC_VENDOR_SIGNUP || "https://brdrs.io/register-business";
 
 type AccountType = "vendor" | "organizer";
 
