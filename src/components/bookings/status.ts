@@ -1,4 +1,4 @@
-import type { BookingListItem, BookingStatus, PaymentStatus } from "@/lib/api/bookings";
+import type { BookingListItem, BookingStatus, PaymentStatus, Stay } from "@/lib/api/bookings";
 
 // Group Trip bookings have their own page (screen 14).
 export const bookingHref = (b: Pick<BookingListItem, "id" | "type">) =>
@@ -34,6 +34,11 @@ export const paymentStatusLabel: Record<PaymentStatus, string> = {
 };
 
 export const guests = (n: number) => `${n} ${n === 1 ? "guest" : "guests"}`;
+export const nights = (n: number) => `${n} ${n === 1 ? "night" : "nights"}`;
+
+// A stay's rooms: "2 × Deluxe king", or "2 rooms" once the room type is gone.
+export const rooms = ({ rooms, roomType }: Stay) =>
+  roomType ? `${rooms} × ${roomType}` : `${rooms} ${rooms === 1 ? "room" : "rooms"}`;
 
 // ("2026-10-07", 3) → "2026-10-10"
 export function addDays(date: string, days: number) {

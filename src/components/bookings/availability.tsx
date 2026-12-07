@@ -10,6 +10,7 @@ import {
   useAddDateBlock,
   useAvailability,
   useDayCapacity,
+  useRoomNight,
   useInventory,
   useRemoveDateBlock,
   useSaveAvailability,
@@ -650,6 +651,84 @@ function DayCapacity({ branchId, note }: { branchId: string | undefined; note: s
   );
 }
 
+// Rooms per room type on one night, like DayCapacity for a restaurant's slots.
+function RoomNight({ branchId }: { branchId: string | undefined }) {
+  const { today } = useMe();
+  const [offset, setOffset] = useState(0);
+  const date = addDays(today, offset);
+  const night = useRoomNight(branchId, date);
+  const rooms = night.data ?? [];
+
+  return (
+    <section className={card}>
+      <div className="flex items-center justify-between gap-3">
+        <h2 aria-live="polite" className="text-lg font-semibold">
+          Night of {formatFullDate(date)}
+        </h2>
+        <div className="flex shrink-0 rounded-md border border-line">
+          <button
+            type="button"
+            aria-label="Previous night"
+            onClick={() => setOffset((n) => n - 1)}
+            className="rounded-l-md p-2 hover:bg-subtle"
+          >
+            <ChevronLeft className="size-4" aria-hidden />
+          </button>
+          <button
+            type="button"
+            aria-label="Next night"
+            onClick={() => setOffset((n) => n + 1)}
+            className="rounded-r-md border-l border-line p-2 hover:bg-subtle"
+          >
+            <ChevronRight className="size-4" aria-hidden />
+          </button>
+        </div>
+      </div>
+
+      {night.isError ? (
+        <div role="alert" className="mt-5">
+          <p className="text-[15px]">{errorMessage(night.error, "We couldn't load this night.")}</p>
+          <button type="button" onClick={() => night.refetch()} className={`mt-3 ${buttonClass}`}>
+            Try again
+          </button>
+        </div>
+      ) : !night.data ? (
+        <p role="status" className="mt-5 text-[15px] text-muted">
+          Loading…
+        </p>
+      ) : rooms.length === 0 ? (
+        <p className="mt-5 rounded-md border border-line p-4 text-[15px] text-muted">No room types yet.</p>
+      ) : (
+        <div className={`mt-5 overflow-hidden rounded-md border border-line ${night.isPlaceholderData ? "opacity-60" : ""}`}>
+          <table className="w-full text-left text-[15px]">
+            <thead className="bg-subtle text-[13px] text-muted">
+              <tr>
+                <th className={headCell}>Room type</th>
+                <th className={headCell}>Booked</th>
+                <th className={headCell}>Free</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rooms.map((room) => (
+                <tr key={room.offeringId} className="border-t border-line">
+                  <td className="px-4 py-[18px] break-words">{room.name}</td>
+                  <td className="px-4 py-[18px] whitespace-nowrap">
+                    {room.booked} / {room.roomsAvailable ?? 0}
+                  </td>
+                  <td className={`px-4 py-[18px] whitespace-nowrap ${room.blocked ? "text-warning" : ""}`}>
+                    {room.blocked ? "Blocked" : room.available}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p className="mt-5 text-sm text-muted">Confirmed stays only: a request holds no room until you accept it.</p>
+    </section>
+  );
+}
+
 // One room type or tour package being edited. Hotels: rooms available and guests per room (second).
 // Tours: guests per departure and departure times (times, "HH:mm", "" for one not picked yet).
 type InventoryRow = { offeringId: string; name: string; count: string; second: string; times: string[] };
@@ -796,11 +875,14 @@ function InventoryPage({ type }: { type: "HOTEL" | "TOUR" }) {
               <BlockDates branchId={branchId} blocks={inventory.data.blocks} />
             </Editable>
           </div>
-          <section className={card}>
-            <h2 className="text-lg font-semibold">How this works</h2>
-            <p className="mt-5 text-[15px]">{words.about}</p>
-            <p className="mt-4 text-sm text-muted">Blocked dates apply to the whole branch.</p>
-          </section>
+          <div className="flex flex-col gap-5">
+            {type === "HOTEL" && <RoomNight branchId={branchId} />}
+            <section className={card}>
+              <h2 className="text-lg font-semibold">How this works</h2>
+              <p className="mt-5 text-[15px]">{words.about}</p>
+              <p className="mt-4 text-sm text-muted">Blocked dates apply to the whole branch.</p>
+            </section>
+          </div>
         </div>
       )}
     </>

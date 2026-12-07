@@ -3,6 +3,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Pagination } from "./bookings";
 import { api } from "./client";
+import { signedLinkRefresh, type FileLink, type NewFile } from "./files";
 
 // Shapes from BRDRS-BACKEND vendorSettingsService.
 
@@ -17,7 +18,6 @@ export type NotificationSettings = {
     email: string | null; // where email alerts go; the sign-in email unless changed
     smsPhone: string | null; // "+2348005550142"
     timeZone: string;
-    urgentAlertsImmediate: boolean;
   };
   notes: { delivery: string; schedule: string; sms: string };
 };
@@ -86,8 +86,6 @@ export type SupportOverview = {
   recentRequests: SupportRequestRow[];
 };
 
-export type Attachment = { name: string; url: string; sizeBytes?: number };
-
 export type SupportRequest = SupportRequestRow & {
   resolvedAt: string | null;
   messages: {
@@ -95,7 +93,7 @@ export type SupportRequest = SupportRequestRow & {
     authorType: "VENDOR" | "SUPPORT";
     authorName: string;
     body: string;
-    attachments: Attachment[];
+    attachments: FileLink[];
     createdAt: string;
   }[]; // oldest first
 };
@@ -123,6 +121,7 @@ export function useSupportRequest(id: string) {
   return useQuery({
     queryKey: ["support", "request", id],
     queryFn: () => api.get<SupportRequest>(`/vendor/support/requests/${id}`),
+    refetchInterval: signedLinkRefresh,
   });
 }
 
@@ -131,7 +130,7 @@ export type SupportRequestInput = {
   relatedRef?: string;
   subject: string;
   message: string;
-  attachments?: Attachment[];
+  attachments?: NewFile[];
 };
 
 export function useCreateSupportRequest() {

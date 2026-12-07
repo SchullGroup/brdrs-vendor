@@ -4,9 +4,10 @@ import { useRef, useState } from "react";
 import Link from "next/link";
 import { CircleAlert, Upload, X } from "lucide-react";
 import { AmountInput, Field, Select, control, inputClass } from "@/components/listing/form-controls";
+import { FileLink } from "@/components/file-link";
 import { ViewOnlyNote } from "@/components/shell/access";
 import { errorMessage } from "@/lib/api/client";
-import { useCan } from "@/lib/api/me";
+import { useCan, useCurrentBranch } from "@/lib/api/me";
 import {
   useCase,
   useCaseAction,
@@ -16,7 +17,7 @@ import {
   type CaseStatus,
 } from "@/lib/api/payments";
 import { formatDate, formatFileSize, formatMoney } from "@/lib/format";
-import { uploadFile, UploadError } from "@/lib/upload";
+import { uploadPrivateFile, UploadError } from "@/lib/upload";
 
 const card = "rounded-lg border border-line bg-white p-4 sm:p-6";
 const buttonClass =
@@ -42,10 +43,11 @@ const statusTextClass: Record<CaseStatus, string> = {
 };
 
 export function RefundsDisputes() {
+  const branchId = useCurrentBranch()?.id;
   const [page, setPage] = useState(1);
-  const list = useCases({ filter: "all", page, limit: pageSize });
+  const list = useCases({ filter: "all", branchId, page, limit: pageSize });
   // Every open case gets a panel, wherever it falls in the list.
-  const open = useCases({ filter: "open", page: 1, limit: 100 });
+  const open = useCases({ filter: "open", branchId, page: 1, limit: 100 });
   // A case decided on this visit keeps its panel, showing the outcome, until the vendor leaves the page.
   const [decidedIds, setDecidedIds] = useState<string[]>([]);
 
@@ -422,7 +424,7 @@ function DisputeDecision({
     let evidence;
     try {
       evidence = await Promise.all(
-        files.map(async (f) => ({ name: f.name, url: await uploadFile(f, { folder: "vendorDisputes" }) })),
+        files.map(async (f) => ({ name: f.name, objectKey: await uploadPrivateFile(f, { folder: "vendorDisputes" }) })),
       );
     } catch (err) {
       setFileError(err instanceof UploadError ? err.message : "The upload failed. Try again.");
@@ -467,11 +469,9 @@ function DisputeDecision({
               <p className="mt-2">None attached</p>
             ) : (
               <ul className="mt-2 flex flex-col gap-1">
-                {d.evidence.map((f) => (
-                  <li key={f.url}>
-                    <a href={f.url} target="_blank" rel="noreferrer" className="text-brand hover:underline">
-                      {f.name}
-                    </a>
+                {d.evidence.map((f, i) => (
+                  <li key={i}>
+                    <FileLink file={f} />
                   </li>
                 ))}
               </ul>
@@ -618,7 +618,7 @@ function AddEvidence({ dispute }: { dispute: Extract<CaseDetail, { kind: "DISPUT
     let evidence;
     try {
       evidence = await Promise.all(
-        picked.map(async (f) => ({ name: f.name, url: await uploadFile(f, { folder: "vendorDisputes" }) })),
+        picked.map(async (f) => ({ name: f.name, objectKey: await uploadPrivateFile(f, { folder: "vendorDisputes" }) })),
       );
     } catch (err) {
       setError(err instanceof UploadError ? err.message : "The upload failed. Try again.");

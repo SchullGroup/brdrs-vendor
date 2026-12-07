@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Download, Paperclip, X } from "lucide-react";
 import { at } from "@/components/bookings/status";
+import { FileLink } from "@/components/file-link";
 import { control, Field, inputClass, Select } from "@/components/listing/form-controls";
 import { errorMessage } from "@/lib/api/client";
 import { useMe } from "@/lib/api/me";
@@ -19,7 +20,7 @@ import {
   type SupportTopic,
 } from "@/lib/api/settings";
 import { formatDate, formatFileSize } from "@/lib/format";
-import { uploadFile, UploadError } from "@/lib/upload";
+import { uploadPrivateFile, UploadError } from "@/lib/upload";
 
 const card = "rounded-lg border border-line bg-white p-4 sm:p-6";
 const buttonClass =
@@ -69,12 +70,7 @@ export function Support() {
 
   return (
     <>
-      <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <h1 className="text-[30px] leading-none font-semibold">Support &amp; Agreement</h1>
-        <button type="button" onClick={focusForm} className={buttonClass}>
-          Contact vendor
-        </button>
-      </div>
+      <h1 className="text-[30px] leading-none font-semibold">Support &amp; Agreement</h1>
 
       {/* Two columns from xl: below that the request form needs the full width. */}
       <div className="mt-6 grid items-start gap-5 xl:grid-cols-[1fr_400px]">
@@ -108,7 +104,7 @@ function ContactCard({ overview }: { overview: ReturnType<typeof useSupportOverv
   const contact = overview.data?.contact;
   return (
     <section className={card}>
-      <h2 className="text-lg font-semibold">Contact vendor success</h2>
+      <h2 className="text-lg font-semibold">Contact support team</h2>
       {overview.isError ? (
         <div role="alert" className="mt-5">
           <p className="text-[15px]">{errorMessage(overview.error, "We couldn't load the support details.")}</p>
@@ -215,7 +211,9 @@ function SupportRequestForm({
     if (file) {
       setUploading(true);
       try {
-        attachments = [{ name: file.name, url: await uploadFile(file, { folder: "vendorSupport" }), sizeBytes: file.size }];
+        attachments = [
+          { name: file.name, objectKey: await uploadPrivateFile(file, { folder: "vendorSupport" }), sizeBytes: file.size },
+        ];
       } catch (err) {
         setFileError(err instanceof UploadError ? err.message : "The upload failed. Try again.");
         return;
@@ -341,7 +339,7 @@ function SupportRequestForm({
             {uploading ? "Uploading…" : create.isPending ? "Sending…" : "Send request"}
           </button>
           <p role="status" className="text-sm text-success">
-            {sent && `Request ${sent} sent. Replies from vendor success appear in its conversation.`}
+            {sent && `Request ${sent} sent. Replies from the support team appear in its conversation.`}
           </p>
         </div>
       </form>
@@ -532,11 +530,9 @@ function Conversation({ id, onClose }: { id: string; onClose: () => void }) {
                 <p className="mt-2 text-[15px] leading-relaxed whitespace-pre-line">{m.body}</p>
                 {m.attachments.length > 0 && (
                   <ul className="mt-2 flex flex-col gap-1 text-sm">
-                    {m.attachments.map((a) => (
-                      <li key={a.url}>
-                        <a href={a.url} target="_blank" rel="noreferrer" className="text-brand hover:underline">
-                          {a.name}
-                        </a>
+                    {m.attachments.map((a, i) => (
+                      <li key={i}>
+                        <FileLink file={a} />
                       </li>
                     ))}
                   </ul>

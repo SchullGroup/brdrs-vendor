@@ -7,6 +7,8 @@ import { errorMessage } from "@/lib/api/client";
 import { useMe } from "@/lib/api/me";
 import {
   nextPayoutDate,
+  useAccountName,
+  useBanks,
   usePayoutSettings,
   useSavePayoutAccount,
   useSaveSchedule,
@@ -356,7 +358,7 @@ function Verification({ account }: { account: PayoutAccount }) {
   );
 }
 
-type BankInput = { bankName: string; accountHolder: string; accountNumber: string };
+type BankInput = { bankName: string; bankCode?: string; accountHolder: string; accountNumber: string };
 type BankErrors = Partial<Record<"bank" | "holder" | "accountNumber", string>>;
 
 function BankAccountForm({
@@ -374,25 +376,41 @@ function BankAccountForm({
 }) {
   const account = settings.accounts.find((a) => a.currency === currency);
   const bankAccount = account?.method === "BANK" ? account : undefined;
-  const [bank, setBank] = useState(bankAccount?.bankName ?? "");
+  // NGN accounts are Nigerian: the bank comes from the provider's list (by code) and the holder's
+  // name from the bank. Other currencies take a bank name and a typed holder.
+  const nigerian = currency === "NGN";
+  const banksQuery = useBanks();
+  const [bank, setBank] = useState((nigerian ? bankAccount?.bankCode : bankAccount?.bankName) ?? "");
   // A new account is likely in the same name as the NGN one.
   const ngnHolder = settings.accounts.find((a) => a.currency === "NGN")?.accountHolder;
   const [holder, setHolder] = useState(account?.accountHolder ?? ngnHolder ?? "");
   const [accountNumber, setAccountNumber] = useState("");
   const [errors, setErrors] = useState<BankErrors>({});
+  const digits = accountNumber.replace(/\s/g, "");
+  const lookup = useAccountName(nigerian ? bank : "", digits);
 
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = e.currentTarget;
-    const digits = accountNumber.replace(/\s/g, "");
     const found: BankErrors = {};
     if (!bank) found.bank = "Choose a bank.";
-    if (holder.trim().length < 2) found.holder = "Enter the account holder's name.";
-    if (!/^\d{6,20}$/.test(digits)) found.accountNumber = "Enter the full account number: 6 to 20 digits.";
+    if (nigerian) {
+      if (!/^\d{10}$/.test(digits)) found.accountNumber = "Enter the 10-digit account number.";
+    } else {
+      if (holder.trim().length < 2) found.holder = "Enter the account holder's name.";
+      if (!/^\d{6,20}$/.test(digits)) found.accountNumber = "Enter the full account number: 6 to 20 digits.";
+    }
     // Render the errors now, so focus can move to the first one.
     flushSync(() => setErrors(found));
     if (Object.keys(found).length > 0) return focusFirstError(form);
-    onSubmit({ bankName: bank, accountHolder: holder.trim(), accountNumber: digits });
+    if (nigerian) {
+      // No name yet: the status line says it's being looked up, or why it wasn't found.
+      if (!lookup.data) return;
+      const name = banksQuery.data?.find((b) => b.code === bank)?.name ?? bankAccount?.bankName ?? "";
+      onSubmit({ bankName: name, bankCode: bank, accountHolder: lookup.data.accountName, accountNumber: digits });
+    } else {
+      onSubmit({ bankName: bank, accountHolder: holder.trim(), accountNumber: digits });
+    }
   }
 
   return (
@@ -406,34 +424,55 @@ function BankAccountForm({
         <Select
           {...control("bank", errors.bank)}
           value={bank}
+          disabled={nigerian && !banksQuery.data}
           onChange={(e) => {
             setBank(e.target.value);
             onEdit();
           }}
         >
           <option value="" disabled>
-            Select bank
+            {nigerian && banksQuery.isPending ? "Loading banks…" : "Select bank"}
           </option>
-          {withSaved(banks, bankAccount?.bankName).map((b) => (
-            <option key={b} value={b}>
-              {b}
-            </option>
-          ))}
+          {nigerian
+            ? banksQuery.data?.map((b) => (
+                <option key={b.code} value={b.code}>
+                  {b.name}
+                </option>
+              ))
+            : withSaved(banks, bankAccount?.bankName).map((b) => (
+                <option key={b} value={b}>
+                  {b}
+                </option>
+              ))}
         </Select>
+        {nigerian && banksQuery.isError && (
+          <p role="alert" className="mt-1.5 text-sm text-red-600">
+            {errorMessage(banksQuery.error, "We couldn't load the list of banks.")}{" "}
+            <button type="button" onClick={() => banksQuery.refetch()} className="font-medium underline">
+              Try again
+            </button>
+          </p>
+        )}
+        {/* Accounts saved before the bank list have a name but no code. */}
+        {nigerian && bankAccount && !bankAccount.bankCode && !bank && (
+          <p className="mt-1.5 text-sm text-muted">Choose {bankAccount.bankName} from the list to save a change.</p>
+        )}
       </Field>
-      <Field id="account-holder" label="Account holder" error={errors.holder}>
-        <input
-          {...control("account-holder", errors.holder)}
-          className={inputClass}
-          autoComplete="organization"
-          maxLength={150}
-          value={holder}
-          onChange={(e) => {
-            setHolder(e.target.value);
-            onEdit();
-          }}
-        />
-      </Field>
+      {!nigerian && (
+        <Field id="account-holder" label="Account holder" error={errors.holder}>
+          <input
+            {...control("account-holder", errors.holder)}
+            className={inputClass}
+            autoComplete="organization"
+            maxLength={150}
+            value={holder}
+            onChange={(e) => {
+              setHolder(e.target.value);
+              onEdit();
+            }}
+          />
+        </Field>
+      )}
       <div className="grid gap-5 sm:grid-cols-2">
         <Field id="account-number" label="Account number" error={errors.accountNumber}>
           <input
@@ -441,7 +480,7 @@ function BankAccountForm({
             className={inputClass}
             inputMode="numeric"
             autoComplete="off"
-            maxLength={24} // 20 digits, with room for spaces
+            maxLength={nigerian ? 13 : 24} // the digits, with room for spaces
             placeholder={bankAccount?.accountNumberMasked ?? "Account number"}
             value={accountNumber}
             onChange={(e) => {
@@ -465,8 +504,27 @@ function BankAccountForm({
           </Select>
         </Field>
       </div>
+      {nigerian && <AccountName lookup={lookup} saved={bankAccount?.accountHolder} />}
       {bankAccount && <Verification account={bankAccount} />}
     </form>
+  );
+}
+
+// The NGN account's holder, as the bank has it. Shown once the bank and number are filled in.
+function AccountName({ lookup, saved }: { lookup: ReturnType<typeof useAccountName>; saved: string | undefined }) {
+  const text = lookup.data
+    ? `Account name: ${lookup.data.accountName}`
+    : lookup.fetchStatus === "fetching"
+      ? "Looking up the account name…"
+      : lookup.isError
+        ? errorMessage(lookup.error, "We couldn't find this account. Check the bank and number.")
+        : saved
+          ? `Account name: ${saved}`
+          : "The account name comes from your bank once you enter the number.";
+  return (
+    <p role="status" className={`text-[15px] ${lookup.isError ? "text-red-600" : lookup.data || saved ? "" : "text-muted"}`}>
+      {text}
+    </p>
   );
 }
 
