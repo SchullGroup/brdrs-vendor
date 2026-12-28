@@ -2,6 +2,8 @@
 
 import { useLayoutEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Upload } from "lucide-react";
+import { Failed, Group, Loaded, Tick } from "@/components/parts";
+import { Btn, Confirm, Notice, Page, Status } from "@/kit/kit";
 import { errorMessage } from "@/lib/api/client";
 import {
   useAddMedia,
@@ -17,10 +19,7 @@ import {
   type MediaItem,
 } from "@/lib/api/listing";
 import { uploadFile, UploadError } from "@/lib/upload";
-
-const buttonClass =
-  "rounded-md border border-line bg-white px-4 py-2.5 text-[15px] font-medium hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-60";
-const card = "rounded-lg border border-line bg-white p-6";
+import { inputClass } from "./form-controls";
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const MB = 1024 * 1024;
@@ -46,13 +45,13 @@ export function PhotosAmenities() {
     for (const file of files) {
       const video = limits.videoMimeTypes.includes(file.type);
       const photo = limits.photoMimeTypes.includes(file.type);
-      if (!video && !photo) errors.push(`${file.name}: choose a JPG, PNG or MP4 file.`);
+      if (!video && !photo) errors.push(`${file.name} isn’t a JPG, PNG or MP4.`);
       else if (photo && file.size > limits.photoMaxBytes)
-        errors.push(`${file.name}: photos can be up to ${limits.photoMaxBytes / MB} MB.`);
+        errors.push(`${file.name} is over ${limits.photoMaxBytes / MB} MB.`);
       else if (video && file.size > limits.videoMaxBytes)
-        errors.push(`${file.name}: videos can be up to ${limits.videoMaxBytes / MB} MB.`);
-      else if (video && hasVideo) errors.push(`${file.name}: you can add one video.`);
-      else if (total >= limits.maxItems) errors.push(`${file.name}: a listing can have up to ${limits.maxItems} photos and videos.`);
+        errors.push(`${file.name} is over ${limits.videoMaxBytes / MB} MB.`);
+      else if (video && hasVideo) errors.push(`${file.name}: there’s room for one video only.`);
+      else if (total >= limits.maxItems) errors.push(`${file.name}: you already have ${limits.maxItems}, which is the most you can show.`);
       else {
         if (video) hasVideo = true;
         total++;
@@ -87,20 +86,11 @@ export function PhotosAmenities() {
   const openPicker = () => fileInput.current?.click();
 
   return (
-    <>
-      <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <h1 className="text-[30px] leading-none font-semibold">Photos &amp; Amenities</h1>
-        <button
-          type="button"
-          disabled={!media.data}
-          onClick={openPicker}
-          className="flex items-center gap-2 rounded-md bg-brand px-4 py-2.5 text-[15px] font-medium text-white hover:bg-brand/90 disabled:cursor-not-allowed disabled:opacity-60"
-        >
-          <Upload className="size-4" aria-hidden />
-          Upload photos
-        </button>
-      </div>
-
+    <Page
+      title="Photos and facilities"
+      intro="The first photo sells the place. Use your own, taken in daylight if you can."
+      actions={<Btn disabled={!media.data} onClick={openPicker}><Upload aria-hidden />Add photos</Btn>}
+    >
       {/* Hidden; the buttons open it, so it's reachable by keyboard. */}
       <input
         ref={fileInput}
@@ -113,37 +103,16 @@ export function PhotosAmenities() {
           e.target.value = ""; // so picking the same file again still fires a change
         }}
       />
-
-      <section className={`mt-6 ${card}`}>
-        {media.isError ? (
-          <div role="alert">
-            <p className="text-[15px]">{errorMessage(media.error, "We couldn't load your photos.")}</p>
-            <button type="button" onClick={() => media.refetch()} className={`mt-4 ${buttonClass}`}>
-              Try again
-            </button>
-          </div>
-        ) : !media.data ? (
-          <p role="status" className="text-[15px] text-muted">
-            Loading photos…
-          </p>
-        ) : (
-          <Photos media={media.data} uploads={uploads} onFiles={addFiles} onChoose={openPicker} />
-        )}
-
-        {fileErrors.length > 0 && (
-          <div role="alert" className="mt-3 text-sm text-red-600">
-            <p>{plural(fileErrors.length, "file")} couldn&apos;t be added:</p>
-            <ul className="mt-1 list-disc pl-5">
-              {fileErrors.map((error) => (
-                <li key={error}>{error}</li>
-              ))}
-            </ul>
-          </div>
-        )}
-      </section>
-
+      {fileErrors.length > 0 && (
+        <Notice tone="bad" alert title={`We couldn’t add ${plural(fileErrors.length, "file")}`} actions={<Btn small kind="white" onClick={() => setFileErrors([])}>Got it</Btn>}>
+          {fileErrors.map((error) => <span key={error} className="block">{error}</span>)}
+        </Notice>
+      )}
+      <Loaded query={media} what="your photos">
+        {(data) => <Photos media={data} uploads={uploads} onFiles={addFiles} onChoose={openPicker} />}
+      </Loaded>
       <AmenitiesSection />
-    </>
+    </Page>
   );
 }
 
@@ -164,11 +133,12 @@ function Photos({
   const [dragging, setDragging] = useState<number | null>(null); // index of the tile being dragged
   const [editingId, setEditingId] = useState<string | null>(null); // the tile whose caption is open
   const [dropActive, setDropActive] = useState(false);
+  const [removing, setRemoving] = useState<MediaItem | null>(null);
 
   const items = media.items;
   const photoCount = items.filter((m) => m.type === "PHOTO").length;
   const videoCount = items.length - photoCount;
-  const error = reorder.error ?? setCover.error ?? remove.error;
+  const error = reorder.error ?? setCover.error;
   // Cover and remove wait for the answer; reordering shows straight away.
   const busyId = setCover.isPending ? setCover.variables : remove.isPending ? remove.variables : null;
 
@@ -179,19 +149,15 @@ function Photos({
     reorder.mutate(ids);
   }
 
-  return (
-    <>
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h2 className="text-lg font-semibold">Photos</h2>
-        <p className="text-[15px] font-medium text-brand">
-          {plural(photoCount, "photo")}
-          {videoCount > 0 && ` · ${plural(videoCount, "video")}`}
-          {items.length > 1 && " · Drag to reorder"}
-        </p>
-      </div>
+  const round = "grid size-11 cursor-pointer place-items-center rounded-full bg-black/60 text-white backdrop-blur-sm focus-visible:outline-3 focus-visible:outline-white [@media(hover:hover)]:hover:bg-black/80";
 
+  return (
+    <Group
+      title={`${plural(photoCount, "photo")}${videoCount > 0 ? ` and ${plural(videoCount, "video")}` : ""}`}
+      note={items.length > 1 ? "Drag them into order, or use the arrows. Changes save as you make them." : "Changes save as you make them."}
+    >
       {items.length + uploads.length > 0 && (
-        <ul className="mt-5 grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
+        <ul className="grid gap-x-5 gap-y-8 sm:grid-cols-2 xl:grid-cols-3">
           {items.map((item, i) => {
             const caption = captionOf(item);
             const busy = busyId === item.id;
@@ -213,107 +179,47 @@ function Photos({
                   if (dragging !== null) move(dragging, i);
                   setDragging(null);
                 }}
-                className={`group min-w-0 ${dragging === i || busy ? "opacity-50" : ""}`}
+                className={`min-w-0 transition-opacity ${dragging === i || busy ? "opacity-50" : ""}`}
               >
                 <div className="relative">
                   <MediaPreview item={item} />
-                  {/* Reordering without a mouse. Always shown on touch screens. */}
-                  <div className="absolute top-2 right-2 flex gap-1 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100">
-                    {i > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => move(i, i - 1)}
-                        className="grid size-8 place-items-center rounded-full bg-white/90 shadow-sm hover:bg-white"
-                      >
-                        <ChevronLeft className="size-4" aria-hidden />
-                        <span className="sr-only">Move {caption} earlier</span>
-                      </button>
-                    )}
-                    {i < items.length - 1 && (
-                      <button
-                        type="button"
-                        onClick={() => move(i, i + 1)}
-                        className="grid size-8 place-items-center rounded-full bg-white/90 shadow-sm hover:bg-white"
-                      >
-                        <ChevronRight className="size-4" aria-hidden />
-                        <span className="sr-only">Move {caption} later</span>
-                      </button>
-                    )}
+                  {item.isCover && <span className="absolute top-3 left-3"><Status tone="info">Cover</Status></span>}
+                  {/* Reordering without a mouse. */}
+                  <div className="absolute right-3 bottom-3 flex gap-1.5">
+                    {i > 0 && <button type="button" onClick={() => move(i, i - 1)} className={round} aria-label={`Move ${caption} earlier`}><ChevronLeft className="size-5" aria-hidden /></button>}
+                    {i < items.length - 1 && <button type="button" onClick={() => move(i, i + 1)} className={round} aria-label={`Move ${caption} later`}><ChevronRight className="size-5" aria-hidden /></button>}
                   </div>
                 </div>
                 {editingId === item.id ? (
                   <CaptionForm item={item} onDone={() => setEditingId(null)} />
                 ) : (
-                  <div className="mt-4 flex items-baseline justify-between gap-3">
-                    <p className="min-w-0 truncate text-sm font-medium">
-                      {caption}
-                      {item.isCover && " · Cover"}
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => setEditingId(item.id)}
-                      className="shrink-0 text-[13px] text-brand hover:underline"
-                    >
-                      Edit<span className="sr-only"> caption: {caption}</span>
-                    </button>
-                  </div>
+                  <>
+                    <p className={`mt-3 truncate font-semibold ${item.caption ? "" : "text-(--soft)"}`}>{item.caption ?? "No description yet"}</p>
+                    <div className="mt-1 flex flex-wrap gap-x-5 text-[15px] *:min-h-11">
+                      <button type="button" onClick={() => setEditingId(item.id)} className="k-link">Describe it<span className="sr-only">: {caption}</span></button>
+                      {!item.isCover && item.type === "PHOTO" && <button type="button" disabled={busyId !== null} onClick={() => setCover.mutate(item.id)} className="k-link disabled:opacity-60">Make it the cover<span className="sr-only">: {caption}</span></button>}
+                      <button type="button" disabled={busyId !== null} onClick={() => setRemoving(item)} className="k-link text-(--soft)! disabled:opacity-60">Remove<span className="sr-only"> {caption}</span></button>
+                    </div>
+                  </>
                 )}
-                <div className="mt-3 flex items-center justify-between gap-3 text-[13px]">
-                  {item.isCover ? (
-                    <span className="text-brand">Cover photo</span>
-                  ) : item.type === "PHOTO" ? (
-                    <button
-                      type="button"
-                      disabled={busyId !== null}
-                      onClick={() => setCover.mutate(item.id)}
-                      className="text-brand hover:underline disabled:opacity-60"
-                    >
-                      Set as cover<span className="sr-only">: {caption}</span>
-                    </button>
-                  ) : (
-                    <span />
-                  )}
-                  <button
-                    type="button"
-                    disabled={busyId !== null}
-                    onClick={() => remove.mutate(item.id)}
-                    className="text-muted hover:text-ink disabled:opacity-60"
-                  >
-                    {busy && remove.isPending ? "Removing…" : "Remove"}
-                    <span className="sr-only"> {caption}</span>
-                  </button>
-                </div>
               </li>
             );
           })}
           {uploads.map((u) => (
             <li key={u.key} className="min-w-0">
-              <div className="grid aspect-[3/2] w-full place-items-center rounded-md bg-subtle px-6">
-                <div className="w-full">
-                  <div
-                    role="progressbar"
-                    aria-label={`Uploading ${u.name}`}
-                    aria-valuenow={u.percent}
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    className="h-1.5 w-full overflow-hidden rounded-full bg-line"
-                  >
-                    <div className="h-full bg-brand transition-[width]" style={{ width: `${u.percent}%` }} />
-                  </div>
-                  <p className="mt-2 text-center text-[13px] text-muted">Uploading · {u.percent}%</p>
+              <div className="grid aspect-[3/2] w-full content-center gap-3 rounded-(--r) bg-(--raise) px-8">
+                <div role="progressbar" aria-label={`Uploading ${u.name}`} aria-valuenow={u.percent} aria-valuemin={0} aria-valuemax={100} className="h-2 overflow-hidden rounded-full bg-(--line-2)">
+                  <div className="h-full origin-left bg-(--blue) transition-transform" style={{ transform: `scaleX(${u.percent / 100})` }} />
                 </div>
+                <p className="text-center text-[15px] text-(--soft)">Uploading, {u.percent}%</p>
               </div>
-              <p className="mt-4 truncate text-sm font-medium">{u.name}</p>
+              <p className="mt-3 truncate font-semibold">{u.name}</p>
             </li>
           ))}
         </ul>
       )}
 
-      {error && (
-        <p role="alert" className="mt-4 text-sm text-red-600">
-          {errorMessage(error, "We couldn't update your photos. Try again.")}
-        </p>
-      )}
+      <div className="mt-5 empty:hidden"><Failed error={error} fallback="We couldn’t change your photos. Try again." /></div>
 
       <div
         onDragOver={(e) => {
@@ -327,26 +233,31 @@ function Photos({
           setDropActive(false);
           if (e.dataTransfer.files.length > 0) onFiles(e.dataTransfer.files);
         }}
-        className={`mt-5 flex flex-col gap-4 rounded-md border border-dashed p-5 sm:flex-row sm:items-center ${
-          dropActive ? "border-brand bg-brand-soft" : "border-line bg-subtle"
-        }`}
+        className={`mt-8 flex flex-col gap-4 rounded-(--r) border-2 border-dashed p-6 transition-colors sm:flex-row sm:items-center ${dropActive ? "border-(--ink) bg-(--tint)" : "border-(--line-2)"}`}
       >
-        <Upload className="hidden size-5 shrink-0 text-muted sm:block" aria-hidden />
         <div className="min-w-0 flex-1">
-          <p className="text-[15px] font-medium">Drop photos or a short video here</p>
-          <p className="mt-1 text-[13px] text-muted">
-            JPG, PNG or MP4 · Photos up to {media.limits.photoMaxBytes / MB} MB · Video up to{" "}
-            {media.limits.videoMaxBytes / MB} MB
-          </p>
+          <p className="font-semibold">Drop photos or one short video here</p>
+          <p className="text-[15px] text-(--soft)">JPG or PNG up to {media.limits.photoMaxBytes / MB} MB. MP4 up to {media.limits.videoMaxBytes / MB} MB.</p>
         </div>
-        <button type="button" onClick={onChoose} className={`self-start sm:self-auto ${buttonClass}`}>
-          Choose files
-        </button>
+        <div><Btn small kind="soft" onClick={onChoose}>Choose files</Btn></div>
       </div>
-      <p className="mt-4 text-sm text-muted">
-        Photo changes are saved as you make them. Save changes below applies amenities and discovery tags.
-      </p>
-    </>
+
+      <Confirm
+        open={!!removing}
+        onClose={() => {
+          remove.reset();
+          setRemoving(null);
+        }}
+        danger
+        title={`Remove this ${removing?.type === "VIDEO" ? "video" : "photo"}?`}
+        action="Remove"
+        busy={remove.isPending}
+        onConfirm={() => removing && remove.mutate(removing.id, { onSuccess: () => setRemoving(null) })}
+      >
+        <p>Guests stop seeing it straight away. You’d need to upload it again to bring it back.</p>
+        <div className="mt-3 empty:hidden"><Failed error={remove.error} fallback="We couldn’t remove it. Try again." /></div>
+      </Confirm>
+    </Group>
   );
 }
 
@@ -362,35 +273,25 @@ function CaptionForm({ item, onDone }: { item: MediaItem; onDone: () => void }) 
   }
 
   return (
-    <form onSubmit={handleSubmit} className="mt-4">
-      <label htmlFor={id} className="sr-only">
-        Caption
-      </label>
+    <form onSubmit={handleSubmit} className="mt-3 grid gap-3">
+      <label htmlFor={id} className="sr-only">What the photo shows</label>
       <input
         id={id}
         autoFocus
         maxLength={150}
-        placeholder="What the photo shows"
-        className="h-9 w-full rounded-md border border-line bg-white px-2.5 text-sm"
+        placeholder="The pool at sunset"
+        className={inputClass}
         value={caption}
         onChange={(e) => setCaption(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === "Escape") onDone();
         }}
       />
-      <div className="mt-2 flex gap-3 text-[13px]">
-        <button type="submit" disabled={update.isPending} className="font-medium text-brand hover:underline disabled:opacity-60">
-          {update.isPending ? "Saving…" : "Save"}
-        </button>
-        <button type="button" onClick={onDone} className="text-muted hover:text-ink">
-          Cancel
-        </button>
+      <Failed error={update.error} fallback="We couldn’t save that. Try again." />
+      <div className="k-acts">
+        <Btn small type="submit" busy={update.isPending}>Save</Btn>
+        <Btn small kind="soft" onClick={onDone}>Cancel</Btn>
       </div>
-      {update.error && (
-        <p role="alert" className="mt-2 text-[13px] text-red-600">
-          {errorMessage(update.error, "We couldn't save the caption.")}
-        </p>
-      )}
     </form>
   );
 }
@@ -398,9 +299,9 @@ function CaptionForm({ item, onDone }: { item: MediaItem; onDone: () => void }) 
 const captionOf = (item: MediaItem) => item.caption || (item.type === "VIDEO" ? "Video" : "Photo");
 
 function MediaPreview({ item }: { item: MediaItem }) {
-  const box = "aspect-[3/2] w-full rounded-md";
+  const box = "aspect-[3/2] w-full rounded-(--r)";
   if (item.type === "VIDEO") {
-    return <video src={item.url} controls muted preload="metadata" aria-label={captionOf(item)} className={`${box} bg-ink object-cover`} />;
+    return <video src={item.url} controls muted preload="metadata" aria-label={captionOf(item)} className={`${box} bg-black object-cover`} />;
   }
   // eslint-disable-next-line @next/next/no-img-element -- links from the upload service, not configured for next/image
   return <img src={item.url} alt={captionOf(item)} draggable={false} className={`${box} object-cover`} />;
@@ -416,63 +317,41 @@ function AmenitiesSection() {
   // The draft is kept, but a "Changes saved" from before would be stale.
   useLayoutEffect(() => () => setSaved(false), []);
 
-  if (amenities.isError) {
-    return (
-      <div role="alert" className={`mt-6 ${card}`}>
-        <p className="text-[15px]">{errorMessage(amenities.error, "We couldn't load your amenities.")}</p>
-        <button type="button" onClick={() => amenities.refetch()} className={`mt-4 ${buttonClass}`}>
-          Try again
-        </button>
-      </div>
-    );
-  }
-  if (!amenities.data) return null;
-
   return (
-    <>
-      <AmenitiesForm
-        key={resets}
-        data={amenities.data}
-        onEdit={() => setSaved(false)}
-        onSubmit={(input) => {
-          setSaved(false);
-          save.mutate(input, {
-            onSuccess: () => {
+    <Loaded query={amenities} what="your facilities">
+      {(data) => (
+        <div>
+          <AmenitiesForm
+            key={resets}
+            data={data}
+            onEdit={() => setSaved(false)}
+            onSubmit={(input) => {
+              setSaved(false);
+              save.mutate(input, {
+                onSuccess: () => {
+                  setResets((n) => n + 1);
+                  setSaved(true);
+                },
+              });
+            }}
+            onCancel={() => {
               setResets((n) => n + 1);
-              setSaved(true);
-            },
-          });
-        }}
-        onCancel={() => {
-          setResets((n) => n + 1);
-          setSaved(false);
-          save.reset();
-        }}
-      />
-
-      {save.error && (
-        <p role="alert" className="mt-6 text-right text-sm text-red-600">
-          {errorMessage(save.error, "We couldn't save your changes. Try again.")}
-        </p>
+              setSaved(false);
+              save.reset();
+            }}
+          />
+          <div className="mt-6 grid gap-3">
+            <Failed error={save.error} fallback="We couldn’t save your changes. Try again." />
+            {/* Outside the form, so the status survives the remount on Save and is announced. */}
+            <div className="k-acts">
+              <Btn type="submit" form="amenities-form" busy={save.isPending}>Save facilities</Btn>
+              <Btn type="reset" kind="soft" form="amenities-form">Undo changes</Btn>
+              <p role="status" className="font-semibold text-(--good) empty:hidden">{saved && "Saved"}</p>
+            </div>
+          </div>
+        </div>
       )}
-      {/* Outside the form, so the status survives the remount on Save and is announced. */}
-      <div className="mt-6 flex flex-wrap items-center justify-end gap-3">
-        <p role="status" className="text-sm text-success">
-          {saved && "Changes saved"}
-        </p>
-        <button type="reset" form="amenities-form" className={buttonClass}>
-          Cancel
-        </button>
-        <button
-          type="submit"
-          form="amenities-form"
-          disabled={save.isPending}
-          className="rounded-md bg-brand px-4 py-2.5 text-[15px] font-medium text-white hover:bg-brand/90 disabled:cursor-not-allowed disabled:opacity-60"
-        >
-          {save.isPending ? "Saving…" : "Save changes"}
-        </button>
-      </div>
-    </>
+    </Loaded>
   );
 }
 
@@ -494,7 +373,7 @@ function AmenitiesForm({
   return (
     <form
       id="amenities-form"
-      className="mt-6 grid items-start gap-5 xl:grid-cols-2"
+      className="grid items-start gap-10 lg:grid-cols-2"
       onSubmit={(e) => {
         e.preventDefault();
         onSubmit({ amenities, discoveryTags: tags });
@@ -505,7 +384,8 @@ function AmenitiesForm({
       }}
     >
       <Checklist
-        legend="Amenities"
+        legend="What you have"
+        note="Tick only what every guest can use."
         options={data.amenities}
         checked={amenities}
         onChange={(next) => {
@@ -514,7 +394,8 @@ function AmenitiesForm({
         }}
       />
       <Checklist
-        legend="Discovery tags"
+        legend="How people find you"
+        note="We use these when someone searches or filters."
         options={data.discoveryTags}
         checked={tags}
         onChange={(next) => {
@@ -526,35 +407,14 @@ function AmenitiesForm({
   );
 }
 
-function Checklist({
-  legend,
-  options,
-  checked,
-  onChange,
-}: {
-  legend: string;
-  options: { key: string; label: string }[];
-  checked: string[];
-  onChange: (checked: string[]) => void;
-}) {
+function Checklist({ legend, note, options, checked, onChange }: { legend: string; note: string; options: { key: string; label: string }[]; checked: string[]; onChange: (checked: string[]) => void }) {
   return (
-    <fieldset className={card}>
-      <legend className="float-left text-lg font-semibold">{legend}</legend>
-      {/* Two columns from sm, filled down each column as in the design. */}
-      <div
-        className="clear-left grid gap-x-5 gap-y-4 pt-5 sm:grid-flow-col sm:grid-cols-2 sm:grid-rows-(--rows)"
-        style={{ "--rows": `repeat(${Math.ceil(options.length / 2)}, auto)` } as React.CSSProperties}
-      >
+    <fieldset>
+      <legend className="k-h2 font-display">{legend}</legend>
+      <p className="mt-1 mb-3 text-[15px] text-(--soft)">{note}</p>
+      <div className="grid gap-x-6 min-[420px]:grid-cols-2">
         {options.map(({ key, label }) => (
-          <label key={key} className="flex items-center gap-3 text-[15px]">
-            <input
-              type="checkbox"
-              className="size-4 shrink-0 accent-brand"
-              checked={checked.includes(key)}
-              onChange={(e) => onChange(e.target.checked ? [...checked, key] : checked.filter((k) => k !== key))}
-            />
-            {label}
-          </label>
+          <Tick key={key} label={label} checked={checked.includes(key)} onChange={(e) => onChange(e.target.checked ? [...checked, key] : checked.filter((k) => k !== key))} />
         ))}
       </div>
     </fieldset>

@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, Eye, EyeOff, Lock, Mail, ShieldCheck, Store } from "lucide-react";
+import { Eye, EyeOff, Lock, Mail } from "lucide-react";
 import { signIn } from "@/lib/api/auth";
 import { errorMessage } from "@/lib/api/client";
 import { partnerSignupUrl } from "./account-picker";
@@ -37,17 +37,8 @@ export function LoginForm() {
 
   return (
     <>
-      <Link href="/choose-account" className="flex w-fit items-center gap-1 text-sm text-muted hover:text-ink">
-        <ChevronLeft aria-hidden className="size-4" />
-        Change account type
-      </Link>
-
-      <p className="mt-8 flex w-fit items-center gap-1.5 rounded-full bg-orange-50 px-3 py-1 text-sm font-semibold text-orange-700">
-        <Store aria-hidden className="size-4" />
-        Signing in as Vendor
-      </p>
-      <h1 className="mt-4 text-3xl font-bold tracking-tight">Sign in to your account</h1>
-      <p className="mt-2 text-muted">Manage bookings, listings and payouts for your business.</p>
+      <h1>Good to see you</h1>
+      <p className="mt-3 text-[17px] text-muted">Sign in to run your business on BRDRS.</p>
 
       <form className="mt-8" onSubmit={handleSubmit}>
         <label htmlFor="email" className="text-sm font-medium">
@@ -130,20 +121,16 @@ export function LoginForm() {
         Continue with Google
       </button>
 
-      {/* MOCK: copy from the design; the backend has no two-step sign-in yet. */}
-      <div className="mt-6 flex gap-3 rounded-lg border border-line bg-canvas px-4 py-3.5">
-        <ShieldCheck aria-hidden className="mt-0.5 size-5 shrink-0 text-success" strokeWidth={1.75} />
-        <div>
-          <p className="text-[15px] font-semibold">We&apos;ll send a 6-digit code to your phone</p>
-          <p className="mt-0.5 text-sm text-muted">Two-step sign-in is on for all vendor accounts.</p>
-        </div>
-      </div>
-
-      <p className="mt-8 text-[15px] text-muted">
+      <p className="mt-6 text-center text-[15px] leading-7 text-muted">
         Not a vendor yet?{" "}
         <a href={partnerSignupUrl} className="font-semibold text-brand hover:underline">
           Apply to sell on BRDRS
         </a>
+        <br />
+        Not a business?{" "}
+        <Link href="/choose-account" className="font-semibold text-brand hover:underline">
+          Sign in to something else
+        </Link>
       </p>
     </>
   );

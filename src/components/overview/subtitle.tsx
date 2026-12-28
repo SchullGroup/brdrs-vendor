@@ -1,14 +1,11 @@
 "use client";
 
 import { useCurrentBranch, useMe } from "@/lib/api/me";
+import { formatLongDate } from "@/lib/format";
 
+/** "Mon 28 Dec 2026 at Hotel Marbella, Ikoyi" */
 export function OverviewSubtitle() {
-  const business = useMe().vendor.name;
+  const { vendor, today } = useMe();
   const branch = useCurrentBranch()?.name;
-
-  return (
-    <p className="mt-3 text-[15px] text-muted">
-      Today&apos;s work at {business} · {branch}
-    </p>
-  );
+  return `${formatLongDate(today)} at ${vendor.name}${branch ? `, ${branch}` : ""}`;
 }

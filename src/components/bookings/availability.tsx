@@ -2,10 +2,11 @@
 
 import { useLayoutEffect, useState } from "react";
 import { flushSync } from "react-dom";
-import Link from "next/link";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { X } from "lucide-react";
 import { control, Field, inputClass, pickedTimes, Select, TimeList } from "@/components/listing/form-controls";
+import { Failed, Group, Loaded, Split, Stepper } from "@/components/parts";
 import { Editable, ViewOnlyNote } from "@/components/shell/access";
+import { Btn, Card, Empty, Notice, Page, Table } from "@/kit/kit";
 import {
   useAddDateBlock,
   useAvailability,
@@ -22,16 +23,9 @@ import {
   type TableTypeInput,
   type TourAvailability,
 } from "@/lib/api/availability";
-import { errorMessage } from "@/lib/api/client";
 import { useCurrentBranch, useMe } from "@/lib/api/me";
-import { formatDateRange, formatFullDate } from "@/lib/format";
+import { formatDateRange, formatLongDate } from "@/lib/format";
 import { addDays } from "./status";
-
-const card = "rounded-lg border border-line bg-white p-6";
-const buttonClass =
-  "rounded-md border border-line bg-white px-4 py-2.5 text-[15px] font-medium hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-60";
-const cell = "md:px-4 md:py-[18px]";
-const headCell = "px-4 py-3 font-normal";
 
 // Restaurants set service slots and tables; hotels rooms per room type; tours departures per package.
 export function AvailabilityPage() {
@@ -50,74 +44,74 @@ function RestaurantAvailabilityPage() {
   useLayoutEffect(() => () => setSaved(false), []);
 
   return (
-    <>
-      <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <h1 className="text-[30px] leading-none font-semibold">Availability &amp; Inventory</h1>
-        <div className="flex flex-wrap items-center gap-3">
-          <p role="status" className="text-sm text-success">
-            {saved && "Availability saved"}
-          </p>
-          <Editable area="LISTING" min="EDIT">
-            <button
-              type="submit"
-              form="availability-form"
-              disabled={!availability.data || save.isPending}
-              className="rounded-md bg-brand px-4 py-2.5 text-[15px] font-medium text-white hover:bg-brand/90 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {save.isPending ? "Saving…" : "Save availability"}
-            </button>
-          </Editable>
-        </div>
-      </div>
-      <ViewOnlyNote area="LISTING" min="EDIT" className="mt-4" />
-      {save.error && (
-        <p role="alert" className="mt-3 text-sm text-red-600 sm:text-right">
-          {errorMessage(save.error, "We couldn't save availability. Try again.")}
-        </p>
-      )}
-
-      {availability.isError ? (
-        <div role="alert" className={`mt-6 ${card}`}>
-          <p className="text-[15px]">{errorMessage(availability.error, "We couldn't load availability.")}</p>
-          <button type="button" onClick={() => availability.refetch()} className={`mt-4 ${buttonClass}`}>
-            Try again
-          </button>
-        </div>
-      ) : !availability.data ? (
-        <p role="status" className="mt-6 text-[15px] text-muted">
-          Loading availability…
-        </p>
-      ) : (
-        // Two columns from xl: below that the table inventory needs the full width.
-        <div className="mt-6 grid items-start gap-5 xl:grid-cols-[1fr_360px]">
-          <div className="flex min-w-0 flex-col gap-5">
+    <Page title="Availability" intro="When guests can book a table, and how many you can take.">
+      <ViewOnlyNote area="LISTING" min="EDIT" />
+      <Loaded query={availability} what="your availability">
+        {(data) => (
+          <Split aside={<Editable area="LISTING" min="EDIT"><BlockDates branchId={branchId} blocks={data.blocks} /></Editable>}>
+            <DayCapacity branchId={branchId} note={data.note} />
             <Editable area="LISTING" min="EDIT">
               <CapacityForm
                 key={resets}
-                availability={availability.data}
+                availability={data}
                 onEdit={() => setSaved(false)}
+                saving={<SaveRow busy={save.isPending} saved={saved} error={save.error} />}
                 onSubmit={async (values) => {
                   setSaved(false);
                   try {
                     await save.mutateAsync(values);
                   } catch {
-                    return; // shown under the Save button
+                    return; // shown beside the Save button
                   }
                   setResets((n) => n + 1);
                   setSaved(true);
                 }}
               />
-              <BlockDates branchId={branchId} blocks={availability.data.blocks} />
             </Editable>
-          </div>
-          <div className="flex flex-col gap-5">
-            <DayCapacity branchId={branchId} note={availability.data.note} />
-          </div>
-        </div>
-      )}
-    </>
+          </Split>
+        )}
+      </Loaded>
+    </Page>
   );
 }
+
+// The capacity form saves with its button; blocked dates save as soon as they're added.
+function SaveRow({ busy, saved, error }: { busy: boolean; saved: boolean; error: unknown }) {
+  return (
+    <div className="mt-6 grid gap-3">
+      <Failed error={error} fallback="We couldn’t save your availability. Try again." />
+      <div className="k-acts">
+        <Btn type="submit" busy={busy}>Save changes</Btn>
+        <p role="status" className="self-center font-semibold text-(--good) empty:hidden">{saved && "Saved"}</p>
+      </div>
+    </div>
+  );
+}
+
+/** How full something is on one day: a name, a bar and what's left. */
+function Fill({ name, booked, of, left, blocked }: { name: string; booked: number; of: number; left: string; blocked: boolean }) {
+  return (
+    <li className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 gap-y-2.5 py-4">
+      <span className="font-semibold">{name}</span>
+      <span className={`text-[15px] tabular-nums ${blocked ? "font-semibold text-(--warn)" : "text-(--soft)"}`}>{blocked ? "Blocked" : left}</span>
+      <span className="col-span-2 h-2 overflow-hidden rounded-full bg-(--line)" role="img" aria-label={`${booked} of ${of} booked`}>
+        <i className={`block h-full origin-left rounded-full transition-transform duration-300 ease-out ${blocked ? "bg-(--warn)" : "bg-(--ink)"}`} style={{ transform: `scaleX(${blocked ? 1 : of ? Math.min(1, booked / of) : 0})` }} />
+      </span>
+    </li>
+  );
+}
+
+/** The free places as one big number, with the parts under it. */
+const DayBoard = ({ free, of, what, note, faded, children }: { free: number; of: number; what: string; note: string; faded: boolean; children: React.ReactNode }) => (
+  <Card className={faded ? "opacity-60" : ""}>
+    <p className="flex flex-wrap items-end gap-x-3 gap-y-1">
+      <b className="font-display text-[clamp(56px,7vw,84px)] leading-[0.85] font-extrabold tracking-[-0.055em] tabular-nums">{free}</b>
+      <span className="font-display text-xl leading-tight font-bold tracking-[-0.02em]">of {of} {of === 1 ? what.replace(/s$/, "") : what} free</span>
+    </p>
+    <ul className="mt-5 divide-y divide-(--line)">{children}</ul>
+    <p className="mt-3 text-[15px] text-(--soft)">{note}</p>
+  </Card>
+);
 
 const durations = [60, 90, 120, 150, 180];
 const maxSlots = 24; // per service
@@ -151,7 +145,7 @@ function validate(v: Values): Errors {
   if (pickedTimes(v.lunch).length === 0 && pickedTimes(v.dinner).length === 0)
     errors.slots = "Add at least one lunch or dinner slot.";
   if (v.tables?.some((row) => Object.values(rowProblems(row)).some(Boolean)))
-    errors.tables = "Give each table type a name, 1–500 tables and 1–100 seats each.";
+    errors.tables = "Give each table type a name, 1 to 500 tables and 1 to 100 seats each.";
   return errors;
 }
 
@@ -159,9 +153,11 @@ function CapacityForm({
   availability,
   onEdit,
   onSubmit,
+  saving,
 }: {
   availability: RestaurantAvailability;
   onEdit: () => void;
+  saving: React.ReactNode;
   onSubmit: (values: {
     settings: { guestsPerSlot: number; reservationDurationMinutes: number; lunchSlots: string[]; dinnerSlots: string[] };
     tableTypes: TableTypeInput[] | null;
@@ -220,129 +216,110 @@ function CapacityForm({
   }
 
   return (
-    <form id="availability-form" noValidate onSubmit={handleSubmit}>
-      <section id="service-capacity" className={`scroll-mt-6 ${card}`}>
-        <h2 className="text-lg font-semibold">Service capacity</h2>
-        <div className="mt-5 grid gap-5 sm:grid-cols-2">
-          <Field id="capacity" label="Guests per slot" error={errors.capacity}>
-            <input
-              {...control("capacity", errors.capacity)}
-              inputMode="numeric"
-              className={inputClass}
-              value={values.capacity}
-              onChange={(e) => change({ capacity: e.target.value })}
-            />
-          </Field>
-          <Field id="duration" label="Reservation duration">
-            <Select id="duration" value={values.duration} onChange={(e) => change({ duration: Number(e.target.value) })}>
-              {[...new Set([...durations, values.duration])]
-                .sort((a, b) => a - b)
-                .map((m) => (
-                  <option key={m} value={m}>
-                    {m} minutes
-                  </option>
-                ))}
-            </Select>
-          </Field>
-        </div>
-        {(["lunch", "dinner"] as const).map((service) => (
-          <fieldset key={service} className="mt-5">
-            <legend className="text-sm font-medium">{service === "lunch" ? "Lunch slots" : "Dinner slots"}</legend>
-            <div className="mt-2">
+    <form noValidate onSubmit={handleSubmit}>
+      <Group id="service-capacity" title="Tables and times" note="These are what guests can pick from when they book.">
+        <div className="k-form gap-6">
+          <div className="k-two">
+            <Field id="capacity" label="Guests at each time" error={errors.capacity}>
+              <input
+                {...control("capacity", errors.capacity)}
+                inputMode="numeric"
+                className={inputClass}
+                value={values.capacity}
+                onChange={(e) => change({ capacity: e.target.value })}
+              />
+            </Field>
+            <Field id="duration" label="How long they have the table">
+              <Select id="duration" value={values.duration} onChange={(e) => change({ duration: Number(e.target.value) })}>
+                {[...new Set([...durations, values.duration])]
+                  .sort((a, b) => a - b)
+                  .map((m) => (
+                    <option key={m} value={m}>
+                      {m} minutes
+                    </option>
+                  ))}
+              </Select>
+            </Field>
+          </div>
+          {(["lunch", "dinner"] as const).map((service) => (
+            <fieldset key={service}>
+              <legend className="k-legend mb-2.5">{service === "lunch" ? "Lunch times" : "Dinner times"}</legend>
               <TimeList
-                label={service === "lunch" ? "Lunch slot" : "Dinner slot"}
+                label={service === "lunch" ? "Lunch time" : "Dinner time"}
                 times={values[service]}
                 onChange={(times) => change({ [service]: times })}
                 max={maxSlots}
                 invalid={!!errors.slots}
                 describedBy={errors.slots ? "slots-error" : undefined}
               />
-            </div>
-          </fieldset>
-        ))}
-        {errors.slots && (
-          <p id="slots-error" className="mt-1.5 text-sm text-red-600">
-            {errors.slots}
-          </p>
-        )}
+            </fieldset>
+          ))}
+          {errors.slots && (
+            <p id="slots-error" className="text-sm font-semibold text-(--bad)">
+              {errors.slots}
+            </p>
+          )}
 
-        {rows ? (
-          <TableEditor
-            rows={rows}
-            showErrors={!!errors.tables}
-            onChange={editRow}
-            onRemove={(key) => change({ tables: rows.filter((r) => r.key !== key) })}
-            onAdd={() => change({ tables: [...rows, blankRow()] })}
-          />
-        ) : tableTypes.length === 0 ? (
-          <p className="mt-5 rounded-md border border-line p-4 text-[15px] text-muted">No tables set up yet.</p>
-        ) : (
-          // Below md each row renders as a stacked card; from md it's a normal table.
-          <div className="mt-5 md:overflow-hidden md:rounded-md md:border md:border-line">
-            <table className="w-full text-left text-[15px]">
-              <thead className="hidden bg-subtle text-[13px] text-muted md:table-header-group">
-                <tr>
-                  <th className={headCell}>Table type</th>
-                  <th className={headCell}>Tables</th>
-                  <th className={headCell}>Seats each</th>
-                  <th className={headCell}>Total seats</th>
-                </tr>
-              </thead>
-              <tbody className="flex flex-col gap-3 md:table-row-group">
-                {tableTypes.map((t) => (
-                  <tr
-                    key={t.id}
-                    className="grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-2 rounded-md border border-line p-4 md:table-row md:rounded-none md:border-0 md:border-t md:p-0"
+          <div>
+            <p className="k-legend mb-2.5">Tables</p>
+            {rows ? (
+              <TableEditor
+                rows={rows}
+                showErrors={!!errors.tables}
+                onChange={editRow}
+                onRemove={(key) => change({ tables: rows.filter((r) => r.key !== key) })}
+                onAdd={() => change({ tables: [...rows, blankRow()] })}
+              />
+            ) : tableTypes.length === 0 ? (
+              <p className="text-(--soft)">No tables set up yet.</p>
+            ) : (
+              <div className="k-card flush">
+                <Table
+                  label="Your tables"
+                  rows={tableTypes}
+                  keyOf={(t) => t.id}
+                  columns={[
+                    { head: "Kind", cell: (t) => <b>{t.name}</b> },
+                    { head: "Tables", end: true, cell: (t) => t.tableCount },
+                    { head: "Seats each", end: true, cell: (t) => t.seatsEach },
+                    { head: "Seats in total", end: true, cell: (t) => t.totalSeats },
+                  ]}
+                />
+              </div>
+            )}
+            {errors.tables && (
+              <p id="tables-error" className="mt-2 text-sm font-semibold text-(--bad)">
+                {errors.tables}
+              </p>
+            )}
+            <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+              {rows ? (
+                <>
+                  <Btn
+                    small
+                    kind="soft"
+                    onClick={() => {
+                      change({ tables: null });
+                      setErrors((e) => ({ ...e, tables: undefined }));
+                    }}
                   >
-                    <td className={`font-medium md:font-normal ${cell}`}>{t.name}</td>
-                    <td className={`row-start-2 ${cell}`}>
-                      {t.tableCount}
-                      {/* No column header on the card, so say what the numbers are. */}
-                      <span className="md:hidden">
-                        {" "}
-                        {t.tableCount === 1 ? "table" : "tables"} <span className="text-muted">× {t.seatsEach} seats</span>
-                      </span>
-                    </td>
-                    <td className={`hidden md:table-cell ${cell}`}>{t.seatsEach}</td>
-                    <td className={`row-span-2 text-right md:text-left ${cell}`}>
-                      {t.totalSeats}
-                      <span className="md:hidden"> seats</span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                    Undo table changes
+                  </Btn>
+                  <p className="text-[15px] text-(--soft)">Nothing changes until you save.</p>
+                </>
+              ) : (
+                <Btn small kind="soft" onClick={startEditing}>{tableTypes.length > 0 ? "Change tables" : "Add tables"}</Btn>
+              )}
+            </div>
           </div>
-        )}
-        {errors.tables && (
-          <p id="tables-error" className="mt-1.5 text-sm text-red-600">
-            {errors.tables}
-          </p>
-        )}
-
-        {rows ? (
-          <div className="mt-5 flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              className={buttonClass}
-              onClick={() => {
-                change({ tables: null });
-                setErrors((e) => ({ ...e, tables: undefined }));
-              }}
-            >
-              Cancel table changes
-            </button>
-            <p className="text-sm text-muted">Save availability to apply. Removed table types are deleted.</p>
-          </div>
-        ) : (
-          <button type="button" className={`mt-5 ${buttonClass}`} onClick={startEditing}>
-            {tableTypes.length > 0 ? "Edit table inventory" : "Add tables"}
-          </button>
-        )}
-      </section>
+        </div>
+      </Group>
+      {saving}
     </form>
   );
 }
+
+const removeButton = "grid size-12.5 cursor-pointer place-items-center rounded-full text-(--soft) focus-visible:outline-3 focus-visible:outline-(--ink) [@media(hover:hover)]:hover:bg-(--raise) [@media(hover:hover)]:hover:text-(--text)";
 
 function TableEditor({
   rows,
@@ -357,43 +334,29 @@ function TableEditor({
   onRemove: (key: string) => void;
   onAdd: () => void;
 }) {
-  const columns = "md:grid-cols-[minmax(0,1fr)_96px_96px_96px_auto]";
-  // Each input's label is visible on the phone card and read from the header row from md.
-  const label = "flex flex-col gap-1.5 text-sm font-medium md:font-normal";
-  const hint = "md:sr-only";
   const invalidProps = (bad: boolean) =>
     showErrors && bad ? { "aria-invalid": true as const, "aria-describedby": "tables-error" } : {};
 
   return (
-    <div className="mt-5 flex flex-col gap-3">
-      <div aria-hidden className={`hidden gap-3 rounded-md bg-subtle px-4 py-3 text-[13px] text-muted md:grid ${columns}`}>
-        <span>Table type</span>
-        <span>Tables</span>
-        <span>Seats each</span>
-        <span>Total seats</span>
-        <span className="w-17" />
-      </div>
+    <div className="grid gap-4">
       {rows.map((row) => {
         const problems = rowProblems(row);
         const total = isCount(row.count, 500) && isCount(row.seats, 100) ? Number(row.count) * Number(row.seats) : null;
         return (
-          <div
-            key={row.key}
-            className={`grid grid-cols-2 items-end gap-3 rounded-md border border-line p-4 md:items-center md:border-0 md:px-4 md:py-0 ${columns}`}
-          >
-            <label className={`col-span-2 md:col-span-1 ${label}`}>
-              <span className={hint}>Table type</span>
+          <div key={row.key} className="k-card grid grid-cols-2 items-end gap-3 p-4! md:grid-cols-[minmax(0,1fr)_110px_110px_auto]">
+            <label className="k-field col-span-2 md:col-span-1">
+              <span className="k-legend">Kind of table</span>
               <input
                 className={inputClass}
                 maxLength={60}
-                placeholder="Six-person"
+                placeholder="Tables for six"
                 value={row.name}
                 onChange={(e) => onChange(row.key, { name: e.target.value })}
                 {...invalidProps(problems.name)}
               />
             </label>
-            <label className={label}>
-              <span className={hint}>Tables</span>
+            <label className="k-field">
+              <span className="k-legend">Tables</span>
               <input
                 className={inputClass}
                 inputMode="numeric"
@@ -402,8 +365,8 @@ function TableEditor({
                 {...invalidProps(problems.count)}
               />
             </label>
-            <label className={label}>
-              <span className={hint}>Seats each</span>
+            <label className="k-field">
+              <span className="k-legend">Seats each</span>
               <input
                 className={inputClass}
                 inputMode="numeric"
@@ -412,20 +375,17 @@ function TableEditor({
                 {...invalidProps(problems.seats)}
               />
             </label>
-            <p className="text-[15px]">
-              {total ?? "–"}
-              <span className="md:hidden"> seats in total</span>
-            </p>
-            <button type="button" onClick={() => onRemove(row.key)} className="w-17 text-right text-[15px] hover:text-brand md:text-left">
-              Remove<span className="sr-only"> {row.name || "this table type"}</span>
-            </button>
+            <div className="col-span-2 flex items-center justify-between gap-3 md:col-span-1">
+              <p className="text-[15px] whitespace-nowrap text-(--soft)">{total === null ? "" : `${total} seats`}</p>
+              <button type="button" aria-label={`Remove ${row.name || "this kind of table"}`} onClick={() => onRemove(row.key)} className={removeButton}>
+                <X aria-hidden className="size-5" />
+              </button>
+            </div>
           </div>
         );
       })}
       <div>
-        <button type="button" onClick={onAdd} className={buttonClass}>
-          Add table type
-        </button>
+        <Btn small kind="soft" onClick={onAdd}>Add a kind of table</Btn>
       </div>
     </div>
   );
@@ -433,7 +393,7 @@ function TableEditor({
 
 type BlockErrors = Partial<Record<"from" | "to", string>>;
 
-// Blocks are added and removed straight away; Save availability is for the capacity form.
+// Blocks are added and removed straight away; Save changes is for the capacity form.
 function BlockDates({ branchId, blocks: allBlocks }: { branchId: string | undefined; blocks: DateBlock[] }) {
   const { today } = useMe();
   const add = useAddDateBlock(branchId);
@@ -449,9 +409,9 @@ function BlockDates({ branchId, blocks: allBlocks }: { branchId: string | undefi
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const found: BlockErrors = {};
-    if (!from) found.from = "Choose the first blocked date.";
-    if (!to) found.to = "Choose the last blocked date.";
-    else if (from && to < from) found.to = "Choose a date on or after the first date.";
+    if (!from) found.from = "Pick the first date.";
+    if (!to) found.to = "Pick the last date.";
+    else if (from && to < from) found.to = "Pick a date on or after the first one.";
     flushSync(() => setErrors(found));
     if (Object.keys(found).length > 0) {
       e.currentTarget.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
@@ -470,11 +430,10 @@ function BlockDates({ branchId, blocks: allBlocks }: { branchId: string | undefi
   }
 
   return (
-    <section className={card}>
-      <h2 className="text-lg font-semibold">Block dates</h2>
-      <form noValidate onSubmit={handleSubmit} className="mt-5 flex flex-col gap-5">
-        <div className="grid gap-5 sm:grid-cols-2">
-          <Field id="block-from" label="From" error={errors.from}>
+    <Group title="Close for a while" note="Nobody can book these dates. Bookings you already have stay.">
+      <form noValidate onSubmit={handleSubmit} className="k-form">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field id="block-from" label="First day" error={errors.from}>
             <input
               {...control("block-from", errors.from)}
               type="date"
@@ -484,7 +443,7 @@ function BlockDates({ branchId, blocks: allBlocks }: { branchId: string | undefi
               onChange={(e) => setFrom(e.target.value)}
             />
           </Field>
-          <Field id="block-to" label="To" error={errors.to}>
+          <Field id="block-to" label="Last day" error={errors.to}>
             <input
               {...control("block-to", errors.to)}
               type="date"
@@ -495,81 +454,46 @@ function BlockDates({ branchId, blocks: allBlocks }: { branchId: string | undefi
             />
           </Field>
         </div>
-        <Field id="block-reason" label="Reason">
+        <Field id="block-reason" label="Reason (optional)" hint="Only your team sees this.">
           <input
             id="block-reason"
             maxLength={200}
             className={inputClass}
+            placeholder="Repairs, a private event, a rest"
             value={reason}
             onChange={(e) => setReason(e.target.value)}
           />
         </Field>
-        <div className="flex flex-wrap items-center gap-3">
-          <button type="submit" disabled={add.isPending} className={buttonClass}>
-            {add.isPending ? "Adding…" : "Add date block"}
-          </button>
-          {/* Existing bookings in the period stay booked; say how many so the vendor can contact them. */}
-          <p role="status" className="text-sm text-warning">
-            {add.data?.warning}
-          </p>
+        <Failed error={add.error} fallback="We couldn’t block those dates. Try again." />
+        <div>
+          <Btn type="submit" kind="soft" busy={add.isPending}>Block these dates</Btn>
         </div>
-        {add.error && (
-          <p role="alert" className="-mt-2 text-sm text-red-600">
-            {errorMessage(add.error, "We couldn't add the date block. Try again.")}
-          </p>
-        )}
+        {/* Existing bookings in the period stay booked; say how many so the vendor can contact them. */}
+        <div role="status" className="empty:hidden">
+          {add.data && <Notice tone={add.data.warning ? "warn" : "good"} title="Dates blocked">{add.data.warning}</Notice>}
+        </div>
       </form>
 
-      {remove.error && (
-        <p role="alert" className="mt-5 text-sm text-red-600">
-          {errorMessage(remove.error, "We couldn't remove the date block. Try again.")}
-        </p>
+      <div className="mt-6 empty:hidden"><Failed error={remove.error} fallback="We couldn’t open those dates again. Try again." /></div>
+      {blocks.length > 0 && (
+        <ul className="mt-6 divide-y divide-(--line) border-t border-(--line)">
+          {blocks.map((b) => {
+            const dates = `${formatDateRange(b.fromDate, b.toDate)}${b.startTime ? `, ${b.scope}` : ""}`;
+            return (
+              <li key={b.id} className="flex items-center gap-4 py-3">
+                <span className="min-w-0 flex-1">
+                  <b className="block font-semibold">{dates}</b>
+                  <span className="block text-[15px] text-(--soft)">{b.reason || "No reason given"}</span>
+                </span>
+                <Btn small kind="soft" busy={remove.isPending && remove.variables === b.id} onClick={() => remove.mutate(b.id)}>
+                  Open again<span className="sr-only">: {dates}</span>
+                </Btn>
+              </li>
+            );
+          })}
+        </ul>
       )}
-      {blocks.length === 0 ? (
-        <p className="mt-5 rounded-md border border-line p-4 text-[15px] text-muted">No dates blocked.</p>
-      ) : (
-        // Below md each row renders as a stacked card; from md it's a normal table.
-        <div className="mt-5 md:overflow-hidden md:rounded-md md:border md:border-line">
-          <table className="w-full text-left text-[15px]">
-            <thead className="hidden bg-subtle text-[13px] text-muted md:table-header-group">
-              <tr>
-                <th className={headCell}>Blocked dates</th>
-                <th className={headCell}>Reason</th>
-                <th className={headCell}>
-                  <span className="sr-only">Action</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody className="flex flex-col gap-3 md:table-row-group">
-              {blocks.map((b) => {
-                const dates = `${formatDateRange(b.fromDate, b.toDate)}${b.startTime ? ` · ${b.scope}` : ""}`;
-                const removing = remove.isPending && remove.variables === b.id;
-                return (
-                  <tr
-                    key={b.id}
-                    className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-2 rounded-md border border-line p-4 md:table-row md:rounded-none md:border-0 md:border-t md:p-0"
-                  >
-                    <td className={`font-medium md:font-normal ${cell}`}>{dates}</td>
-                    <td className={`row-start-2 ${b.reason ? "" : "text-muted"} ${cell}`}>{b.reason || "No reason given"}</td>
-                    <td className={`row-span-2 text-right md:text-left ${cell}`}>
-                      <button
-                        type="button"
-                        disabled={removing}
-                        onClick={() => remove.mutate(b.id)}
-                        className="hover:text-brand disabled:text-muted"
-                      >
-                        {removing ? "Removing…" : "Remove"}
-                        <span className="sr-only"> block on {dates}</span>
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </section>
+    </Group>
   );
 }
 
@@ -579,74 +503,24 @@ function DayCapacity({ branchId, note }: { branchId: string | undefined; note: s
   const [offset, setOffset] = useState(0);
   const date = addDays(today, offset);
   const day = useDayCapacity(branchId, date);
-  const slots = day.data?.slots ?? [];
 
   return (
-    <section className={card}>
-      <div className="flex items-center justify-between gap-3">
-        <h2 aria-live="polite" className="text-lg font-semibold">
-          {formatFullDate(date)}
-        </h2>
-        <div className="flex shrink-0 rounded-md border border-line">
-          <button
-            type="button"
-            aria-label="Previous day"
-            onClick={() => setOffset((n) => n - 1)}
-            className="rounded-l-md p-2 hover:bg-subtle"
-          >
-            <ChevronLeft className="size-4" aria-hidden />
-          </button>
-          <button
-            type="button"
-            aria-label="Next day"
-            onClick={() => setOffset((n) => n + 1)}
-            className="rounded-r-md border-l border-line p-2 hover:bg-subtle"
-          >
-            <ChevronRight className="size-4" aria-hidden />
-          </button>
-        </div>
+    <section aria-label="One day">
+      <div className="k-card-head">
+        <h2>{offset === 0 ? "Today" : formatLongDate(date)}</h2>
+        <Stepper back={() => setOffset((n) => n - 1)} on={() => setOffset((n) => n + 1)} backLabel="Previous day" onLabel="Next day">{formatLongDate(date)}</Stepper>
       </div>
-
-      {day.isError ? (
-        <div role="alert" className="mt-5">
-          <p className="text-[15px]">{errorMessage(day.error, "We couldn't load this day.")}</p>
-          <button type="button" onClick={() => day.refetch()} className={`mt-3 ${buttonClass}`}>
-            Try again
-          </button>
-        </div>
-      ) : !day.data ? (
-        <p role="status" className="mt-5 text-[15px] text-muted">
-          Loading…
-        </p>
-      ) : slots.length === 0 ? (
-        <p className="mt-5 rounded-md border border-line p-4 text-[15px] text-muted">No slots set up yet.</p>
-      ) : (
-        <div className={`mt-5 overflow-hidden rounded-md border border-line ${day.isPlaceholderData ? "opacity-60" : ""}`}>
-          <table className="w-full text-left text-[15px]">
-            <thead className="bg-subtle text-[13px] text-muted">
-              <tr>
-                <th className={headCell}>Slot</th>
-                <th className={headCell}>Booked</th>
-                <th className={headCell}>Available</th>
-              </tr>
-            </thead>
-            <tbody>
-              {slots.map((slot) => (
-                <tr key={slot.time} className="border-t border-line">
-                  <td className="px-4 py-[18px]">{slot.time}</td>
-                  <td className="px-4 py-[18px] whitespace-nowrap">
-                    {slot.booked} / {slot.capacity}
-                  </td>
-                  <td className={`px-4 py-[18px] whitespace-nowrap ${slot.blocked ? "text-warning" : ""}`}>
-                    {slot.blocked ? "Blocked" : `${slot.available} seats`}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      <p className="mt-5 text-sm text-muted">{note}</p>
+      <Loaded query={day} what="this day">
+        {({ slots }) => {
+          if (slots.length === 0) return <Empty title="No times set up yet">Add your lunch and dinner times below and this shows how full each one is.</Empty>;
+          const of = slots.reduce((n, s) => n + s.capacity, 0);
+          return (
+            <DayBoard free={slots.reduce((n, s) => n + s.available, 0)} of={of} what="seats" note={note} faded={day.isPlaceholderData}>
+              {slots.map((s) => <Fill key={s.time} name={s.time} booked={s.booked} of={s.capacity} left={`${s.available} seats left`} blocked={s.blocked} />)}
+            </DayBoard>
+          );
+        }}
+      </Loaded>
     </section>
   );
 }
@@ -657,74 +531,30 @@ function RoomNight({ branchId }: { branchId: string | undefined }) {
   const [offset, setOffset] = useState(0);
   const date = addDays(today, offset);
   const night = useRoomNight(branchId, date);
-  const rooms = night.data ?? [];
 
   return (
-    <section className={card}>
-      <div className="flex items-center justify-between gap-3">
-        <h2 aria-live="polite" className="text-lg font-semibold">
-          Night of {formatFullDate(date)}
-        </h2>
-        <div className="flex shrink-0 rounded-md border border-line">
-          <button
-            type="button"
-            aria-label="Previous night"
-            onClick={() => setOffset((n) => n - 1)}
-            className="rounded-l-md p-2 hover:bg-subtle"
-          >
-            <ChevronLeft className="size-4" aria-hidden />
-          </button>
-          <button
-            type="button"
-            aria-label="Next night"
-            onClick={() => setOffset((n) => n + 1)}
-            className="rounded-r-md border-l border-line p-2 hover:bg-subtle"
-          >
-            <ChevronRight className="size-4" aria-hidden />
-          </button>
-        </div>
+    <section aria-label="One night">
+      <div className="k-card-head">
+        <h2>{offset === 0 ? "Tonight" : "That night"}</h2>
+        <Stepper back={() => setOffset((n) => n - 1)} on={() => setOffset((n) => n + 1)} backLabel="Previous night" onLabel="Next night">{formatLongDate(date)}</Stepper>
       </div>
-
-      {night.isError ? (
-        <div role="alert" className="mt-5">
-          <p className="text-[15px]">{errorMessage(night.error, "We couldn't load this night.")}</p>
-          <button type="button" onClick={() => night.refetch()} className={`mt-3 ${buttonClass}`}>
-            Try again
-          </button>
-        </div>
-      ) : !night.data ? (
-        <p role="status" className="mt-5 text-[15px] text-muted">
-          Loading…
-        </p>
-      ) : rooms.length === 0 ? (
-        <p className="mt-5 rounded-md border border-line p-4 text-[15px] text-muted">No room types yet.</p>
-      ) : (
-        <div className={`mt-5 overflow-hidden rounded-md border border-line ${night.isPlaceholderData ? "opacity-60" : ""}`}>
-          <table className="w-full text-left text-[15px]">
-            <thead className="bg-subtle text-[13px] text-muted">
-              <tr>
-                <th className={headCell}>Room type</th>
-                <th className={headCell}>Booked</th>
-                <th className={headCell}>Free</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rooms.map((room) => (
-                <tr key={room.offeringId} className="border-t border-line">
-                  <td className="px-4 py-[18px] break-words">{room.name}</td>
-                  <td className="px-4 py-[18px] whitespace-nowrap">
-                    {room.booked} / {room.roomsAvailable ?? 0}
-                  </td>
-                  <td className={`px-4 py-[18px] whitespace-nowrap ${room.blocked ? "text-warning" : ""}`}>
-                    {room.blocked ? "Blocked" : room.available}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      <p className="mt-5 text-sm text-muted">Confirmed stays only: a request holds no room until you accept it.</p>
+      <Loaded query={night} what="this night">
+        {(rooms) =>
+          rooms.length === 0 ? (
+            <Empty title="No rooms yet" actions={<Btn to="/listings">Go to listings</Btn>}>Add a room to your listing and this shows how many are free each night.</Empty>
+          ) : (
+            <DayBoard
+              free={rooms.reduce((n, r) => n + r.available, 0)}
+              of={rooms.reduce((n, r) => n + (r.roomsAvailable ?? 0), 0)}
+              what="rooms"
+              note="Confirmed stays only. A request holds no room until you accept it."
+              faded={night.isPlaceholderData}
+            >
+              {rooms.map((r) => <Fill key={r.offeringId} name={r.name} booked={r.booked} of={r.roomsAvailable ?? 0} left={`${r.available} of ${r.roomsAvailable ?? 0} left`} blocked={r.blocked} />)}
+            </DayBoard>
+          )
+        }
+      </Loaded>
     </section>
   );
 }
@@ -737,26 +567,20 @@ const maxDepartures = 12; // the backend's limit per package
 
 const inventoryCopy = {
   HOTEL: {
-    section: "Rooms",
-    item: "Room type",
-    count: "Rooms available",
-    second: "Guests per room",
-    empty: "No room types yet.",
-    add: "Add a room type",
-    error: "Give each room type 0 to 10,000 rooms and 1 to 100 guests per room.",
-    about:
-      "Rooms available and guests per room are saved on each room type, so Products & pricing shows them too. Add, rename or price room types there.",
+    title: "How many rooms you have",
+    intro: "Which nights guests can book, and how many rooms you have.",
+    count: "Rooms",
+    second: "Guests in each",
+    empty: "No rooms yet",
+    error: "Give each room type 0 to 10,000 rooms and 1 to 100 guests in each.",
   },
   TOUR: {
-    section: "Departures",
-    item: "Package",
-    count: "Guests per departure",
-    second: "Departure times",
-    empty: "No tour packages yet.",
-    add: "Add a tour package",
-    error: "Give each package 1 to 10,000 guests and at least one departure time.",
-    about:
-      "Guests per departure and departure times are saved on each package, so Products & pricing shows them too. Add, rename or price packages there.",
+    title: "Places and start times",
+    intro: "When your trips leave, and how many people each one takes.",
+    count: "Places on each",
+    second: "Leaves at",
+    empty: "No trips yet",
+    error: "Give each trip 1 to 10,000 places and at least one start time.",
   },
 } as const;
 
@@ -815,53 +639,19 @@ function InventoryPage({ type }: { type: "HOTEL" | "TOUR" }) {
   const rows = inventory.data ? toInventoryRows(inventory.data) : [];
 
   return (
-    <>
-      <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <h1 className="text-[30px] leading-none font-semibold">Availability &amp; Inventory</h1>
-        <div className="flex flex-wrap items-center gap-3">
-          <p role="status" className="text-sm text-success">
-            {saved && "Availability saved"}
-          </p>
-          <Editable area="LISTING" min="EDIT">
-            <button
-              type="submit"
-              form="availability-form"
-              disabled={rows.length === 0 || save.isPending}
-              className="rounded-md bg-brand px-4 py-2.5 text-[15px] font-medium text-white hover:bg-brand/90 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {save.isPending ? "Saving…" : "Save availability"}
-            </button>
-          </Editable>
-        </div>
-      </div>
-      <ViewOnlyNote area="LISTING" min="EDIT" className="mt-4" />
-      {save.error && (
-        <p role="alert" className="mt-3 text-sm text-red-600 sm:text-right">
-          {errorMessage(save.error, "We couldn't save availability. Try again.")}
-        </p>
-      )}
-
-      {inventory.isError ? (
-        <div role="alert" className={`mt-6 ${card}`}>
-          <p className="text-[15px]">{errorMessage(inventory.error, "We couldn't load availability.")}</p>
-          <button type="button" onClick={() => inventory.refetch()} className={`mt-4 ${buttonClass}`}>
-            Try again
-          </button>
-        </div>
-      ) : !inventory.data ? (
-        <p role="status" className="mt-6 text-[15px] text-muted">
-          Loading availability…
-        </p>
-      ) : (
-        // Two columns from xl: below that the inventory table needs the full width.
-        <div className="mt-6 grid items-start gap-5 xl:grid-cols-[1fr_360px]">
-          <div className="flex min-w-0 flex-col gap-5">
+    <Page title="Availability" intro={words.intro}>
+      <ViewOnlyNote area="LISTING" min="EDIT" />
+      <Loaded query={inventory} what="your availability">
+        {(data) => (
+          <Split aside={<Editable area="LISTING" min="EDIT"><BlockDates branchId={branchId} blocks={data.blocks} /></Editable>}>
+            {type === "HOTEL" && <RoomNight branchId={branchId} />}
             <Editable area="LISTING" min="EDIT">
               <InventoryForm
                 key={resets}
                 type={type}
                 rows={rows}
                 onEdit={() => setSaved(false)}
+                saving={<SaveRow busy={save.isPending} saved={saved} error={save.error} />}
                 onSubmit={(input) => {
                   setSaved(false);
                   save.mutate(input, {
@@ -872,20 +662,11 @@ function InventoryPage({ type }: { type: "HOTEL" | "TOUR" }) {
                   });
                 }}
               />
-              <BlockDates branchId={branchId} blocks={inventory.data.blocks} />
             </Editable>
-          </div>
-          <div className="flex flex-col gap-5">
-            {type === "HOTEL" && <RoomNight branchId={branchId} />}
-            <section className={card}>
-              <h2 className="text-lg font-semibold">How this works</h2>
-              <p className="mt-5 text-[15px]">{words.about}</p>
-              <p className="mt-4 text-sm text-muted">Blocked dates apply to the whole branch.</p>
-            </section>
-          </div>
-        </div>
-      )}
-    </>
+          </Split>
+        )}
+      </Loaded>
+    </Page>
   );
 }
 
@@ -894,10 +675,12 @@ function InventoryForm({
   rows: savedRows,
   onEdit,
   onSubmit,
+  saving,
 }: {
   type: "HOTEL" | "TOUR";
   rows: InventoryRow[];
   onEdit: () => void;
+  saving: React.ReactNode;
   onSubmit: (input: InventoryInput) => void;
 }) {
   const words = inventoryCopy[type];
@@ -921,86 +704,72 @@ function InventoryForm({
     onSubmit(toInventoryInput(type, rows));
   }
 
-  const columns = "md:grid-cols-[minmax(0,1fr)_150px_minmax(0,1fr)]";
-  // Each input's label is visible on the phone card and read from the header row from md.
-  const label = "flex flex-col gap-1.5 text-sm font-medium md:font-normal";
-  const hint = "md:sr-only";
   const invalidProps = (bad: boolean) =>
     showErrors && bad ? { "aria-invalid": true as const, "aria-describedby": "inventory-error" } : {};
 
+  if (rows.length === 0) {
+    return (
+      <Empty title={words.empty} actions={<Btn to="/listings">Go to listings</Btn>}>
+        Add one to a listing first, then set its numbers here.
+      </Empty>
+    );
+  }
   return (
-    <form id="availability-form" noValidate onSubmit={handleSubmit}>
-      <section className={card}>
-        <h2 className="text-lg font-semibold">{words.section}</h2>
-        {rows.length === 0 ? (
-          <div className="mt-5 rounded-md border border-line p-4 text-[15px]">
-            <p className="text-muted">{words.empty}</p>
-            <Link href="/listing/products/new" className="mt-2 inline-block font-medium text-brand hover:underline">
-              {words.add}
-            </Link>
-          </div>
-        ) : (
-          <div className="mt-5 flex flex-col gap-3">
-            <div aria-hidden className={`hidden gap-3 rounded-md bg-subtle px-4 py-3 text-[13px] text-muted md:grid ${columns}`}>
-              <span>{words.item}</span>
-              <span>{words.count}</span>
-              <span>{words.second}</span>
-            </div>
-            {rows.map((row) => {
-              const problems = inventoryProblems(type, row);
-              return (
-                <div
-                  key={row.offeringId}
-                  className={`grid grid-cols-2 items-end gap-3 rounded-md border border-line p-4 md:items-center md:border-0 md:px-4 md:py-0 ${columns}`}
-                >
-                  <p className="col-span-2 text-[15px] font-medium md:col-span-1 md:font-normal">{row.name}</p>
-                  <label className={label}>
-                    <span className={hint}>{words.count}</span>
+    <form noValidate onSubmit={handleSubmit}>
+      <Group title={words.title} note="Your listings use the same numbers.">
+        <ul className="k-card flush divide-y divide-(--line)">
+          {rows.map((row) => {
+            const problems = inventoryProblems(type, row);
+            return (
+              <li key={row.offeringId} className={`grid gap-4 p-5 sm:p-6 ${type === "HOTEL" ? "grid-cols-2 md:grid-cols-[minmax(0,1fr)_130px_150px] md:items-end" : "md:grid-cols-[minmax(0,1fr)_150px_minmax(0,1.6fr)]"}`}>
+                <p className={`text-lg font-semibold ${type === "HOTEL" ? "col-span-2 md:col-span-1 md:pb-3" : "md:pt-9"}`}>{row.name}</p>
+                <label className="k-field content-start">
+                  <span className="k-legend">{words.count}</span>
+                  <input
+                    className={inputClass}
+                    inputMode="numeric"
+                    aria-label={`${words.count}: ${row.name}`}
+                    value={row.count}
+                    onChange={(e) => edit(row.offeringId, { count: e.target.value })}
+                    {...invalidProps(problems.count)}
+                  />
+                </label>
+                {type === "HOTEL" ? (
+                  <label className="k-field content-start">
+                    <span className="k-legend">{words.second}</span>
                     <input
                       className={inputClass}
                       inputMode="numeric"
-                      aria-label={`${words.count}: ${row.name}`}
-                      value={row.count}
-                      onChange={(e) => edit(row.offeringId, { count: e.target.value })}
-                      {...invalidProps(problems.count)}
+                      aria-label={`${words.second}: ${row.name}`}
+                      value={row.second}
+                      onChange={(e) => edit(row.offeringId, { second: e.target.value })}
+                      {...invalidProps(problems.second)}
                     />
                   </label>
-                  {type === "HOTEL" ? (
-                    <label className={label}>
-                      <span className={hint}>{words.second}</span>
-                      <input
-                        className={inputClass}
-                        inputMode="numeric"
-                        aria-label={`${words.second}: ${row.name}`}
-                        value={row.second}
-                        onChange={(e) => edit(row.offeringId, { second: e.target.value })}
-                        {...invalidProps(problems.second)}
-                      />
-                    </label>
-                  ) : (
-                    <div role="group" aria-label={`${words.second}: ${row.name}`} className={`col-span-2 md:col-span-1 ${label}`}>
-                      <span className={hint}>{words.second}</span>
-                      <TimeList
-                        label="Departure time"
-                        times={row.times}
-                        onChange={(times) => edit(row.offeringId, { times })}
-                        max={maxDepartures}
-                        invalid={showErrors && problems.second}
-                        describedBy={showErrors && problems.second ? "inventory-error" : undefined}
-                      />
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
+                ) : (
+                  <div role="group" aria-label={`${words.second}: ${row.name}`} className="grid content-start gap-2">
+                    <span className="k-legend">{words.second}</span>
+                    <TimeList
+                      label="Start time"
+                      times={row.times}
+                      onChange={(times) => edit(row.offeringId, { times })}
+                      max={maxDepartures}
+                      invalid={showErrors && problems.second}
+                      describedBy={showErrors && problems.second ? "inventory-error" : undefined}
+                    />
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
         {showErrors && invalid && (
-          <p id="inventory-error" className="mt-1.5 text-sm text-red-600">
+          <p id="inventory-error" className="mt-3 text-sm font-semibold text-(--bad)">
             {words.error}
           </p>
         )}
-      </section>
+      </Group>
+      {saving}
     </form>
   );
 }

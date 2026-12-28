@@ -21,7 +21,7 @@ const pinSvg =
 function pinIcon(L: Leaflet, label: string) {
   const el = document.createElement("div");
   el.className =
-    "absolute -translate-x-1/2 -translate-y-full flex items-center gap-1.5 whitespace-nowrap rounded-md bg-brand px-3 py-2 text-[13px] font-medium text-white shadow-md";
+    "absolute -translate-x-1/2 -translate-y-full flex items-center gap-1.5 whitespace-nowrap rounded-full bg-[#0b63ff] px-3.5 py-2 text-sm font-semibold text-white shadow-md";
   el.innerHTML = pinSvg;
   el.append(label);
   return L.divIcon({ html: el, className: "", iconSize: [0, 0], iconAnchor: [0, 0] });
@@ -118,10 +118,11 @@ export function AddressMap({
     <div
       ref={container}
       role="region"
-      aria-label={`Map of ${label}'s location`}
+      aria-label={`Map showing ${label}`}
       // Static: Leaflet adds its own classes to this element, and a re-render must not wipe them.
       // isolate keeps Leaflet's z-indexed panes from covering the rest of the page.
-      className="isolate h-56 w-full overflow-hidden rounded-md bg-subtle"
+      // The map tiles only come in light, so the dark theme turns them round.
+      className="isolate h-64 w-full overflow-hidden rounded-(--r) bg-(--raise)! [&_.leaflet-tile-pane]:[filter:invert(1)_hue-rotate(180deg)_brightness(.85)_contrast(.9)] in-data-[theme=light]:[&_.leaflet-tile-pane]:[filter:none]"
     />
   );
 }

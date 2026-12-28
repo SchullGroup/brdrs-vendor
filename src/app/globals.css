@@ -1,24 +1,31 @@
 @import "tailwindcss";
+@import "../kit/kit.css" layer(components);
+@import "../kit/theme.css";
 
-/* Colors sampled from UI-Screens/. */
+/* The portal's own names for the shared BRDRS colours in src/kit/theme.css. */
 @theme inline {
-  --color-brand: #1c82ef;
-  --color-brand-soft: #edf5fe;
-  --color-ink: #212b36;
-  --color-muted: #637381;
-  --color-line: #e3e7ec;
-  --color-canvas: #f7f8fa;
-  --color-subtle: #f4f6f8;
-  --color-success: #1e7b46;
-  --color-warning: #a35f00;
-  --color-warning-soft: #fff7e8;
-  --font-sans: var(--font-inter);
+  --color-brand: var(--brand);
+  --color-brand-soft: var(--tint);
+  --color-ink: var(--text);
+  --color-muted: var(--soft);
+  --color-line: var(--line);
+  --color-canvas: var(--canvas);
+  --color-subtle: var(--raise);
+  --color-success: var(--good);
+  --color-warning: var(--warn);
+  --color-warning-soft: var(--warn-bg);
+  --font-sans: var(--font-inter), system-ui, sans-serif;
+  --font-display: var(--font-jakarta), var(--font-inter), system-ui, sans-serif;
+  --radius: 10px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+  --radius-xl: 24px;
 }
-
-body {
-  background: var(--color-canvas);
-  color: var(--color-ink);
-}
+:root { --brand: var(--ink); --body: var(--font-inter), system-ui, sans-serif; --display: var(--font-jakarta), var(--font-inter), system-ui, sans-serif; }
+/* Text and lines use the readable blue; anything filled with brand keeps white text on the deep blue. */
+.bg-brand { background-color: var(--blue); }
+.hover\:bg-brand\/90:hover { background-color: var(--blue-2); }
+:is(button, a).bg-brand, :is(button, a).border.border-line { border-radius: 99px; }
 
 /* Stop the page scrolling behind the open mobile nav drawer. */
 html:has(dialog[open]) {

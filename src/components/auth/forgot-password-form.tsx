@@ -88,7 +88,7 @@ export function ForgotPasswordForm() {
   if (step === "done") {
     return (
       <>
-        <h1 className="text-3xl font-bold tracking-tight">Password changed</h1>
+        <h1>Password changed</h1>
         <p className="mt-2 text-muted">
           Sign in with your new password. It&apos;s also your password in the BRDRS app, if you use it.
         </p>
@@ -104,14 +104,14 @@ export function ForgotPasswordForm() {
 
   return (
     <>
-      <Link href="/login" className="flex w-fit items-center gap-1 text-sm text-muted hover:text-ink">
-        <ChevronLeft aria-hidden className="size-4" />
+      <Link href="/login" className="si-back">
+        <ChevronLeft aria-hidden />
         Back to sign in
       </Link>
 
       {step === "email" ? (
         <>
-          <h1 className="mt-8 text-3xl font-bold tracking-tight">Reset your password</h1>
+          <h1>Reset your password</h1>
           <p className="mt-2 text-muted">Enter the email you sign in with. We&apos;ll email you a 6-digit code.</p>
 
           <form className="mt-8" onSubmit={sendCode}>
@@ -140,7 +140,7 @@ export function ForgotPasswordForm() {
         </>
       ) : (
         <>
-          <h1 className="mt-8 text-3xl font-bold tracking-tight">Check your email</h1>
+          <h1>Check your email</h1>
           {/* The backend doesn't say whether the email has an account, so neither do we. */}
           <p className="mt-2 text-muted">
             If <span className="font-medium text-ink">{email.trim()}</span> has a BRDRS account, we&apos;ve sent it a

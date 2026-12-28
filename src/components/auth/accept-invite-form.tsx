@@ -21,7 +21,7 @@ export function AcceptInviteForm() {
   if (accept.data) {
     return (
       <>
-        <h1 className="text-3xl font-bold tracking-tight">You&apos;ve joined {accept.data.vendorName}</h1>
+        <h1>You&apos;ve joined {accept.data.vendorName}</h1>
         <p className="mt-2 text-muted">
           Sign in with {accept.data.email}
           {accept.data.existingAccount ? " and your existing password." : " and the password you just chose."}
@@ -36,7 +36,7 @@ export function AcceptInviteForm() {
   if (token === "" || invitation.isError) {
     return (
       <>
-        <h1 className="text-3xl font-bold tracking-tight">This invitation can&apos;t be used</h1>
+        <h1>This invitation can&apos;t be used</h1>
         <p role="alert" className="mt-2 text-muted">
           {token === ""
             ? "The link is missing its invitation code. Open the link from your email again."
@@ -90,7 +90,7 @@ function JoinForm({
 
   return (
     <>
-      <h1 className="text-3xl font-bold tracking-tight">Join {invitation.vendorName}</h1>
+      <h1>Join {invitation.vendorName}</h1>
       <p className="mt-2 text-muted">
         You&apos;ve been invited as {invitation.roleLabel} with {invitation.email}.
         {invitation.hasAccount && " You already have a BRDRS account with this email, so you'll sign in with it."}

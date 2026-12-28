@@ -2,9 +2,11 @@
 
 import { useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import Link from "next/link";
 import { MapPin } from "lucide-react";
-import { errorMessage } from "@/lib/api/client";
+import { businessWords } from "@/components/business-words";
+import { Failed, Group, Loaded, Split } from "@/components/parts";
+import { KitLink } from "@/kit/link";
+import { Btn, Lines, Page } from "@/kit/kit";
 import {
   useProfile,
   useSaveProfile,
@@ -15,7 +17,6 @@ import {
 import { useCurrentBranch } from "@/lib/api/me";
 import { groupHours } from "@/lib/hours";
 import { uploadFile, UploadError } from "@/lib/upload";
-import type { Branch } from "@/store/vendor-store";
 import { AddressMap, type LatLng } from "./address-map";
 import { control, Field, inputClass, Select } from "./form-controls";
 import {
@@ -29,12 +30,14 @@ import {
   type HoursErrors,
 } from "./hours-editor";
 
-const buttonClass = "rounded-md border border-line bg-white px-4 py-2.5 text-[15px] font-medium hover:bg-subtle";
-
-const vendorTypeLabel: Record<VendorType, string> = { RESTAURANT: "Restaurant", HOTEL: "Hotel", TOUR: "Tour" };
-
 // Only Nigeria until BRDRS lists the countries it operates in. A saved country outside it is kept.
 const countries = ["Nigeria"];
+
+const hoursText = (h: { opensAt: string; closesAt: string } | null) =>
+  !h ? "Closed" : h.opensAt === "00:00" && h.closesAt === "23:59" ? "All day and night" : `${h.opensAt} to ${h.closesAt}`;
+
+const vendorTypes: VendorType[] = ["HOTEL", "RESTAURANT", "TOUR"];
+const categoryExample: Record<VendorType, string> = { HOTEL: "Boutique hotel", RESTAURANT: "West African dining", TOUR: "Boat trips" };
 
 // The backend takes any image link; these limits are the portal's.
 const logoTypes = ["image/jpeg", "image/png", "image/webp"];
@@ -52,74 +55,48 @@ export function Profile() {
   useLayoutEffect(() => () => setSaved(false), []);
 
   return (
-    <>
-      <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <h1 className="text-[30px] leading-none font-semibold">Business Profile</h1>
-        <Link href="/listing/preview" className={buttonClass}>
-          Preview listing
-        </Link>
-      </div>
-
-      {profile.isError ? (
-        <div role="alert" className="mt-6 rounded-lg border border-line bg-white p-6">
-          <p className="text-[15px]">{errorMessage(profile.error, "We couldn't load your profile.")}</p>
-          <button type="button" onClick={() => profile.refetch()} className={`mt-4 ${buttonClass}`}>
-            Try again
-          </button>
-        </div>
-      ) : !profile.data ? (
-        <p role="status" className="mt-6 text-[15px] text-muted">
-          Loading your profile…
-        </p>
-      ) : (
-        <ProfileForm
-          key={resets}
-          profile={profile.data}
-          onEdit={() => setSaved(false)}
-          onSubmit={(input) => {
-            setSaved(false);
-            save.mutate(input, {
-              onSuccess: () => {
-                setResets((n) => n + 1);
-                setSaved(true);
-              },
-            });
-          }}
-        />
-      )}
-
-      {save.error && (
-        <p role="alert" className="mt-6 text-right text-sm text-red-600">
-          {errorMessage(save.error, "We couldn't save your changes. Try again.")}
-        </p>
-      )}
-
-      {/* Outside the form, so the status survives the remount on Save and is announced. */}
-      <div className="mt-6 flex flex-wrap items-center justify-end gap-3">
-        <p role="status" className="text-sm text-success">
-          {saved && "Changes saved"}
-        </p>
-        <button
-          type="button"
-          className={buttonClass}
-          onClick={() => {
-            setResets((n) => n + 1);
-            setSaved(false);
-            save.reset();
-          }}
-        >
-          Discard changes
-        </button>
-        <button
-          type="submit"
-          form="profile-form"
-          disabled={!profile.data || save.isPending}
-          className="rounded-md bg-brand px-4 py-2.5 text-[15px] font-medium text-white hover:bg-brand/90 disabled:cursor-not-allowed disabled:opacity-60"
-        >
-          {save.isPending ? "Saving…" : "Save changes"}
-        </button>
-      </div>
-    </>
+    <Page
+      title="Business details"
+      intro="Your name, how to reach you and where you are. Guests see this on everything you sell."
+      actions={
+        <>
+          {/* Outside the form, so the status survives the remount on Save and is announced. */}
+          <p role="status" className="font-semibold text-(--good) empty:hidden">{saved && "Saved"}</p>
+          <Btn
+            kind="soft"
+            disabled={!profile.data}
+            onClick={() => {
+              setResets((n) => n + 1);
+              setSaved(false);
+              save.reset();
+            }}
+          >
+            Undo changes
+          </Btn>
+          <Btn type="submit" form="profile-form" disabled={!profile.data} busy={save.isPending}>Save changes</Btn>
+        </>
+      }
+    >
+      <Failed error={save.error} fallback="We couldn’t save your changes. Try again." />
+      <Loaded query={profile} what="your details">
+        {(data) => (
+          <ProfileForm
+            key={resets}
+            profile={data}
+            onEdit={() => setSaved(false)}
+            onSubmit={(input) => {
+              setSaved(false);
+              save.mutate(input, {
+                onSuccess: () => {
+                  setResets((n) => n + 1);
+                  setSaved(true);
+                },
+              });
+            }}
+          />
+        )}
+      </Loaded>
+    </Page>
   );
 }
 
@@ -155,12 +132,12 @@ function parsePosition(lat: string, lng: string): LatLng | null {
 
 function validate(v: Values): Errors {
   const errors: Errors = {};
-  if (v.name.trim().length < 2) errors.name = "Enter the business name.";
-  if (!v.description.trim()) errors.description = "Enter a description.";
-  if (!v.phone.trim()) errors.phone = "Enter a phone number.";
+  if (v.name.trim().length < 2) errors.name = "Add your business name.";
+  if (!v.description.trim()) errors.description = "Say a little about your place.";
+  if (!v.phone.trim()) errors.phone = "Add a phone number.";
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.email.trim())) errors.email = "Enter an email address, like hello@example.com.";
-  if (!v.street.trim()) errors.street = "Enter the street address.";
-  if (!v.city.trim()) errors.city = "Enter the city.";
+  if (!v.street.trim()) errors.street = "Add the street.";
+  if (!v.city.trim()) errors.city = "Add the city.";
   // Both empty = no map pin yet.
   if (v.lat.trim() || v.lng.trim()) {
     if (parseCoordinate(v.lat, 90) === null) errors.lat = "Enter a latitude between -90 and 90.";
@@ -260,206 +237,92 @@ function ProfileForm({
     });
   }
 
+  const input = (key: "name" | "category" | "phone" | "email" | "street" | "city" | "lat" | "lng", props: React.ComponentProps<"input">) => (
+    <input {...control(`profile-${key}`, errors[key])} className={inputClass} value={values[key]} onChange={set(key)} {...props} />
+  );
+
   return (
-    <form id="profile-form" noValidate onSubmit={handleSubmit} className="mt-6 grid items-start gap-5 xl:grid-cols-2">
-      <div className="flex min-w-0 flex-col gap-5">
-        <section className="rounded-lg border border-line bg-white p-6">
-          <h2 className="text-lg font-semibold">Business details</h2>
-          <div className="mt-5 flex flex-col gap-5">
-            <LogoField url={values.logoUrl} onChange={(logoUrl) => change({ logoUrl })} />
-
-            <Field id="profile-name" label="Business name" error={errors.name}>
-              <input
-                {...control("profile-name", errors.name)}
-                maxLength={120}
-                className={inputClass}
-                value={values.name}
-                onChange={set("name")}
-              />
-            </Field>
-
-            <div className="grid gap-5 sm:grid-cols-2">
-              <Field id="profile-type" label="Vendor type">
-                <Select
-                  id="profile-type"
-                  value={values.vendorType}
-                  onChange={(e) => change({ vendorType: e.target.value as VendorType })}
-                >
-                  {Object.entries(vendorTypeLabel).map(([value, label]) => (
-                    <option key={value} value={value}>
-                      {label}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-              {/* Free text: BRDRS has no category list yet. */}
-              <Field id="profile-category" label="Category">
-                <input
-                  id="profile-category"
-                  maxLength={100}
-                  placeholder="West African dining"
-                  className={inputClass}
-                  value={values.category}
-                  onChange={set("category")}
-                />
-              </Field>
+    <form id="profile-form" noValidate onSubmit={handleSubmit}>
+      <Split
+        aside={
+          <Group title="Where you are" note={<>For {branch.name}. Your other places are in <KitLink to="/listing/locations" className="k-link">Locations</KitLink>.</>}>
+            <div className="k-form">
+              <Field id="profile-street" label="Street" error={errors.street}>{input("street", { autoComplete: "street-address", maxLength: 250 })}</Field>
+              <div className="grid grid-cols-2 gap-4">
+                <Field id="profile-city" label="City" error={errors.city}>{input("city", { maxLength: 100 })}</Field>
+                <Field id="profile-country" label="Country">
+                  <Select id="profile-country" value={values.country} onChange={set("country")}>
+                    {countryOptions.map((c) => <option key={c}>{c}</option>)}
+                  </Select>
+                </Field>
+              </div>
+              <AddressMap position={pin} city={values.city} label={values.name.trim() || business.name} moving={movingPin} onMove={movePin} />
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                <Btn small kind="soft" onClick={() => setMovingPin((m) => !m)}><MapPin aria-hidden />{movingPin ? "Done" : "Move the pin"}</Btn>
+                {movingPin && <p className="text-[15px] text-(--soft)">Drag it, or press the map where you are.</p>}
+              </div>
+              <details open={errors.lat || errors.lng ? true : undefined}>
+                <summary className="k-link w-fit cursor-pointer text-[15px]">Type the exact position</summary>
+                <div className="mt-3 grid grid-cols-2 gap-4">
+                  <Field id="profile-lat" label="Latitude" error={errors.lat}>{input("lat", { inputMode: "decimal" })}</Field>
+                  <Field id="profile-lng" label="Longitude" error={errors.lng}>{input("lng", { inputMode: "decimal" })}</Field>
+                </div>
+              </details>
             </div>
-
-            <Field id="profile-description" label="Description" error={errors.description}>
-              <textarea
-                {...control("profile-description", errors.description)}
-                rows={3}
-                maxLength={2000}
-                className="field-sizing-content min-h-24 w-full rounded-md border border-line bg-white px-3 py-2.5 text-[15px] aria-invalid:border-red-600"
-                value={values.description}
-                onChange={set("description")}
-              />
+          </Group>
+        }
+      >
+        <div className="k-form gap-5">
+          <LogoField url={values.logoUrl} onChange={(logoUrl) => change({ logoUrl })} />
+          <Field id="profile-name" label="Business name" error={errors.name}>{input("name", { maxLength: 120 })}</Field>
+          <div className="k-two">
+            <Field id="profile-type" label="Kind of business">
+              <Select id="profile-type" value={values.vendorType} onChange={(e) => change({ vendorType: e.target.value as VendorType })}>
+                {vendorTypes.map((type) => <option key={type} value={type}>{businessWords[type].kind}</option>)}
+              </Select>
             </Field>
-
-            <div className="grid gap-5 sm:grid-cols-2">
-              <Field id="profile-phone" label="Phone" error={errors.phone}>
-                <input
-                  {...control("profile-phone", errors.phone)}
-                  type="tel"
-                  autoComplete="tel"
-                  maxLength={30}
-                  className={inputClass}
-                  value={values.phone}
-                  onChange={set("phone")}
-                />
-              </Field>
-              <Field id="profile-email" label="Email" error={errors.email}>
-                <input
-                  {...control("profile-email", errors.email)}
-                  type="email"
-                  autoComplete="email"
-                  maxLength={150}
-                  className={inputClass}
-                  value={values.email}
-                  onChange={set("email")}
-                />
-              </Field>
-            </div>
+            {/* Free text: BRDRS has no category list yet. */}
+            <Field id="profile-category" label="In a few words (optional)">{input("category", { maxLength: 100, placeholder: categoryExample[values.vendorType] })}</Field>
           </div>
-        </section>
-
-        <section className="rounded-lg border border-line bg-white p-6">
-          <h2 id="profile-hours-heading" className="text-lg font-semibold">
-            Opening hours
-          </h2>
-          {editingHours ? (
-            <div className="mt-5">
-              <HoursEditor
-                id="profile-hours"
-                labelledBy="profile-hours-heading"
-                value={hours}
-                errors={hoursErrors}
-                onChange={(h) => {
-                  setHours(h);
-                  onEdit();
-                }}
-              />
-            </div>
-          ) : (
-            <>
-              {branch.openingHours.length === 0 ? (
-                <p className="mt-5 rounded-md border border-line p-4 text-[15px] text-muted">No opening hours set yet.</p>
-              ) : (
-                <HoursTable hours={savedHours} />
-              )}
-              <button type="button" onClick={() => setEditingHours(true)} className={`mt-5 ${buttonClass}`}>
-                {branch.openingHours.length === 0 ? "Add hours" : "Edit hours"}
-              </button>
-            </>
-          )}
-        </section>
-      </div>
-
-      <div className="min-w-0">
-        <section className="rounded-lg border border-line bg-white p-6">
-          <h2 className="text-lg font-semibold">Address &amp; map pin</h2>
-          <div className="mt-5 flex flex-col gap-5">
-            <Field id="profile-street" label="Street address" error={errors.street}>
-              <input
-                {...control("profile-street", errors.street)}
-                autoComplete="street-address"
-                maxLength={250}
-                className={inputClass}
-                value={values.street}
-                onChange={set("street")}
-              />
-            </Field>
-
-            <div className="grid gap-5 sm:grid-cols-2">
-              <Field id="profile-city" label="City" error={errors.city}>
-                <input
-                  {...control("profile-city", errors.city)}
-                  maxLength={100}
-                  className={inputClass}
-                  value={values.city}
-                  onChange={set("city")}
-                />
-              </Field>
-              <Field id="profile-country" label="Country">
-                <Select id="profile-country" value={values.country} onChange={set("country")}>
-                  {countryOptions.map((c) => (
-                    <option key={c}>{c}</option>
-                  ))}
-                </Select>
-              </Field>
-            </div>
-
-            <AddressMap
-              position={pin}
-              city={values.city}
-              label={values.name.trim() || business.name}
-              moving={movingPin}
-              onMove={movePin}
+          <Field id="profile-description" label="About you" error={errors.description} hint="Two or three sentences. Say what makes you different.">
+            <textarea
+              {...control("profile-description", errors.description)}
+              rows={4}
+              maxLength={2000}
+              className={`${inputClass} field-sizing-content`}
+              value={values.description}
+              onChange={set("description")}
             />
-
-            <div className="grid grid-cols-2 gap-5">
-              <Field id="profile-lat" label="Latitude" error={errors.lat}>
-                <input
-                  {...control("profile-lat", errors.lat)}
-                  inputMode="decimal"
-                  className={inputClass}
-                  value={values.lat}
-                  onChange={set("lat")}
-                />
-              </Field>
-              <Field id="profile-lng" label="Longitude" error={errors.lng}>
-                <input
-                  {...control("profile-lng", errors.lng)}
-                  inputMode="decimal"
-                  className={inputClass}
-                  value={values.lng}
-                  onChange={set("lng")}
-                />
-              </Field>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-              <button
-                type="button"
-                onClick={() => setMovingPin((m) => !m)}
-                className={`flex items-center gap-2 ${buttonClass}`}
-              >
-                <MapPin className="size-4" aria-hidden />
-                {movingPin ? "Done" : "Move map pin"}
-              </button>
-              {movingPin && <p className="text-sm text-muted">Drag the pin, or click the map to place it.</p>}
-            </div>
+          </Field>
+          <div className="k-two">
+            <Field id="profile-phone" label="Phone" error={errors.phone}>{input("phone", { type: "tel", autoComplete: "tel", maxLength: 30 })}</Field>
+            <Field id="profile-email" label="Email" error={errors.email}>{input("email", { type: "email", autoComplete: "email", maxLength: 150 })}</Field>
           </div>
-        </section>
+        </div>
 
-        <p className="mt-5 text-sm text-muted">
-          Opening hours and address apply to {branch.name}. Manage other branches in{" "}
-          <Link href="/listing/locations" className="text-brand hover:underline">
-            Locations
-          </Link>
-          .
-        </p>
-      </div>
+        <Group
+          id="profile-hours-heading"
+          title={values.vendorType === "HOTEL" ? "Front desk hours" : "Opening hours"}
+          action={!editingHours && <Btn small kind="soft" onClick={() => setEditingHours(true)}>{branch.openingHours.length === 0 ? "Add hours" : "Change hours"}</Btn>}
+        >
+          {editingHours ? (
+            <HoursEditor
+              id="profile-hours"
+              labelledBy="profile-hours-heading"
+              value={hours}
+              errors={hoursErrors}
+              onChange={(h) => {
+                setHours(h);
+                onEdit();
+              }}
+            />
+          ) : branch.openingHours.length === 0 ? (
+            <p className="text-(--soft)">Not set yet. Guests won’t know when you’re open.</p>
+          ) : (
+            <Lines rows={groupHours(savedHours).map((row) => ({ label: row.days === "Monday–Sunday" ? "Every day" : row.days.replace("–", " to "), value: hoursText(row.hours) }))} />
+          )}
+        </Group>
+      </Split>
     </form>
   );
 }
@@ -474,8 +337,8 @@ function LogoField({ url, onChange }: { url: string | null; onChange: (url: stri
     const file = e.target.files?.[0];
     e.target.value = ""; // so picking the same file again still fires
     if (!file) return;
-    if (!logoTypes.includes(file.type)) return setError("Choose a JPG, PNG or WebP image.");
-    if (file.size > logoMaxBytes) return setError("Choose an image of 5 MB or less.");
+    if (!logoTypes.includes(file.type)) return setError("Use a JPG, PNG or WebP picture.");
+    if (file.size > logoMaxBytes) return setError("That one is over 5 MB. Try a smaller one.");
     setError(null);
     setPercent(0);
     try {
@@ -488,79 +351,24 @@ function LogoField({ url, onChange }: { url: string | null; onChange: (url: stri
   }
 
   return (
-    <div role="group" aria-labelledby="profile-logo-label">
-      <p id="profile-logo-label" className="text-sm font-medium">
-        Logo
-      </p>
-      <div className="mt-2 flex flex-wrap items-center gap-4">
-        {url ? (
-          // eslint-disable-next-line @next/next/no-img-element -- an uploaded file on another host
-          <img src={url} alt="Business logo" className="size-16 shrink-0 rounded-md border border-line object-cover" />
-        ) : (
-          <div aria-hidden className="size-16 shrink-0 rounded-md border border-dashed border-line bg-subtle" />
-        )}
-        <div className="flex flex-wrap gap-3">
-          <button type="button" disabled={percent !== null} onClick={() => input.current?.click()} className={buttonClass}>
-            {percent !== null ? `Uploading… ${percent}%` : url ? "Replace logo" : "Upload logo"}
-          </button>
-          {url && percent === null && (
-            <button type="button" onClick={() => onChange(null)} className={buttonClass}>
-              Remove
-            </button>
-          )}
+    <div role="group" aria-labelledby="profile-logo-label" className="flex flex-wrap items-center gap-5">
+      {url ? (
+        // eslint-disable-next-line @next/next/no-img-element -- an uploaded file on another host
+        <img src={url} alt="Your logo" className="size-20 shrink-0 rounded-(--r) object-cover" />
+      ) : (
+        <span aria-hidden className="size-20 shrink-0 rounded-(--r) border-2 border-dashed border-(--line-2)" />
+      )}
+      <div className="min-w-0 flex-1">
+        <p id="profile-logo-label" className="k-legend">Logo</p>
+        <p className={`mt-0.5 text-[15px] ${error ? "font-semibold text-(--bad)" : "text-(--soft)"}`} role={error ? "alert" : undefined}>{error ?? "JPG, PNG or WebP, up to 5 MB."}</p>
+        <div className="k-acts mt-3">
+          <Btn small kind="soft" disabled={percent !== null} onClick={() => input.current?.click()}>
+            {percent !== null ? `Uploading ${percent}%` : url ? "Change logo" : "Add a logo"}
+          </Btn>
+          {url && percent === null && <Btn small kind="ghost" onClick={() => onChange(null)}>Remove</Btn>}
         </div>
         <input ref={input} type="file" accept={logoTypes.join(",")} hidden onChange={pick} />
       </div>
-      {error ? (
-        <p role="alert" className="mt-1.5 text-sm text-red-600">
-          {error}
-        </p>
-      ) : (
-        <p className="mt-1.5 text-sm text-muted">JPG, PNG or WebP, up to 5 MB. It shows in the sidebar and on your listing.</p>
-      )}
-    </div>
-  );
-}
-
-// Below md each row renders as a stacked card; from md it's a normal table.
-function HoursTable({ hours }: { hours: Branch["hours"] }) {
-  return (
-    <div className="mt-5 md:overflow-hidden md:rounded-md md:border md:border-line">
-      <table className="w-full text-left text-[15px]">
-        <thead className="hidden bg-subtle text-[13px] text-muted md:table-header-group">
-          <tr>
-            <th className="w-1/3 px-4 py-3 font-normal">Days</th>
-            <th className="w-1/3 px-4 py-3 font-normal">Opens</th>
-            <th className="px-4 py-3 font-normal">Closes</th>
-          </tr>
-        </thead>
-        <tbody className="flex flex-col gap-3 md:table-row-group">
-          {groupHours(hours).map((row) => (
-            <tr
-              key={row.days}
-              className="grid grid-cols-2 gap-x-4 gap-y-1 rounded-md border border-line p-4 md:table-row md:rounded-none md:border-0 md:border-t md:p-0"
-            >
-              <td className="col-span-2 font-medium md:px-4 md:py-5 md:font-normal">{row.days}</td>
-              {row.hours ? (
-                <>
-                  <td className="md:px-4 md:py-5">
-                    <span className="text-muted md:hidden">Opens </span>
-                    {row.hours.opensAt}
-                  </td>
-                  <td className="md:px-4 md:py-5">
-                    <span className="text-muted md:hidden">Closes </span>
-                    {row.hours.closesAt}
-                  </td>
-                </>
-              ) : (
-                <td colSpan={2} className="col-span-2 text-muted md:px-4 md:py-5">
-                  Closed
-                </td>
-              )}
-            </tr>
-          ))}
-        </tbody>
-      </table>
     </div>
   );
 }

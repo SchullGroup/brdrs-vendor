@@ -1,5 +1,8 @@
 "use client";
 
+// Not shown: /insights/reviews sends people to /reputation, which still runs on samples. This holds the working
+// calls. TODO(backend): use them there, then delete this file.
+
 import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { control, Field, inputClass, Select } from "@/components/listing/form-controls";

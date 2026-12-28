@@ -1,35 +1,32 @@
 "use client";
 
-import Link from "next/link";
-import { CalendarDays, Download, Store } from "lucide-react";
-import { useCan } from "@/lib/api/me";
+import { CalendarOff, Download, Flag, Tag, UserX } from "lucide-react";
+import { Group } from "@/components/parts";
+import { KitLink } from "@/kit/link";
+import { useCan, type AccessArea } from "@/lib/api/me";
 
-// Availability (13) and Reports (20) have no routes yet, so those link to their sections.
-const actions = [
-  { href: "/bookings", label: "Manage availability", Icon: CalendarDays },
-  { href: "/listing", label: "Edit public listing", Icon: Store },
-  { href: "/payments", label: "Download financial report", Icon: Download },
+const actions: { href: string; label: string; Icon: typeof Tag; area: AccessArea }[] = [
+  { href: "/bookings/availability", label: "Block a date", Icon: CalendarOff, area: "BOOKINGS" },
+  { href: "/bookings/no-show", label: "Mark a no-show", Icon: UserX, area: "BOOKINGS" },
+  { href: "/bookings/report", label: "Report a problem", Icon: Flag, area: "BOOKINGS" },
+  { href: "/listings", label: "Change a price", Icon: Tag, area: "LISTING" },
+  { href: "/payments/reports", label: "Download a report", Icon: Download, area: "PAYMENTS" },
 ];
 
 export function QuickActions() {
   const can = useCan();
   return (
-    <section className="rounded-lg border border-line bg-white p-6">
-      <h2 className="text-lg font-semibold">Quick actions</h2>
-      <div className="mt-5 flex flex-wrap gap-5">
-        {actions
-          .filter(({ href }) => can("PAYMENTS") || !href.startsWith("/payments"))
-          .map(({ href, label, Icon }) => (
-            <Link
-              key={label}
-              href={href}
-              className="flex w-full items-center justify-center gap-2.5 rounded-md border border-line px-4 py-2 text-[15px] font-medium whitespace-nowrap hover:bg-subtle sm:w-auto"
-            >
-              <Icon className="size-4 text-muted" aria-hidden />
+    <Group title="Shortcuts">
+      <ul className="-mx-3 grid">
+        {actions.filter(({ area }) => can(area)).map(({ href, label, Icon }) => (
+          <li key={href}>
+            <KitLink to={href} className="flex min-h-12 items-center gap-3.5 rounded-(--r-sm) px-3 font-medium transition-colors focus-visible:outline-3 focus-visible:outline-(--ink) [@media(hover:hover)]:hover:bg-(--raise)">
+              <Icon aria-hidden className="size-5 text-(--soft)" />
               {label}
-            </Link>
-          ))}
-      </div>
-    </section>
+            </KitLink>
+          </li>
+        ))}
+      </ul>
+    </Group>
   );
 }

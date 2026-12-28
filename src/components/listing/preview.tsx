@@ -1,11 +1,12 @@
 "use client";
 
-import { useLayoutEffect, useState } from "react";
-import Link from "next/link";
-import { CircleAlert, Info } from "lucide-react";
+import { useState } from "react";
+import { Failed, Loaded, Split } from "@/components/parts";
+import { KitLink } from "@/kit/link";
+import { Btn, Card, Notice, Page } from "@/kit/kit";
+import { toast } from "@/kit/toast";
 import { useAvailabilityCheck } from "@/lib/api/availability";
 import { useBranches, usePublishBranch, type Branch } from "@/lib/api/branches";
-import { errorMessage } from "@/lib/api/client";
 import { usePreview, type Preview as PreviewData } from "@/lib/api/listing";
 import { useCurrentBranch, useMe } from "@/lib/api/me";
 import { formatDate } from "@/lib/format";
@@ -13,10 +14,6 @@ import { Editable, ViewOnlyNote } from "@/components/shell/access";
 import { weekdays, type Branch as WeekHours, type OpeningHours } from "@/store/vendor-store";
 import { Field, Select } from "./form-controls";
 import { toWeekHours } from "./hours-editor";
-
-const buttonClass = "rounded-md border border-line bg-white px-4 py-2.5 text-[15px] font-medium hover:bg-subtle";
-const primaryClass =
-  "rounded-md bg-brand px-4 py-2.5 text-[15px] font-medium text-white hover:bg-brand/90 disabled:cursor-not-allowed disabled:opacity-50";
 
 // "2026-10-09" + 3 → "2026-10-12"
 function addDays(iso: string, days: number) {
@@ -43,199 +40,125 @@ export function Preview() {
   const branchId = useCurrentBranch()?.id;
   const preview = usePreview(branchId);
   const publish = usePublishBranch();
-  const [message, setMessage] = useState<string | null>(null);
-  // Next keeps this page alive while hidden after navigating away (docs: guides/preserving-ui-state),
-  // so a message from before would be stale on return.
-  useLayoutEffect(() => () => setMessage(null), []);
-
   const data = preview.data;
 
   return (
-    <>
-      <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <h1 className="text-[30px] leading-none font-semibold">Listing Preview</h1>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          {/* Under the buttons on phones, beside them from sm. */}
-          <p role="status" className="order-last w-full text-sm text-success sm:order-first sm:w-auto">
-            {message}
-          </p>
-          {/* The design's Save draft is left out: every Listing tab saves as it goes, so there's no draft to save. */}
-          <Editable area="LISTING" min="EDIT">
-            <button
-              type="button"
-              className={primaryClass}
-              disabled={!data?.publish.canPublish || publish.isPending}
-              onClick={() => {
-                if (!data) return;
-                setMessage(null);
-                publish.mutate(data.branch.id, { onSuccess: () => setMessage("Changes published") });
-              }}
-            >
-              {publish.isPending ? "Publishing…" : "Publish changes"}
-            </button>
-          </Editable>
-        </div>
-      </div>
-      <ViewOnlyNote area="LISTING" min="EDIT" className="mt-4" />
-
-      {publish.error && (
-        <p role="alert" className="mt-4 text-sm text-red-600">
-          {errorMessage(publish.error, "We couldn't publish your listing. Try again.")}
-        </p>
-      )}
-
-      {preview.isError ? (
-        <div role="alert" className="mt-6 rounded-lg border border-line bg-white p-6">
-          <p className="text-[15px]">{errorMessage(preview.error, "We couldn't load the preview.")}</p>
-          <button type="button" onClick={() => preview.refetch()} className={`mt-4 ${buttonClass}`}>
-            Try again
-          </button>
-        </div>
-      ) : !data ? (
-        <p role="status" className="mt-6 text-[15px] text-muted">
-          Loading the preview…
-        </p>
-      ) : (
-        <>
-          <Banner data={data} />
-          <CustomerView data={data} />
-
-          {data.otherBranchNotes.length > 0 && (
-            <div className="mt-6 flex flex-col gap-1 text-sm text-muted">
-              {data.otherBranchNotes.map((note) => (
-                <p key={note}>
-                  {/* "… Its draft is managed in Locations." links "Locations". */}
-                  {note.endsWith("Locations.") ? (
-                    <>
-                      {note.slice(0, -"Locations.".length)}
-                      <Link href="/listing/locations" className="text-brand hover:underline">
-                        Locations
-                      </Link>
-                      .
-                    </>
-                  ) : (
-                    note
-                  )}
-                </p>
-              ))}
-            </div>
-          )}
-        </>
-      )}
-    </>
+    <Page
+      title="Preview"
+      intro="How guests see your business. Changes to your details, photos and facilities show here first, and go live when you publish."
+      // The design's Save draft is left out: every tab saves as it goes, so there's no draft to save.
+      actions={
+        <Editable area="LISTING" min="EDIT">
+          <Btn disabled={!data?.publish.canPublish} busy={publish.isPending} onClick={() => data && publish.mutate(data.branch.id, { onSuccess: () => toast("Your changes are live") })}>
+            Publish changes
+          </Btn>
+        </Editable>
+      }
+    >
+      <ViewOnlyNote area="LISTING" min="EDIT" />
+      <Failed error={publish.error} fallback="We couldn’t publish your changes. Try again." />
+      <Loaded query={preview} what="the preview">
+        {(d) => (
+          <>
+            <Banner data={d} />
+            <GuestView data={d} />
+            {d.otherBranchNotes.map((note) => (
+              <p key={note} className="text-[15px] text-(--soft)">
+                {/* "… Its draft is managed in Locations." links "Locations". */}
+                {note.endsWith("Locations.") ? <>{note.slice(0, -"Locations.".length)}<KitLink to="/listing/locations" className="k-link">Locations</KitLink>.</> : note}
+              </p>
+            ))}
+          </>
+        )}
+      </Loaded>
+    </Page>
   );
 }
 
 // BRDRS's banner, plus what still stops the branch from being published.
-function Banner({ data }: { data: PreviewData }) {
-  const { banner, publish } = data;
-  const warning = banner.tone === "warning" || !publish.canPublish;
-  const Icon = warning ? CircleAlert : Info;
+function Banner({ data: { banner, publish } }: { data: PreviewData }) {
   return (
-    <div className={`mt-6 flex gap-3 rounded-md px-4 py-3.5 text-[15px] ${warning ? "bg-warning-soft" : "bg-brand-soft"}`}>
-      <Icon className={`mt-0.5 size-5 shrink-0 ${warning ? "text-warning" : "text-brand"}`} aria-hidden />
-      <div>
-        <p>{banner.message}</p>
-        {publish.blockers.length > 0 && (
-          <>
-            <p className="mt-2">Before you can publish:</p>
-            <ul className="mt-1 list-disc pl-5">
-              {publish.blockers.map((b) => (
-                <li key={b}>{b}</li>
-              ))}
-            </ul>
-          </>
-        )}
-      </div>
-    </div>
+    <Notice tone={banner.tone === "warning" || !publish.canPublish ? "warn" : "info"} title={banner.message}>
+      {publish.blockers.length > 0 && (
+        <>
+          Before you can publish:
+          {publish.blockers.map((b) => <span key={b} className="mt-1 block">{b}</span>)}
+        </>
+      )}
+    </Notice>
   );
 }
 
-function CustomerView({ data }: { data: PreviewData }) {
+const highlightsTitle = { HOTEL: "Rooms", RESTAURANT: "From the menu", TOUR: "Trips" };
+
+function GuestView({ data }: { data: PreviewData }) {
   const { listing } = data;
   const branches = useBranches();
   const branch = branches.data?.find((b) => b.id === data.branch.id);
-  const images = listing.photos.filter((p) => p.type === "PHOTO");
+  const images = listing.photos.filter((p) => p.type === "PHOTO").slice(0, 3);
   const { average, reviewCount } = listing.rating;
 
   return (
-    <section aria-label="Customer view" className="mt-6 rounded-lg border border-line bg-white p-4 sm:p-6">
-      <div className="flex items-center justify-between">
-        <p className="text-xl font-bold text-brand">BRDRS</p>
-        {/* Decorative: the customer site's nav. */}
-        <p className="hidden gap-5 text-sm text-muted sm:flex">
-          {listing.area && <span>Explore {listing.area}</span>}
-          <span>Saved</span>
-          <span>My trips</span>
-        </p>
-      </div>
-
+    <section aria-label="What guests see">
       {images.length > 0 && (
-        <div
-          className={`mt-5 grid gap-3 ${images.length > 1 ? "grid-cols-2 sm:h-56 sm:grid-cols-[3fr_1fr] sm:grid-rows-2" : ""}`}
-        >
+        <div className={`mb-8 grid gap-2.5 overflow-hidden rounded-(--r-lg) ${images.length > 1 ? "grid-cols-2 sm:h-90 sm:grid-cols-[2fr_1fr] sm:grid-rows-2" : ""}`}>
           {images.map((photo, i) => (
             // eslint-disable-next-line @next/next/no-img-element -- uploaded files live on the upload service's bucket
             <img
               key={photo.id}
               src={photo.url}
               alt=""
-              className={`w-full rounded-md object-cover sm:h-full ${
-                i === 0
-                  ? "col-span-2 aspect-[2/1] sm:col-span-1 sm:row-span-2 sm:aspect-auto"
-                  : `aspect-[3/2] sm:aspect-auto ${images.length === 2 ? "sm:row-span-2" : ""}`
-              }`}
+              className={`size-full object-cover ${i === 0 ? "col-span-2 aspect-[2/1] sm:col-span-1 sm:row-span-2 sm:aspect-auto" : `aspect-[3/2] sm:aspect-auto ${images.length === 2 ? "col-span-2 sm:col-span-1 sm:row-span-2" : ""}`}`}
             />
           ))}
         </div>
       )}
-
-      <div className="mt-6 grid items-start gap-6 xl:grid-cols-[1fr_300px]">
-        <div className="min-w-0">
-          <h2 className="text-[28px] leading-tight font-semibold">{listing.name}</h2>
-          <p className="mt-3 text-[15px] text-muted">
-            {[listing.category, listing.area].filter(Boolean).join(" · ")}
-            {average !== null && (
-              <>
-                {" · "}
-                <span aria-hidden>★</span>
-                <span className="sr-only">Rated</span> {average.toFixed(1)} ({reviewCount}{" "}
-                {reviewCount === 1 ? "review" : "reviews"})
-              </>
-            )}
-          </p>
-          {listing.description && <p className="mt-4 text-[15px]">{listing.description}</p>}
-          {listing.tags.length > 0 && <p className="mt-4 text-sm">{listing.tags.join(" · ")}</p>}
-
-          <div className="mt-5 grid gap-6 border-t border-line pt-5 sm:grid-cols-2">
-            {listing.highlights.length > 0 && (
-              <div>
-                <h3 className="font-semibold">Menu highlights</h3>
-                <ul className="mt-3 flex flex-col gap-2.5 text-[15px]">
-                  {listing.highlights.map((h) => (
-                    <li key={h.id}>{h.label}</li>
-                  ))}
-                </ul>
+      <Split
+        aside={
+          <>
+            <Card title="Find us">
+              <div className="grid gap-2 leading-relaxed">
+                {listing.visit.address && <p className="font-semibold">{listing.visit.address}</p>}
+                <p>{listing.visit.today}</p>
+                {listing.visit.cancellationPolicy && <p className="text-[15px] text-(--soft)">{listing.visit.cancellationPolicy}</p>}
               </div>
-            )}
-            <div>
-              <h3 className="font-semibold">Visit us</h3>
-              <ul className="mt-3 flex flex-col gap-2.5 text-sm">
-                {listing.visit.address && <li>{listing.visit.address}</li>}
-                <li>{listing.visit.today}</li>
-                {listing.visit.cancellationPolicy && <li className="text-muted">{listing.visit.cancellationPolicy}</li>}
-              </ul>
-            </div>
-          </div>
+            </Card>
+            {/* The check answers in tables and times, so only a restaurant can use it. */}
+            {listing.type === "RESTAURANT" && branch && <TryATable branch={branch} />}
+          </>
+        }
+      >
+        <div>
+          <h2 className="text-[clamp(32px,4.6vw,52px)] leading-none font-extrabold tracking-[-0.045em]">{listing.name}</h2>
+          <p className="mt-3 text-(--soft)">
+            {[listing.category, listing.area].filter(Boolean).join(", ")}
+            {average !== null && <span className="ml-4 whitespace-nowrap"><b className="text-(--text)">{average.toFixed(1)}</b> from {reviewCount} {reviewCount === 1 ? "review" : "reviews"}</span>}
+          </p>
+          {listing.description ? <p className="mt-5 max-w-[60ch] text-[17px] leading-relaxed">{listing.description}</p> : <p className="mt-5 text-(--soft)">No description yet. <KitLink to="/listing" className="k-link">Add one</KitLink></p>}
+          {listing.tags.length > 0 && (
+            <ul className="mt-6 flex flex-wrap gap-2">
+              {listing.tags.map((tag) => <li key={tag} className="rounded-full bg-(--raise) px-3.5 py-1.5 text-[15px]">{tag}</li>)}
+            </ul>
+          )}
         </div>
-
-        {branch && <ReserveTable branch={branch} />}
-      </div>
+        {listing.highlights.length > 0 && (
+          <div>
+            <h3 className="k-h2">{highlightsTitle[listing.type]}</h3>
+            <ul className="mt-2 divide-y divide-(--line)">
+              {listing.highlights.map((h) => {
+                // "Classic room: ₦247,500": the price sits at the end of the row.
+                const [name, price] = h.label.split(/: (?=[^:]*$)/);
+                return <li key={h.id} className="flex items-baseline justify-between gap-4 py-3.5"><span className="font-semibold">{name}</span>{price && <span className="tabular-nums">{price}</span>}</li>;
+              })}
+            </ul>
+          </div>
+        )}
+      </Split>
     </section>
   );
 }
 
-function ReserveTable({ branch }: { branch: Branch }) {
+function TryATable({ branch }: { branch: Branch }) {
   const { today } = useMe(); // in the vendor's time zone
   const hoursByDay: WeekHours["hours"] = toWeekHours(branch.openingHours);
   const [pickedDate, setPickedDate] = useState<string | null>(null);
@@ -259,66 +182,36 @@ function ReserveTable({ branch }: { branch: Branch }) {
   };
 
   return (
-    // Capped while it's stacked under the details, so the fields don't stretch.
-    <div className="max-w-md rounded-lg border border-line p-6 xl:max-w-none">
-      <h3 className="text-lg font-semibold">Reserve a table</h3>
-      {dates.length === 0 && <p className="mt-4 text-sm text-muted">No open days in the next two weeks.</p>}
-      {date && (
-        <div className="mt-5 flex flex-col gap-4">
+    <Card title="Try a table" note="See what a guest would be told. Nothing gets booked.">
+      {!date ? (
+        <p className="text-(--soft)">You have no open days in the next two weeks.</p>
+      ) : (
+        <div className="k-form">
           <Field id="reserve-date" label="Date">
             <Select id="reserve-date" value={date} onChange={(e) => pick(() => setPickedDate(e.target.value))}>
-              {dates.map((d) => (
-                <option key={d} value={d}>
-                  {formatDate(d)}
-                </option>
-              ))}
+              {dates.map((d) => <option key={d} value={d}>{formatDate(d)}</option>)}
             </Select>
           </Field>
           <div className="grid grid-cols-2 gap-4">
             <Field id="reserve-time" label="Time">
               <Select id="reserve-time" value={time} onChange={(e) => pick(() => setPickedTime(e.target.value))}>
-                {times.map((t) => (
-                  <option key={t}>{t}</option>
-                ))}
+                {times.map((t) => <option key={t}>{t}</option>)}
               </Select>
             </Field>
             {/* Parties of 10 or more are group bookings (screen 15). */}
             <Field id="reserve-guests" label="Guests">
               <Select id="reserve-guests" value={guests} onChange={(e) => pick(() => setGuests(Number(e.target.value)))}>
-                {Array.from({ length: 9 }, (_, i) => i + 1).map((n) => (
-                  <option key={n}>{n}</option>
-                ))}
+                {Array.from({ length: 9 }, (_, i) => i + 1).map((n) => <option key={n}>{n}</option>)}
               </Select>
             </Field>
           </div>
-          <button
-            type="button"
-            disabled={!time || check.isFetching}
-            className={`${primaryClass} self-start`}
-            onClick={() => time && setChecking({ branchId: branch.id, date, time, guests })}
-          >
-            {check.isFetching ? "Checking…" : "Check availability"}
-          </button>
+          <div><Btn kind="soft" disabled={!time} busy={check.isFetching} onClick={() => time && setChecking({ branchId: branch.id, date, time, guests })}>Check</Btn></div>
+          <p role="status" className="leading-relaxed empty:hidden">
+            {check.data && <><b className={check.data.available ? "text-(--good)" : "text-(--warn)"}>{check.data.headline}</b><span className="block text-[15px] text-(--soft)">{check.data.message}</span></>}
+          </p>
+          <Failed error={check.error} fallback="We couldn’t check that. Try again." />
         </div>
       )}
-      <div className="mt-4 text-sm">
-        <p role="status">
-          {check.data && (
-            <>
-              <span className={`font-medium ${check.data.available ? "text-success" : "text-warning"}`}>
-                {check.data.headline}
-              </span>
-              . {check.data.message}
-            </>
-          )}
-        </p>
-        {check.error && (
-          <p role="alert" className="text-red-600">
-            {errorMessage(check.error, "We couldn't check availability. Try again.")}
-          </p>
-        )}
-        <p className="text-muted">Customer preview — no booking is created.</p>
-      </div>
-    </div>
+    </Card>
   );
 }

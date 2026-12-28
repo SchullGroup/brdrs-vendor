@@ -1,44 +1,43 @@
+import type { Tone } from "@/kit/kit";
 import type { BookingListItem, BookingStatus, PaymentStatus, Stay } from "@/lib/api/bookings";
 
 // Group Trip bookings have their own page (screen 14).
 export const bookingHref = (b: Pick<BookingListItem, "id" | "type">) =>
   b.type === "GROUP" ? `/bookings/group?id=${b.id}` : `/bookings/details?id=${b.id}`;
 
-// Status text colour in tables and headings.
-export const statusTextClass: Record<BookingStatus, string> = {
-  REQUESTED: "text-warning",
-  CONFIRMED: "text-success",
-  COMPLETED: "text-success",
-  NO_SHOW: "text-muted",
-  DECLINED: "text-muted",
-  CANCELLED: "text-muted",
-};
-
-// Calendar entry background.
-export const statusCardClass: Record<BookingStatus, string> = {
-  REQUESTED: "bg-warning-soft",
-  CONFIRMED: "bg-brand-soft",
-  COMPLETED: "bg-brand-soft",
-  NO_SHOW: "bg-subtle",
-  DECLINED: "bg-subtle",
-  CANCELLED: "bg-subtle",
+export const bookingTone: Record<BookingStatus, Tone> = {
+  REQUESTED: "warn",
+  CONFIRMED: "good",
+  COMPLETED: "plain",
+  NO_SHOW: "bad",
+  DECLINED: "plain",
+  CANCELLED: "plain",
 };
 
 export const paymentStatusLabel: Record<PaymentStatus, string> = {
-  AUTHORIZED: "Authorized",
-  CAPTURED: "Captured",
-  PARTIALLY_REFUNDED: "Partially refunded",
+  AUTHORIZED: "On hold",
+  CAPTURED: "Paid",
+  PARTIALLY_REFUNDED: "Part refunded",
   REFUNDED: "Refunded",
   DISPUTED: "Disputed",
-  VOIDED: "Released",
+  VOIDED: "Not charged",
+};
+
+export const paymentTone: Record<PaymentStatus, Tone> = {
+  AUTHORIZED: "warn",
+  CAPTURED: "good",
+  PARTIALLY_REFUNDED: "plain",
+  REFUNDED: "plain",
+  DISPUTED: "bad",
+  VOIDED: "plain",
 };
 
 export const guests = (n: number) => `${n} ${n === 1 ? "guest" : "guests"}`;
 export const nights = (n: number) => `${n} ${n === 1 ? "night" : "nights"}`;
 
-// A stay's rooms: "2 × Deluxe king", or "2 rooms" once the room type is gone.
+// A stay's rooms: "Deluxe king", "2 × Deluxe king", or "2 rooms" once the room type is gone.
 export const rooms = ({ rooms, roomType }: Stay) =>
-  roomType ? `${rooms} × ${roomType}` : `${rooms} ${rooms === 1 ? "room" : "rooms"}`;
+  roomType ? (rooms === 1 ? roomType : `${rooms} × ${roomType}`) : `${rooms} ${rooms === 1 ? "room" : "rooms"}`;
 
 // ("2026-10-07", 3) → "2026-10-10"
 export function addDays(date: string, days: number) {
@@ -57,7 +56,7 @@ export function zoneLabel(timeZone: string) {
   return parts.find((p) => p.type === "timeZoneName")?.value ?? timeZone;
 }
 
-// ISO date-time → "7 Oct · 09:12" in the vendor's time zone
+// ISO date-time → "7 Oct, 09:12" in the vendor's time zone
 export function at(iso: string, timeZone: string) {
   const parts = new Intl.DateTimeFormat("en-GB", {
     day: "numeric",
@@ -68,5 +67,5 @@ export function at(iso: string, timeZone: string) {
     timeZone,
   }).formatToParts(new Date(iso));
   const p = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
-  return `${p.day} ${p.month} · ${p.hour}:${p.minute}`;
+  return `${p.day} ${p.month}, ${p.hour}:${p.minute}`;
 }

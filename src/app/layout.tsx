@@ -1,12 +1,21 @@
 import type { Metadata, Viewport } from "next";
-import { Inter } from "next/font/google";
+import localFont from "next/font/local";
 import { Providers } from "@/components/providers";
 import "./globals.css";
 
-const inter = Inter({
-  variable: "--font-inter",
-  subsets: ["latin"],
+const jakarta = localFont({
+  src: "../kit/fonts/PlusJakartaSans.woff2",
+  variable: "--font-jakarta",
+  weight: "200 800",
 });
+const inter = localFont({
+  src: "../kit/fonts/Inter.woff2",
+  variable: "--font-inter",
+  weight: "400 800",
+});
+
+// Set the theme before the first paint: dark unless the person chose light.
+const themeScript = `try{document.documentElement.dataset.theme=localStorage.getItem("brdrs-theme")==="light"?"light":"dark"}catch{}`;
 
 const title = "BRDRS Vendor Portal";
 const description =
@@ -23,12 +32,13 @@ export const metadata: Metadata = {
   twitter: { card: "summary_large_image", title, description },
 };
 
-export const viewport: Viewport = { themeColor: "#1C82EF" };
+export const viewport: Viewport = { themeColor: "#000000" };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${inter.variable} h-full antialiased`}>
+    <html lang="en" data-theme="dark" className={`${inter.variable} ${jakarta.variable} h-full antialiased`} suppressHydrationWarning>
       <body className="flex min-h-full font-sans">
+        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
         <Providers>{children}</Providers>
       </body>
     </html>

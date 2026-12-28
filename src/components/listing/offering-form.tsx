@@ -1,5 +1,8 @@
 "use client";
 
+// Not shown: /listing/products sends people to /listings, which still runs on samples. This holds the working
+// calls. TODO(backend): use them there, then delete this file.
+
 import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import Link from "next/link";

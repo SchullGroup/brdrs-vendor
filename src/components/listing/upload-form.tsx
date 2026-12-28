@@ -1,32 +1,33 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { ChevronDown, Upload } from "lucide-react";
+import { FileText, Upload } from "lucide-react";
+import { Tick } from "@/components/parts";
+import { Btn } from "@/kit/kit";
 import { errorMessage } from "@/lib/api/client";
 import { useSubmitDocument, type DocumentType } from "@/lib/api/verification";
 import { formatFileSize } from "@/lib/format";
 import { uploadPrivateFile, UploadError } from "@/lib/upload";
+import { control, Field, inputClass, Select } from "./form-controls";
 
 const documentTypes: { type: DocumentType; label: string; reference: string }[] = [
-  { type: "BUSINESS_LICENSE", label: "Business license", reference: "Business registration number" },
+  { type: "BUSINESS_LICENSE", label: "Business licence", reference: "Business registration number" },
   { type: "TAX_ID", label: "Tax ID", reference: "Tax identification number (optional)" },
 ];
 
 // The backend accepts PDFs only, up to 20 MB.
 const maxSize = 20 * 1024 * 1024;
 
-const inputClass = "h-11 w-full rounded-md border border-line bg-white px-3 text-[15px]";
-
 export function UploadForm({
   branchId,
-  branchName,
   type,
   onTypeChange,
+  onDone,
 }: {
   branchId: string;
-  branchName: string;
   type: DocumentType;
   onTypeChange: (type: DocumentType) => void;
+  onDone: () => void;
 }) {
   const submit = useSubmitDocument();
   const fileInput = useRef<HTMLInputElement>(null);
@@ -47,8 +48,8 @@ export function UploadForm({
     if (!picked) return;
 
     let message: string | null = null;
-    if (picked.type !== "application/pdf" || !picked.name.toLowerCase().endsWith(".pdf")) message = "Choose a PDF file.";
-    else if (picked.size > maxSize) message = "Choose a file of 20 MB or less.";
+    if (picked.type !== "application/pdf" || !picked.name.toLowerCase().endsWith(".pdf")) message = "That isn’t a PDF. Save it as one, then try again.";
+    else if (picked.size > maxSize) message = "That one is over 20 MB. Try a smaller one.";
     setFileError(message);
     setFile(message ? null : picked);
   }
@@ -82,110 +83,46 @@ export function UploadForm({
           setReference("");
           setFile(null);
           setConfirmed(false);
+          onDone();
         },
-        onError: (err) => setError(errorMessage(err, "We couldn't submit this document. Try again.")),
+        onError: (err) => setError(errorMessage(err, "We couldn’t send this document. Try again.")),
       },
     );
   }
 
   return (
-    <section id="upload-form" className="rounded-lg border border-line bg-white p-6">
-      <h2 className="text-lg font-semibold">Upload for {branchName}</h2>
-
-      <form onSubmit={handleSubmit} className="mt-5 flex flex-col gap-5">
-        <div>
-          <label htmlFor="upload-type" className="text-sm font-medium">
-            Document type
-          </label>
-          <div className="relative mt-2">
-            <select
-              id="upload-type"
-              className={`${inputClass} appearance-none pr-10`}
-              value={type}
-              onChange={(e) => onTypeChange(e.target.value as DocumentType)}
-            >
-              {documentTypes.map((t) => (
-                <option key={t.type} value={t.type}>
-                  {t.label}
-                </option>
-              ))}
-            </select>
-            <ChevronDown className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-muted" aria-hidden />
-          </div>
-        </div>
-
-        <div>
-          <label htmlFor="upload-reference" className="text-sm font-medium">
-            {documentTypes.find((t) => t.type === type)?.reference}
-          </label>
-          <input
-            id="upload-reference"
-            required={referenceRequired}
-            maxLength={60}
-            className={`${inputClass} mt-2`}
-            value={reference}
-            onChange={(e) => setReference(e.target.value)}
-          />
-        </div>
-
-        <div role="group" aria-labelledby="upload-file-label">
-          <p id="upload-file-label" className="text-sm font-medium">
-            {file ? "Selected file" : "File"}
-          </p>
-          {file && (
-            <p className={`${inputClass} mt-2 flex items-center`}>
-              {/* A long name truncates; the size stays visible. */}
-              <span className="min-w-0 truncate">{file.name}</span>
-              <span className="shrink-0 whitespace-pre"> · {formatFileSize(file.size)}</span>
-            </p>
-          )}
-          {/* Hidden; the button below opens it, so it's reachable by keyboard. */}
-          <input ref={fileInput} type="file" accept="application/pdf,.pdf" hidden onChange={pickFile} />
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => fileInput.current?.click()}
-            aria-describedby={fileError ? "upload-file-error" : "upload-file-hint"}
-            className={`${file ? "mt-5" : "mt-2"} flex items-center gap-2 rounded-md border border-line px-4 py-2 text-[15px] font-medium hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50`}
-          >
-            <Upload className="size-4" aria-hidden />
-            {file ? "Choose another file" : "Choose file"}
-          </button>
-          <p id="upload-file-hint" className="mt-2 text-[13px] text-muted">
-            PDF, up to 20 MB
-          </p>
-          {fileError && (
-            <p id="upload-file-error" role="alert" className="mt-1.5 text-sm text-red-600">
-              {fileError}
-            </p>
-          )}
-        </div>
-
-        <label className="flex items-center gap-3 text-[15px]">
-          <input
-            type="checkbox"
-            required
-            className="size-4 accent-brand"
-            checked={confirmed}
-            onChange={(e) => setConfirmed(e.target.checked)}
-          />
-          This document is current and valid
-        </label>
-
-        {error && (
-          <p role="alert" className="text-sm text-red-600">
-            {error}
+    <form onSubmit={handleSubmit} className="k-form gap-5">
+      <Field id="upload-type" label="What is it?">
+        <Select id="upload-type" value={type} onChange={(e) => onTypeChange(e.target.value as DocumentType)}>
+          {documentTypes.map((t) => <option key={t.type} value={t.type}>{t.label}</option>)}
+        </Select>
+      </Field>
+      <Field id="upload-reference" label={documentTypes.find((t) => t.type === type)?.reference ?? ""}>
+        <input {...control("upload-reference")} required={referenceRequired} maxLength={60} className={inputClass} value={reference} onChange={(e) => setReference(e.target.value)} />
+      </Field>
+      <div role="group" aria-labelledby="upload-file-label" className="grid gap-3">
+        <p id="upload-file-label" className="k-legend">File</p>
+        {file && (
+          <p className="flex items-center gap-3 rounded-(--r-sm) bg-(--raise) px-4 py-3">
+            <FileText className="size-5 shrink-0 text-(--ink)" aria-hidden />
+            {/* A long name truncates; the size stays visible. */}
+            <span className="min-w-0 truncate font-semibold">{file.name}</span>
+            <span className="ml-auto shrink-0 text-[15px] text-(--soft)">{formatFileSize(file.size)}</span>
           </p>
         )}
-
-        <button
-          type="submit"
-          disabled={!valid || busy}
-          className="self-start rounded-md bg-brand px-4 py-2.5 text-[15px] font-medium text-white hover:bg-brand/90 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {uploadPercent !== null ? `Uploading… ${uploadPercent}%` : submit.isPending ? "Submitting…" : "Submit for approval"}
-        </button>
-      </form>
-    </section>
+        {/* Hidden; the button below opens it, so it's reachable by keyboard. */}
+        <input ref={fileInput} type="file" accept="application/pdf,.pdf" hidden onChange={pickFile} />
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <Btn small kind="soft" disabled={busy} onClick={() => fileInput.current?.click()}><Upload aria-hidden />{file ? "Choose another" : "Choose a file"}</Btn>
+          <p className="text-[15px] text-(--soft)">PDF, up to 20 MB</p>
+        </div>
+        {fileError && <p role="alert" className="text-sm font-semibold text-(--bad)">{fileError}</p>}
+      </div>
+      <Tick label="This document is current and valid" required checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
+      {error && <p role="alert" className="text-[15px] text-(--bad)">{error}</p>}
+      <div className="k-acts">
+        <Btn type="submit" disabled={!valid} busy={busy}>{uploadPercent !== null ? `Uploading ${uploadPercent}%` : "Send for checking"}</Btn>
+      </div>
+    </form>
   );
 }

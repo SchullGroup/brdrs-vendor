@@ -1,9 +1,11 @@
 "use client";
 
 import { useState } from "react";
+import { Btn } from "@/kit/kit";
 import type { Day, OpeningHoursRow } from "@/lib/api/listing";
 import { weekdayLabel, weekdayShortLabel } from "@/lib/labels";
 import { weekdays, type Branch, type Weekday } from "@/store/vendor-store";
+import { inputClass } from "./form-controls";
 
 export type HoursDraft = Record<Weekday, { open: boolean; opensAt: string; closesAt: string }>;
 export type HoursErrors = Partial<Record<Weekday | "all", string>>;
@@ -51,16 +53,13 @@ export function validateHours(draft: HoursDraft): HoursErrors {
   for (const d of weekdays) {
     const { open, opensAt, closesAt } = draft[d];
     if (!open) continue;
-    if (!time24.test(opensAt) || !time24.test(closesAt)) errors[d] = "Enter an opening and a closing time.";
+    if (!time24.test(opensAt) || !time24.test(closesAt)) errors[d] = "Add both times.";
     // Same-day hours only for now (spec, open question 4). "HH:mm" strings compare in time order.
-    else if (closesAt <= opensAt) errors[d] = "Closing time must be after opening time.";
+    else if (closesAt <= opensAt) errors[d] = "Closing has to be later than opening.";
   }
-  if (weekdays.every((d) => !draft[d].open)) errors.all = "Open on at least one day.";
+  if (weekdays.every((d) => !draft[d].open)) errors.all = "Open on at least one day a week.";
   return errors;
 }
-
-const timeClass =
-  "h-11 w-full min-w-0 rounded-md border border-line bg-white px-3 text-[15px] aria-invalid:border-red-600";
 
 // One row per weekday. The caller labels the group through `labelledBy`.
 export function HoursEditor({
@@ -81,68 +80,41 @@ export function HoursEditor({
 
   return (
     <fieldset aria-labelledby={labelledBy} aria-describedby={errors.all ? `${id}-error` : undefined}>
-      <div aria-hidden className="grid grid-cols-[minmax(0,8rem)_1fr_1fr] gap-x-2 text-[13px] text-muted">
-        <span />
-        <span>Opens</span>
-        <span>Closes</span>
-      </div>
-      <ul className="mt-2 flex flex-col gap-2">
+      <ul className="divide-y divide-(--line)">
         {weekdays.map((day) => {
           const { open, opensAt, closesAt } = value[day];
           const error = errors[day];
           const errorId = `${id}-${day}-error`;
           const timeProps = {
             type: "time",
-            className: timeClass,
+            className: inputClass,
             "aria-invalid": error ? true : undefined,
             "aria-describedby": error ? errorId : undefined,
           };
           return (
-            <li key={day}>
-              <div className="grid grid-cols-[minmax(0,8rem)_1fr_1fr] items-center gap-x-2">
-                <label className="flex items-center gap-2.5 text-[15px]">
-                  <input
-                    type="checkbox"
-                    className="size-4 shrink-0 accent-brand"
-                    checked={open}
-                    onChange={(e) => update(day, { open: e.target.checked })}
-                  />
-                  <span className="truncate">{weekdayLabel[day]}</span>
+            <li key={day} className="py-2.5">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <label className="flex min-h-11 w-36 flex-none cursor-pointer items-center gap-3 font-medium">
+                  <input type="checkbox" className="size-5 shrink-0 accent-(--blue)" checked={open} onChange={(e) => update(day, { open: e.target.checked })} />
+                  {weekdayLabel[day]}
                 </label>
                 {/* The value is always 24-hour "HH:mm"; the browser may show it in 12-hour time by locale. */}
                 {open ? (
-                  <>
-                    <input
-                      {...timeProps}
-                      aria-label={`${weekdayLabel[day]} opens`}
-                      value={opensAt}
-                      onChange={(e) => update(day, { opensAt: e.target.value })}
-                    />
-                    <input
-                      {...timeProps}
-                      aria-label={`${weekdayLabel[day]} closes`}
-                      value={closesAt}
-                      onChange={(e) => update(day, { closesAt: e.target.value })}
-                    />
-                  </>
+                  <div className="grid min-w-60 flex-1 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2.5">
+                    <input {...timeProps} aria-label={`${weekdayLabel[day]} opens`} value={opensAt} onChange={(e) => update(day, { opensAt: e.target.value })} />
+                    <span aria-hidden className="text-(--soft)">to</span>
+                    <input {...timeProps} aria-label={`${weekdayLabel[day]} closes`} value={closesAt} onChange={(e) => update(day, { closesAt: e.target.value })} />
+                  </div>
                 ) : (
-                  <span className="col-span-2 flex h-11 items-center text-[15px] text-muted">Closed</span>
+                  <span className="text-(--soft)">Closed</span>
                 )}
               </div>
-              {error && (
-                <p id={errorId} className="mt-1.5 text-sm text-red-600">
-                  {error}
-                </p>
-              )}
+              {error && <p id={errorId} className="mt-1.5 text-sm font-semibold text-(--bad)">{error}</p>}
             </li>
           );
         })}
       </ul>
-      {errors.all && (
-        <p id={`${id}-error`} className="mt-1.5 text-sm text-red-600">
-          {errors.all}
-        </p>
-      )}
+      {errors.all && <p id={`${id}-error`} className="mt-1.5 text-sm font-semibold text-(--bad)">{errors.all}</p>}
 
       <ApplyToDays
         id={id}
@@ -183,37 +155,32 @@ export function ApplyToDays<D extends string>({
   }
 
   function apply() {
-    if (days.length === 0) return setError("Choose the days to apply these hours to.");
-    if (!time24.test(opensAt) || !time24.test(closesAt)) return setError("Enter an opening and a closing time.");
-    if (closesAt <= opensAt) return setError("Closing time must be after opening time.");
+    if (days.length === 0) return setError("Pick some days first.");
+    if (!time24.test(opensAt) || !time24.test(closesAt)) return setError("Add both times.");
+    if (closesAt <= opensAt) return setError("Closing has to be later than opening.");
     const picked = allDays.filter((d) => days.includes(d.key)); // in week order
     onApply(
       picked.map((d) => d.key),
       opensAt,
       closesAt,
     );
-    setApplied(`Applied to ${picked.map((d) => d.short).join(", ")}.`);
+    setApplied(`Done for ${picked.map((d) => d.short).join(", ")}.`);
     setDays([]);
   }
 
   const allPicked = days.length === allDays.length;
 
+  const time = (set: (value: string) => void) => (e: React.ChangeEvent<HTMLInputElement>) => {
+    set(e.target.value);
+    setError("");
+  };
+
   return (
-    <div className="mt-5 rounded-md bg-subtle p-4">
-      <p id={`${id}-apply-label`} className="text-sm font-medium">
-        Same hours for several days
-      </p>
-      <div role="group" aria-labelledby={`${id}-apply-label`} className="mt-3 flex flex-wrap gap-2">
+    <div className="mt-3 border-t border-(--line) pt-5">
+      <p id={`${id}-apply-label`} className="k-legend">Same hours on several days?</p>
+      <div role="group" aria-labelledby={`${id}-apply-label`} className="k-bar mt-3">
         {allDays.map(({ key, label, short }) => (
-          <button
-            key={key}
-            type="button"
-            aria-pressed={days.includes(key)}
-            onClick={() => toggle(key)}
-            className={`rounded-md border px-3 py-1.5 text-sm ${
-              days.includes(key) ? "border-brand bg-brand-soft font-medium text-brand" : "border-line bg-white hover:border-muted"
-            }`}
-          >
+          <button key={key} type="button" aria-pressed={days.includes(key)} onClick={() => toggle(key)} className="k-pill">
             <span aria-hidden>{short}</span>
             <span className="sr-only">{label}</span>
           </button>
@@ -225,54 +192,23 @@ export function ApplyToDays<D extends string>({
             setError("");
             setApplied("");
           }}
-          className="px-1.5 py-1.5 text-sm font-medium text-brand hover:underline"
+          className="k-link min-h-11 px-2"
         >
           {allPicked ? "Clear" : "Every day"}
         </button>
       </div>
-      <div className="mt-3 flex flex-wrap items-end gap-2">
-        <label className="flex min-w-28 flex-1 flex-col gap-1.5 text-[13px] text-muted">
-          Opens
-          <input
-            type="time"
-            className={timeClass}
-            aria-describedby={error ? errorId : undefined}
-            value={opensAt}
-            onChange={(e) => {
-              setOpensAt(e.target.value);
-              setError("");
-            }}
-          />
-        </label>
-        <label className="flex min-w-28 flex-1 flex-col gap-1.5 text-[13px] text-muted">
-          Closes
-          <input
-            type="time"
-            className={timeClass}
-            aria-describedby={error ? errorId : undefined}
-            value={closesAt}
-            onChange={(e) => {
-              setClosesAt(e.target.value);
-              setError("");
-            }}
-          />
-        </label>
-        <button
-          type="button"
-          onClick={apply}
-          className="h-11 rounded-md border border-line bg-white px-4 text-[15px] font-medium hover:bg-subtle"
-        >
-          {days.length > 1 ? `Apply to ${days.length} days` : days.length === 1 ? "Apply to 1 day" : "Apply"}
-        </button>
+      <div className="mt-3 flex flex-wrap items-center gap-2.5">
+        <div className="grid min-w-60 flex-1 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2.5">
+          <input type="time" aria-label="Opens" className={inputClass} aria-describedby={error ? errorId : undefined} value={opensAt} onChange={time(setOpensAt)} />
+          <span aria-hidden className="text-(--soft)">to</span>
+          <input type="time" aria-label="Closes" className={inputClass} aria-describedby={error ? errorId : undefined} value={closesAt} onChange={time(setClosesAt)} />
+        </div>
+        <Btn kind="soft" onClick={apply}>{days.length > 1 ? `Use on ${days.length} days` : "Use these"}</Btn>
       </div>
       {error ? (
-        <p id={errorId} role="alert" className="mt-2 text-sm text-red-600">
-          {error}
-        </p>
+        <p id={errorId} role="alert" className="mt-2 text-sm font-semibold text-(--bad)">{error}</p>
       ) : (
-        <p role="status" className="mt-2 text-sm text-success empty:hidden">
-          {applied}
-        </p>
+        <p role="status" className="mt-2 text-sm font-semibold text-(--good) empty:hidden">{applied}</p>
       )}
     </div>
   );

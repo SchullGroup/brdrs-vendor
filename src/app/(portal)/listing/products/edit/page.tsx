@@ -1,15 +1,6 @@
-import { Suspense } from "react";
-import { EditOffering } from "@/components/listing/offering-form";
-import { ViewOnly } from "@/components/shell/access";
+import { redirect } from "next/navigation";
 
-// The id is a search param, not a [id] segment: a dynamic segment would make the shell's
-// usePathname() runtime data on this route (docs: functions/use-pathname, Cache Components).
+// Prices and stock are changed inside each listing.
 export default function Page() {
-  return (
-    <ViewOnly area="LISTING" min="EDIT">
-      <Suspense fallback={null}>
-        <EditOffering />
-      </Suspense>
-    </ViewOnly>
-  );
+  redirect("/listings");
 }

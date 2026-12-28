@@ -1,25 +1,25 @@
 "use client";
 
-import { useId, useLayoutEffect, useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import { control, Field, inputClass, Select } from "@/components/listing/form-controls";
+import { Group, Loaded, Tick } from "@/components/parts";
+import { Btn, Card, Page, Toggle } from "@/kit/kit";
 import { ApiError, errorMessage } from "@/lib/api/client";
-import { useMe } from "@/lib/api/me";
+import { useMe, type VendorMe } from "@/lib/api/me";
 import { usePolicies, useSavePolicies, type Channel, type Policies, type PoliciesInput } from "@/lib/api/policies";
 import { zoneLabel } from "./status";
 
-const card = "rounded-lg border border-line bg-white p-6";
-const buttonClass = "rounded-md border border-line bg-white px-4 py-2.5 text-[15px] font-medium hover:bg-subtle";
-const textareaClass = `${inputClass} h-auto py-2.5 leading-relaxed`;
-const checkboxClass = "size-4 shrink-0 accent-brand";
-
-const hours = (n: number) => (n === 0 ? "Up to arrival" : `${n} ${n === 1 ? "hour" : "hours"} before arrival`);
-const charge = (percent: number, of: string) => (percent === 0 ? "No charge" : `${percent}% of ${of}`);
+const hours = (n: number) => (n === 0 ? "Right up to arrival" : `${n} ${n === 1 ? "hour" : "hours"} before`);
+const charge = (percent: number, of: string) => (percent === 0 ? "Nothing" : `${percent}% of ${of}`);
 // The backend's choices, plus the saved value if it isn't one of them.
 const choices = (options: number[], current: number) => [...new Set([...options, current])].sort((a, b) => a - b);
 
+type VendorType = VendorMe["vendor"]["type"];
+
 // The customer-facing wording for the settings. Kept in step with them until the vendor edits it.
-function policyText(p: PoliciesInput) {
+// A restaurant's must stay word for word: saved text that still matches it is how we know nobody has edited it.
+function policyText(p: PoliciesInput, type: VendorType) {
   const late = p.lateCancellationChargePct;
   const noShow = p.noShowChargePct;
   const later =
@@ -31,10 +31,13 @@ function policyText(p: PoliciesInput) {
           late === 0 ? "Later cancellations are free of charge." : `Later cancellations incur ${late}% of the booking value.`,
           noShow === 0 ? "No-shows are free of charge." : `A no-show incurs ${noShow}% of the booking value.`,
         ].join(" ");
-  return `Cancel free of charge up to ${p.freeCancellationHours} hours before your reservation. ${later} We'll hold your table for ${p.noShowGraceMinutes} minutes.`;
+  if (type === "RESTAURANT")
+    return `Cancel free of charge up to ${p.freeCancellationHours} hours before your reservation. ${later} We'll hold your table for ${p.noShowGraceMinutes} minutes.`;
+  const wait = type === "HOTEL" ? `If you're running late, tell us. We wait ${p.noShowGraceMinutes} minutes past your arrival time before we count it as a no-show.` : `We'll wait ${p.noShowGraceMinutes} minutes for you at the start.`;
+  return `Cancel free of charge up to ${p.freeCancellationHours} hours before ${type === "HOTEL" ? "you arrive" : "your booking starts"}. ${later} ${wait}`;
 }
 
-function toInput({ cancellation, group, confirmation, reminders }: Policies): PoliciesInput {
+function toInput({ cancellation, group, confirmation, reminders }: Policies, type: VendorType): PoliciesInput {
   const { suggestedPolicyText: _suggested, ...rest } = cancellation;
   void _suggested;
   const values = {
@@ -45,7 +48,7 @@ function toInput({ cancellation, group, confirmation, reminders }: Policies): Po
     ...reminders,
   };
   // No wording saved yet: start from the wording for the settings.
-  return { ...values, customerPolicyText: values.customerPolicyText ?? policyText(values) };
+  return { ...values, customerPolicyText: values.customerPolicyText ?? policyText(values, type) };
 }
 
 export function Policies() {
@@ -58,50 +61,34 @@ export function Policies() {
   useLayoutEffect(() => () => setSaved(false), []);
 
   return (
-    <>
-      <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <h1 className="text-[30px] leading-none font-semibold">Booking Policies &amp; Messages</h1>
-        <div className="flex flex-wrap items-center gap-3">
-          <button
-            type="submit"
-            form="policies-form"
-            disabled={!policies.data || save.isPending}
-            className="rounded-md bg-brand px-4 py-2.5 text-[15px] font-medium text-white hover:bg-brand/90 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {save.isPending ? "Saving…" : "Save settings"}
-          </button>
-          {/* After the button in the DOM, so while empty its gap doesn't indent the button on phones. */}
-          <p role="status" className="text-sm text-success sm:order-first">
-            {saved && "Settings saved"}
+    <Page
+      title="Policies and messages"
+      intro="What happens when plans change, and what we send your guests."
+      actions={
+        <>
+          <p role="status" className="self-center font-semibold text-(--good) empty:hidden">
+            {saved && "Saved"}
           </p>
-        </div>
-      </div>
-
-      {policies.isError ? (
-        <div role="alert" className={`mt-6 ${card}`}>
-          <p className="text-[15px]">{errorMessage(policies.error, "We couldn't load your booking policies.")}</p>
-          <button type="button" onClick={() => policies.refetch()} className={`mt-4 ${buttonClass}`}>
-            Try again
-          </button>
-        </div>
-      ) : !policies.data ? (
-        <p role="status" className="mt-6 text-[15px] text-muted">
-          Loading booking policies…
-        </p>
-      ) : (
-        <PoliciesForm
-          key={resets}
-          policies={policies.data}
-          onEdit={() => setSaved(false)}
-          onSubmit={async (input) => {
-            setSaved(false);
-            await save.mutateAsync(input); // the form shows a failure
-            setResets((n) => n + 1);
-            setSaved(true);
-          }}
-        />
-      )}
-    </>
+          <Btn type="submit" form="policies-form" disabled={!policies.data} busy={save.isPending}>Save changes</Btn>
+        </>
+      }
+    >
+      <Loaded query={policies} what="your policies">
+        {(data) => (
+          <PoliciesForm
+            key={resets}
+            policies={data}
+            onEdit={() => setSaved(false)}
+            onSubmit={async (input) => {
+              setSaved(false);
+              await save.mutateAsync(input); // the form shows a failure
+              setResets((n) => n + 1);
+              setSaved(true);
+            }}
+          />
+        )}
+      </Loaded>
+    </Page>
   );
 }
 
@@ -119,12 +106,12 @@ const errorKeys: ErrorKey[] = [
 
 function validate(v: PoliciesInput): Errors {
   const errors: Errors = {};
-  if (!v.customerPolicyText?.trim()) errors.customerPolicyText = "Enter the policy guests see.";
+  if (!v.customerPolicyText?.trim()) errors.customerPolicyText = "Write the policy guests see.";
   if (v.confirmationEnabled && v.confirmationChannels.length === 0)
-    errors.confirmationChannels = "Choose at least one way to send it.";
-  if (v.confirmationEnabled && !v.confirmationMessage.trim()) errors.confirmationMessage = "Enter the confirmation message.";
-  if (v.reminderEnabled && v.reminderChannels.length === 0) errors.reminderChannels = "Choose at least one way to send it.";
-  if (v.reminderEnabled && !v.reminderMessage.trim()) errors.reminderMessage = "Enter the reminder message.";
+    errors.confirmationChannels = "Pick at least one way to send it.";
+  if (v.confirmationEnabled && !v.confirmationMessage.trim()) errors.confirmationMessage = "Write the confirmation message.";
+  if (v.reminderEnabled && v.reminderChannels.length === 0) errors.reminderChannels = "Pick at least one way to send it.";
+  if (v.reminderEnabled && !v.reminderMessage.trim()) errors.reminderMessage = "Write the reminder message.";
   return errors;
 }
 
@@ -137,7 +124,7 @@ function serverErrors(error: unknown): Errors {
       if (key && !found[key]) found[key] = message;
     }
   }
-  if (Object.keys(found).length === 0) found.form = errorMessage(error, "We couldn't save your settings. Try again.");
+  if (Object.keys(found).length === 0) found.form = errorMessage(error, "We couldn’t save your changes. Try again.");
   return found;
 }
 
@@ -155,15 +142,15 @@ function PoliciesForm({
 }) {
   const me = useMe();
   const { options } = policies;
-  const [values, setValues] = useState(() => toInput(policies));
+  const [values, setValues] = useState(() => toInput(policies, me.vendor.type));
   // Wording that still matches its settings follows them as they change.
-  const [policyEdited, setPolicyEdited] = useState(() => values.customerPolicyText !== policyText(values));
+  const [policyEdited, setPolicyEdited] = useState(() => values.customerPolicyText !== policyText(values, me.vendor.type));
   const [errors, setErrors] = useState<Errors>({});
 
   function change(patch: Partial<PoliciesInput>) {
     setValues((v) => {
       const next = { ...v, ...patch };
-      return policyEdited || "customerPolicyText" in patch ? next : { ...next, customerPolicyText: policyText(next) };
+      return policyEdited || "customerPolicyText" in patch ? next : { ...next, customerPolicyText: policyText(next, me.vendor.type) };
     });
     onEdit();
   }
@@ -189,79 +176,44 @@ function PoliciesForm({
 
   const v = values;
 
+  const channelBoxes = (id: "confirmationChannels" | "reminderChannels", legend: string, channels: Channel[]) => (
+    <fieldset aria-describedby={errors[id] ? `${id}-error` : undefined}>
+      <legend className="k-legend">{legend}</legend>
+      <div className="flex flex-wrap gap-x-7">
+        {channels.map((channel, i) => (
+          <Tick
+            key={channel}
+            label={channelLabel[channel]}
+            // The first box takes focus when no channel is chosen.
+            aria-invalid={errors[id] && i === 0 ? true : undefined}
+            checked={v[id].includes(channel)}
+            onChange={(e) => change({ [id]: toggle(v[id], channel, e.target.checked) })}
+          />
+        ))}
+      </div>
+      {errors[id] && <p id={`${id}-error`} className="text-sm font-semibold text-(--bad)">{errors[id]}</p>}
+    </fieldset>
+  );
+
   return (
-    <form id="policies-form" noValidate onSubmit={handleSubmit} className="mt-6">
-      {errors.form && (
-        <p role="alert" className="mb-5 text-sm text-red-600">
-          {errors.form}
-        </p>
-      )}
-      {/* Two columns from xl: the message boxes need the width below that. */}
-      <div className="grid items-start gap-5 xl:grid-cols-2">
-        <div className="flex min-w-0 flex-col gap-5">
-          <section className={card}>
-            <h2 className="text-lg font-semibold">Cancellation &amp; no-show</h2>
-            <div className="mt-5 flex flex-col gap-5">
-              <Field id="free-cancellation" label="Free cancellation deadline">
-                <Select
-                  id="free-cancellation"
-                  value={v.freeCancellationHours}
-                  onChange={(e) => change({ freeCancellationHours: Number(e.target.value) })}
-                >
-                  {choices(options.cancellationHours, v.freeCancellationHours).map((n) => (
-                    <option key={n} value={n}>
-                      {hours(n)}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-              <div className="grid gap-5 sm:grid-cols-2">
-                <Field id="late-charge" label="Late cancellation charge">
-                  <Select
-                    id="late-charge"
-                    value={v.lateCancellationChargePct}
-                    onChange={(e) => change({ lateCancellationChargePct: Number(e.target.value) })}
-                  >
-                    {choices(options.chargePercents, v.lateCancellationChargePct).map((n) => (
-                      <option key={n} value={n}>
-                        {charge(n, "booking value")}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
-                <Field id="no-show-charge" label="No-show charge">
-                  <Select
-                    id="no-show-charge"
-                    value={v.noShowChargePct}
-                    onChange={(e) => change({ noShowChargePct: Number(e.target.value) })}
-                  >
-                    {choices(options.chargePercents, v.noShowChargePct).map((n) => (
-                      <option key={n} value={n}>
-                        {charge(n, "booking value")}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
+    <form id="policies-form" noValidate onSubmit={handleSubmit}>
+      {errors.form && <p role="alert" className="mb-5 text-(--bad)">{errors.form}</p>}
+      <div className="grid items-start gap-9 xl:grid-cols-2 xl:gap-11">
+        <div className="grid min-w-0 gap-9">
+          <Group title="If someone cancels or doesn’t come">
+            <div className="k-form">
+              <div className="k-two">
+                <Choice id="free-cancellation" label="Free to cancel" value={v.freeCancellationHours} options={options.cancellationHours} say={hours} onChange={(freeCancellationHours) => change({ freeCancellationHours })} />
+                <Choice id="late-charge" label="After that, you keep" value={v.lateCancellationChargePct} options={options.chargePercents} say={(n) => charge(n, "the booking")} onChange={(lateCancellationChargePct) => change({ lateCancellationChargePct })} />
+                <Choice id="no-show-charge" label="If they never arrive, you keep" value={v.noShowChargePct} options={options.chargePercents} say={(n) => charge(n, "the booking")} onChange={(noShowChargePct) => change({ noShowChargePct })} />
+                <Choice id="grace-period" label="Wait before calling it a no-show" value={v.noShowGraceMinutes} options={options.graceMinutes} say={(n) => `${n} minutes`} onChange={(noShowGraceMinutes) => change({ noShowGraceMinutes })} />
               </div>
-              <Field id="grace-period" label="No-show grace period">
-                <Select
-                  id="grace-period"
-                  value={v.noShowGraceMinutes}
-                  onChange={(e) => change({ noShowGraceMinutes: Number(e.target.value) })}
-                >
-                  {choices(options.graceMinutes, v.noShowGraceMinutes).map((n) => (
-                    <option key={n} value={n}>
-                      {n} minutes
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-              <Field id="customerPolicyText" label="Customer-facing policy" error={errors.customerPolicyText}>
+              <Field id="customerPolicyText" label="What guests read" error={errors.customerPolicyText} hint={policyEdited ? "Your own words, so it no longer changes with the choices above." : "Written from the choices above. Edit it if you like."}>
                 <textarea
                   {...control("customerPolicyText", errors.customerPolicyText)}
-                  rows={4}
+                  rows={5}
                   maxLength={1500}
-                  className={textareaClass}
+                  className={`${inputClass} field-sizing-content`}
                   value={v.customerPolicyText ?? ""}
                   onChange={(e) => {
                     setPolicyEdited(true);
@@ -269,202 +221,77 @@ function PoliciesForm({
                   }}
                 />
               </Field>
-              <label className="flex items-center gap-3 text-[15px]">
-                <input
-                  type="checkbox"
-                  className={checkboxClass}
-                  checked={v.showPolicyBeforeBooking}
-                  onChange={(e) => change({ showPolicyBeforeBooking: e.target.checked })}
-                />
-                Show policy before the customer books
-              </label>
+              <Tick label="Show it before they book" checked={v.showPolicyBeforeBooking} onChange={(e) => change({ showPolicyBeforeBooking: e.target.checked })} />
             </div>
-          </section>
+          </Group>
 
-          <section className={card}>
-            <h2 className="text-lg font-semibold">Group bookings</h2>
-            <div className="mt-5 flex flex-col gap-5">
-              <Field id="group-free-cancellation" label="Free cancellation deadline">
-                <Select
-                  id="group-free-cancellation"
-                  value={v.groupFreeCancellationHours}
-                  onChange={(e) => change({ groupFreeCancellationHours: Number(e.target.value) })}
-                >
-                  {choices(options.cancellationHours, v.groupFreeCancellationHours).map((n) => (
-                    <option key={n} value={n}>
-                      {hours(n)}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-              <Field id="group-late-charge" label="Late cancellation charge">
-                <Select
-                  id="group-late-charge"
-                  value={v.groupLateCancellationChargePct}
-                  onChange={(e) => change({ groupLateCancellationChargePct: Number(e.target.value) })}
-                >
-                  {choices(options.chargePercents, v.groupLateCancellationChargePct).map((n) => (
-                    <option key={n} value={n}>
-                      {charge(n, "group booking value")}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
+          <Group title={`Groups of ${policies.group.groupMinPartySize} or more`}>
+            <div className="k-two">
+              <Choice id="group-free-cancellation" label="Free to cancel" value={v.groupFreeCancellationHours} options={options.cancellationHours} say={hours} onChange={(groupFreeCancellationHours) => change({ groupFreeCancellationHours })} />
+              <Choice id="group-late-charge" label="After that, you keep" value={v.groupLateCancellationChargePct} options={options.chargePercents} say={(n) => charge(n, "the group’s booking")} onChange={(groupLateCancellationChargePct) => change({ groupLateCancellationChargePct })} />
             </div>
-            <p className="mt-5 text-sm text-muted">
-              Applies to parties of {policies.group.groupMinPartySize} or more guests.
-            </p>
-          </section>
+          </Group>
         </div>
 
-        <div className="flex min-w-0 flex-col gap-5">
-          <section className={card}>
-            <h2 className="text-lg font-semibold">Automated confirmation</h2>
-            <Toggle
-              label="Send when a booking is accepted"
-              checked={v.confirmationEnabled}
-              onChange={(confirmationEnabled) => change({ confirmationEnabled })}
-            />
-            <fieldset disabled={!v.confirmationEnabled} className="mt-5 flex flex-col gap-5 disabled:opacity-60">
-              {/* The design offers email and in-app; an SMS channel saved elsewhere is kept. */}
-              <Channels
-                id="confirmationChannels"
-                legend="Send confirmation by"
-                error={errors.confirmationChannels}
-                selected={v.confirmationChannels}
-                channels={["EMAIL", "IN_APP"]}
-                onChange={(channel, on) => change({ confirmationChannels: toggle(v.confirmationChannels, channel, on) })}
-              />
-              <Field id="confirmationMessage" label="Confirmation message" error={errors.confirmationMessage}>
-                <textarea
-                  {...control("confirmationMessage", errors.confirmationMessage)}
-                  rows={4}
-                  maxLength={1000}
-                  className={textareaClass}
-                  value={v.confirmationMessage}
-                  onChange={(e) => change({ confirmationMessage: e.target.value })}
-                />
-              </Field>
-            </fieldset>
-          </section>
+        <div className="grid min-w-0 gap-5">
+          <Card>
+            <Toggle title="Confirmation" note="Sent as soon as you accept a booking" on={v.confirmationEnabled} onChange={(confirmationEnabled) => change({ confirmationEnabled })} />
+            {v.confirmationEnabled && (
+              <div className="k-form mt-6">
+                {/* The design offers email and in-app; an SMS channel saved elsewhere is kept. */}
+                {channelBoxes("confirmationChannels", "Send it by", ["EMAIL", "IN_APP"])}
+                <Field id="confirmationMessage" label="Message" error={errors.confirmationMessage}>
+                  <textarea
+                    {...control("confirmationMessage", errors.confirmationMessage)}
+                    rows={4}
+                    maxLength={1000}
+                    className={`${inputClass} field-sizing-content`}
+                    value={v.confirmationMessage}
+                    onChange={(e) => change({ confirmationMessage: e.target.value })}
+                  />
+                </Field>
+              </div>
+            )}
+          </Card>
 
-          <section className={card}>
-            <h2 className="text-lg font-semibold">Customer reminders</h2>
-            <Toggle
-              label="Send before arrival"
-              checked={v.reminderEnabled}
-              onChange={(reminderEnabled) => change({ reminderEnabled })}
-            />
-            <fieldset disabled={!v.reminderEnabled} className="mt-5 flex flex-col gap-5 disabled:opacity-60">
-              <Field id="reminder-timing" label="Reminder timing">
-                <Select
-                  id="reminder-timing"
-                  value={v.reminderHoursBefore}
-                  onChange={(e) => change({ reminderHoursBefore: Number(e.target.value) })}
-                >
-                  {choices(options.reminderHours, v.reminderHoursBefore).map((n) => (
-                    <option key={n} value={n}>
-                      {hours(n)}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-              <Channels
-                id="reminderChannels"
-                legend="Send reminder by"
-                error={errors.reminderChannels}
-                selected={v.reminderChannels}
-                channels={["EMAIL", "IN_APP", "SMS"]}
-                onChange={(channel, on) => change({ reminderChannels: toggle(v.reminderChannels, channel, on) })}
-              />
-              <Field id="reminderMessage" label="Reminder message" error={errors.reminderMessage}>
-                <textarea
-                  {...control("reminderMessage", errors.reminderMessage)}
-                  rows={4}
-                  maxLength={1000}
-                  className={textareaClass}
-                  value={v.reminderMessage}
-                  onChange={(e) => change({ reminderMessage: e.target.value })}
-                />
-              </Field>
-            </fieldset>
-            <p className="mt-5 text-sm text-muted">
-              Messages can use {options.placeholders.join(", ")}. They use the guest&apos;s local time; reservations
-              are shown in {zoneLabel(me.vendor.timezone)}.
-            </p>
-          </section>
+          <Card>
+            <Toggle title="Reminder" note="Sent before they’re due" on={v.reminderEnabled} onChange={(reminderEnabled) => change({ reminderEnabled })} />
+            {v.reminderEnabled && (
+              <div className="k-form mt-6">
+                <Choice id="reminder-timing" label="Send it" value={v.reminderHoursBefore} options={options.reminderHours} say={hours} onChange={(reminderHoursBefore) => change({ reminderHoursBefore })} />
+                {channelBoxes("reminderChannels", "Send it by", ["EMAIL", "IN_APP", "SMS"])}
+                <Field id="reminderMessage" label="Message" error={errors.reminderMessage}>
+                  <textarea
+                    {...control("reminderMessage", errors.reminderMessage)}
+                    rows={4}
+                    maxLength={1000}
+                    className={`${inputClass} field-sizing-content`}
+                    value={v.reminderMessage}
+                    onChange={(e) => change({ reminderMessage: e.target.value })}
+                  />
+                </Field>
+              </div>
+            )}
+          </Card>
+          <p className="text-[15px] leading-relaxed text-(--soft)">
+            We fill in {options.placeholders.join(", ")} for you. Messages go out in the guest’s own time, and booking times are shown in {zoneLabel(me.vendor.timezone)}.
+          </p>
         </div>
       </div>
     </form>
   );
 }
 
-function Toggle({ label, checked, onChange }: { label: string; checked: boolean; onChange: (checked: boolean) => void }) {
-  const id = useId();
-  return (
-    <div className="mt-5 flex items-center justify-between gap-4">
-      <span id={id} className="text-[15px] font-medium">
-        {label}
-      </span>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        aria-labelledby={id}
-        onClick={() => onChange(!checked)}
-        className={`relative h-6 w-10 shrink-0 rounded-full transition-colors ${checked ? "bg-brand" : "bg-line"}`}
-      >
-        <span
-          aria-hidden
-          className={`absolute top-0.5 left-0.5 size-5 rounded-full bg-white shadow-sm transition-transform ${
-            checked ? "translate-x-4" : ""
-          }`}
-        />
-      </button>
-    </div>
-  );
-}
+const channelLabel: Record<Channel, string> = { EMAIL: "Email", IN_APP: "In the app", SMS: "Text message" };
 
-const channelLabel: Record<Channel, string> = { EMAIL: "Email", IN_APP: "In-app", SMS: "SMS" };
-
-function Channels({
-  id,
-  legend,
-  error,
-  selected,
-  channels,
-  onChange,
-}: {
-  id: string;
-  legend: string;
-  error?: string;
-  selected: Channel[];
-  channels: Channel[];
-  onChange: (channel: Channel, on: boolean) => void;
-}) {
-  return (
-    <fieldset aria-describedby={error ? `${id}-error` : undefined}>
-      <legend className="sr-only">{legend}</legend>
-      <div className="flex flex-wrap gap-x-6 gap-y-3">
-        {channels.map((channel, i) => (
-          <label key={channel} className="flex items-center gap-3 text-[15px]">
-            <input
-              type="checkbox"
-              className={checkboxClass}
-              // The first box takes focus when no channel is chosen.
-              aria-invalid={error && i === 0 ? true : undefined}
-              checked={selected.includes(channel)}
-              onChange={(e) => onChange(channel, e.target.checked)}
-            />
-            {channelLabel[channel]}
-          </label>
-        ))}
-      </div>
-      {error && (
-        <p id={`${id}-error`} className="mt-1.5 text-sm text-red-600">
-          {error}
-        </p>
-      )}
-    </fieldset>
-  );
-}
+const Choice = ({ id, label, value, options, say, onChange }: { id: string; label: string; value: number; options: number[]; say: (n: number) => string; onChange: (n: number) => void }) => (
+  <Field id={id} label={label}>
+    <Select id={id} value={value} onChange={(e) => onChange(Number(e.target.value))}>
+      {choices(options, value).map((n) => (
+        <option key={n} value={n}>
+          {say(n)}
+        </option>
+      ))}
+    </Select>
+  </Field>
+);

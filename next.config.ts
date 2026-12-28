@@ -1,7 +1,15 @@
 import type { NextConfig } from "next";
+import links from "./demo/links.json";
+
+// Only this branch publishes as a demo on made-up data, and never as the live site: see demo/README.md.
+const isDemo = process.env.BRDRS_DEMO === "1" || (process.env.VERCEL_ENV !== "production" && process.env.VERCEL_GIT_COMMIT_REF === "design/brdrs-2027");
+const demoHome = "https://demo.brdrs.invalid";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  env: {
+    NEXT_PUBLIC_DEMO: isDemo ? "1" : "0",
+    ...(isDemo && { NEXT_PUBLIC_API_BASE_URL: `${demoHome}/vendor`, NEXT_PUBLIC_UPLOAD_BASE_URL: `${demoHome}/upload`, NEXT_PUBLIC_ORGANIZER_LOGIN_URL: links.organiser, NEXT_PUBLIC_VENDOR_SIGNUP: "/join" }),
+  },
   cacheComponents: true,
   partialPrefetching: true,
   experimental: {

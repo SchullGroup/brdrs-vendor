@@ -22,9 +22,13 @@ const fullDate = new Intl.DateTimeFormat("en-US", {
 const isoDay = new Intl.DateTimeFormat("en-CA", { timeZone });
 const time = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone });
 
-// 194400 → "NGN 194,400"
+const signs: Record<string, string> = { NGN: "₦", GHS: "GH₵", KES: "KSh ", ZAR: "R", TTD: "TT$", JMD: "J$", USD: "$", GBP: "£", EUR: "€" };
+
+export const currencySign = (currency: string) => (signs[currency] ?? currency).trim();
+
+// 194400 → "₦194,400", -20000 → "-₦20,000", 12.5 → "£12.50". For people to read: CSVs keep the plain number.
 export function formatMoney(amount: number, currency = "NGN") {
-  return `${currency} ${amount.toLocaleString("en-US")}`;
+  return `${amount < 0 ? "-" : ""}${signs[currency] ?? `${currency} `}${Math.abs(amount).toLocaleString("en-GB", { minimumFractionDigits: Number.isInteger(amount) ? 0 : 2, maximumFractionDigits: 2 })}`;
 }
 
 // ISO date or date-time → "9 Oct"
@@ -39,28 +43,28 @@ export function formatDate(iso: string) {
   return `${p.day} ${p.month} ${p.year}`;
 }
 
-// ISO date or date-time → "Fri, 9 Oct 2026"
+// ISO date or date-time → "Fri 9 Oct 2026"
 export function formatLongDate(iso: string) {
   const p = Object.fromEntries(longDate.formatToParts(new Date(iso)).map(({ type, value }) => [type, value]));
-  return `${p.weekday}, ${p.day} ${p.month} ${p.year}`;
+  return `${p.weekday} ${p.day} ${p.month} ${p.year}`;
 }
 
-// ISO date or date-time → "Friday, 9 October 2026"
+// ISO date or date-time → "Friday 9 October 2026"
 export function formatFullDate(iso: string) {
   const p = Object.fromEntries(fullDate.formatToParts(new Date(iso)).map(({ type, value }) => [type, value]));
-  return `${p.weekday}, ${p.day} ${p.month} ${p.year}`;
+  return `${p.weekday} ${p.day} ${p.month} ${p.year}`;
 }
 
-// Two ISO dates → "5–11 Oct 2026", "28 Sep – 4 Oct 2026" or "29 Dec 2026 – 4 Jan 2027"
+// Two ISO dates → "5 to 11 Oct 2026", "28 Sep to 4 Oct 2026" or "29 Dec 2026 to 4 Jan 2027"
 export function formatDateRange(from: string, to: string) {
   const parts = (iso: string) =>
     Object.fromEntries(dayMonthYear.formatToParts(new Date(iso)).map(({ type, value }) => [type, value]));
   const a = parts(from);
   const b = parts(to);
   if (from === to) return formatDate(from);
-  if (a.year !== b.year) return `${formatDate(from)} – ${formatDate(to)}`;
-  if (a.month !== b.month) return `${a.day} ${a.month} – ${formatDate(to)}`;
-  return `${a.day}–${formatDate(to)}`;
+  if (a.year !== b.year) return `${formatDate(from)} to ${formatDate(to)}`;
+  if (a.month !== b.month) return `${a.day} ${a.month} to ${formatDate(to)}`;
+  return `${a.day} to ${formatDate(to)}`;
 }
 
 // Two ISO dates → "5–11 Oct" or "28 Sep–4 Oct"
@@ -102,3 +106,7 @@ export function formatDays(days: Weekday[]) {
     .join(", ");
 }
 
+const andList = new Intl.ListFormat("en-GB");
+
+// ["Table 9", "Table 10", "Table 11"] → "Table 9, Table 10 and Table 11"
+export const formatList = (names: string[]) => andList.format(names);

@@ -1,47 +1,30 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
-import { Plus, Search } from "lucide-react";
-import { errorMessage } from "@/lib/api/client";
-import {
-  cmsImage,
-  cmsWorlds,
-  useCmsCategories,
-  useCmsItems,
-  useSaveCmsItem,
-  type CmsItem,
-  type CmsWorld,
-} from "@/lib/api/cms";
+import { Plus } from "lucide-react";
+import { Failed, Loaded, Pager } from "@/components/parts";
+import { KitLink } from "@/kit/link";
+import { Btn, Empty, Page, Pills, SearchBox, Status, Table } from "@/kit/kit";
+import { cmsImage, cmsWorlds, useCmsCategories, useCmsItems, useSaveCmsItem, type CmsItem, type CmsWorld } from "@/lib/api/cms";
 import { useCan } from "@/lib/api/me";
-import { inputClass } from "./form-controls";
+import { currencySign } from "@/lib/format";
 
-const cell = "md:px-4 md:py-3.5";
-const headCell = "px-4 py-3 font-normal";
-// Below md each row renders as a stacked card; from md it's a normal table.
-const rowClass =
-  "grid grid-cols-[64px_1fr_auto] gap-x-4 gap-y-2 rounded-md border border-line p-4 md:table-row md:rounded-none md:border-0 md:border-t md:p-0";
-const buttonClass =
-  "rounded-md border border-line bg-white px-4 py-2.5 text-[15px] font-medium hover:bg-subtle disabled:cursor-not-allowed disabled:text-muted disabled:hover:bg-transparent";
-const pillClass = (active: boolean) =>
-  `rounded-full border px-3.5 py-1.5 text-sm ${
-    active ? "border-brand bg-brand-soft font-medium text-brand" : "border-line hover:bg-subtle"
-  }`;
 const pageSize = 20;
 
-// "15000" → "NGN 15,000"; "10000-20000" → "NGN 10,000–20,000"; "" → "—"
-export function cmsPrice(item: CmsItem) {
-  if (!item.price) return "—";
-  const amount = item.price
+// "15000" → "₦15,000"; "10000-20000" → "₦10,000 to ₦20,000"; "" → "No price"
+function cmsPrice(item: CmsItem) {
+  if (!item.price) return <span className="text-(--soft)">No price</span>;
+  const sign = item.meta?.currency ? currencySign(item.meta.currency) : "";
+  return item.price
     .split("-")
-    .map((part) => (/^\d+(\.\d+)?$/.test(part) ? Number(part).toLocaleString("en-US") : part))
-    .join("–");
-  return item.meta?.currency ? `${item.meta.currency} ${amount}` : amount;
+    .map((part) => (/^\d+(\.\d+)?$/.test(part) ? `${sign}${Number(part).toLocaleString("en-GB")}` : part))
+    .join(" to ");
 }
 
-// The content borders-admin calls CMS: places and experiences in the BRDRS app's worlds.
+// The content borders-admin calls CMS: free entries in the BRDRS app's guides. Nothing here can be booked;
+// that's /listings.
 export function CmsListings() {
-  const can = useCan();
+  const canEdit = useCan()("LISTING", "EDIT");
   const [world, setWorld] = useState<CmsWorld>("DETTY");
   const [categoryId, setCategoryId] = useState("");
   const [search, setSearch] = useState("");
@@ -49,136 +32,68 @@ export function CmsListings() {
   const categories = useCmsCategories(world);
   const list = useCmsItems({ world, categoryId: categoryId || undefined, search: search.trim() || undefined, page, limit: pageSize });
 
-  const pagination = list.data?.pagination;
   const newHref = `/listing/cms/new?world=${world}${categoryId ? `&category=${categoryId}` : ""}`;
+  const guide = cmsWorlds.find((w) => w.value === world)?.label;
 
   return (
-    <>
-      <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-[30px] leading-none font-semibold">Discovery Listings</h1>
-          <p className="mt-3 text-[15px] text-muted">
-            What your business shows in the BRDRS app&apos;s Detty, Mash Up and Events guides.
-          </p>
-        </div>
-        {can("LISTING", "EDIT") && (
-          <Link
-            href={newHref}
-            className="flex shrink-0 items-center gap-2 rounded-md bg-brand px-4 py-2.5 text-[15px] font-medium text-white hover:bg-brand/90"
-          >
-            <Plus className="size-4" aria-hidden />
-            Add listing
-          </Link>
-        )}
-      </div>
-
-      <div className="mt-6 flex flex-wrap gap-2" role="group" aria-label="World">
-        {cmsWorlds.map((w) => (
-          <button
-            key={w.value}
-            type="button"
-            aria-pressed={w.value === world}
-            onClick={() => {
-              setWorld(w.value);
-              setCategoryId("");
-              setPage(1);
-            }}
-            className={`rounded-md border px-4 py-2 text-[15px] ${
-              w.value === world ? "border-brand bg-brand-soft font-medium text-brand" : "border-line bg-white hover:bg-subtle"
-            }`}
-          >
-            {w.label}
-          </button>
-        ))}
-      </div>
-
-      <section className="mt-5 rounded-lg border border-line bg-white p-6">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-          <div className="flex flex-wrap gap-2" role="group" aria-label="Category">
-            <button
-              type="button"
-              aria-pressed={categoryId === ""}
-              onClick={() => {
-                setCategoryId("");
-                setPage(1);
-              }}
-              className={pillClass(categoryId === "")}
-            >
-              All categories
-            </button>
-            {categories.data?.map((c) => (
-              <button
-                key={c.id}
-                type="button"
-                aria-pressed={categoryId === c.id}
-                onClick={() => {
-                  setCategoryId(c.id);
-                  setPage(1);
-                }}
-                className={pillClass(categoryId === c.id)}
-              >
-                {c.name}
-              </button>
-            ))}
-          </div>
-          <div className="relative w-full shrink-0 lg:w-72">
-            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted" aria-hidden />
-            <label htmlFor="cms-search" className="sr-only">
-              Search listings
-            </label>
-            <input
-              id="cms-search"
-              type="search"
-              placeholder="Search listings"
-              className={`${inputClass} pl-9`}
+    <Page
+      title="City guides"
+      intro={<>Put your place in the app’s guides so people find it while they plan. To sell rooms, tables, trips or tickets, use <KitLink to="/listings" className="k-link">Listings</KitLink>.</>}
+      actions={canEdit && <Btn to={newHref}><Plus aria-hidden />Add to a guide</Btn>}
+    >
+      <div className="grid gap-4">
+        <Pills
+          label="Guide"
+          items={cmsWorlds.map((w) => ({ id: w.value, name: w.label }))}
+          value={world}
+          onPick={(id) => {
+            setWorld(id as CmsWorld);
+            setCategoryId("");
+            setPage(1);
+          }}
+        />
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="min-w-60 flex-1 sm:max-w-80">
+            <SearchBox
+              label="Search by name"
               value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
+              onChange={(text) => {
+                setSearch(text);
                 setPage(1);
               }}
             />
           </div>
+          {categories.data && categories.data.length > 0 && (
+            <Pills
+              label="Category"
+              items={[{ id: "", name: "Everything" }, ...categories.data]}
+              value={categoryId}
+              onPick={(id) => {
+                setCategoryId(id);
+                setPage(1);
+              }}
+            />
+          )}
         </div>
+      </div>
 
-        {list.isError ? (
-          <div role="alert" className="mt-5 rounded-md border border-line p-4">
-            <p className="text-[15px]">{errorMessage(list.error, "We couldn't load your listings.")}</p>
-            <button type="button" onClick={() => list.refetch()} className={`mt-4 ${buttonClass}`}>
-              Try again
-            </button>
-          </div>
-        ) : !list.data ? (
-          <p role="status" className="mt-5 text-[15px] text-muted">
-            Loading your listings…
-          </p>
-        ) : list.data.items.length === 0 ? (
-          <p className="mt-5 rounded-md border border-line p-4 text-[15px] text-muted">
-            {search.trim() || categoryId ? "No listings match." : "No listings in this world yet."}
-          </p>
-        ) : (
-          <CmsTable items={list.data.items} />
-        )}
-
-        {pagination && pagination.totalPages > 1 && (
-          <nav aria-label="Listing pages" className="mt-5 flex items-center justify-end gap-3">
-            <p className="text-[15px] text-muted">
-              Page {pagination.page} of {pagination.totalPages}
-            </p>
-            <button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)} className={buttonClass}>
-              Previous
-            </button>
-            <button
-              type="button"
-              disabled={page >= pagination.totalPages}
-              onClick={() => setPage(page + 1)}
-              className={buttonClass}
-            >
-              Next
-            </button>
-          </nav>
-        )}
-      </section>
-    </>
+      <Loaded query={list} what="your guide entries">
+        {({ items, pagination }) =>
+          items.length > 0 ? (
+            <div>
+              <CmsTable items={items} />
+              <Pager page={page} totalPages={pagination.totalPages} onPage={setPage} label="Guide pages" />
+            </div>
+          ) : search.trim() || categoryId ? (
+            <Empty mood="looking" title="Nothing matches">Try another name, or look at everything.</Empty>
+          ) : (
+            <Empty mood="travel" title={`You’re not in the ${guide} guide yet`} actions={canEdit && <Btn to={newHref}>Add to a guide</Btn>}>
+              Add your place, and people can find it while they plan.
+            </Empty>
+          )
+        }
+      </Loaded>
+    </Page>
   );
 }
 
@@ -188,82 +103,59 @@ function CmsTable({ items }: { items: CmsItem[] }) {
 
   return (
     <>
-      <div className="mt-5 md:overflow-hidden md:rounded-md md:border md:border-line">
-        <table className="w-full text-left text-[15px]">
-          <thead className="hidden bg-subtle text-[13px] text-muted md:table-header-group">
-            <tr>
-              <th className={headCell}>
-                <span className="sr-only">Image</span>
-              </th>
-              <th className={headCell}>Listing</th>
-              <th className={headCell}>Price</th>
-              <th className={headCell}>Location</th>
-              <th className={headCell}>Published</th>
-              <th className={headCell}>
-                <span className="sr-only">Action</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody className="flex flex-col gap-3 md:table-row-group">
-            {items.map((item) => {
-              const image = cmsImage(item);
-              const busy = save.isPending && save.variables?.id === item.id;
-              return (
-                <tr key={item.id} className={rowClass}>
-                  <td className={`row-span-2 ${cell}`}>
+      <div className="k-card flush">
+        <Table
+          label="Your guide entries"
+          rows={items}
+          keyOf={(item) => item.id}
+          columns={[
+            {
+              head: "Name",
+              cell: (item) => {
+                const image = cmsImage(item);
+                return (
+                  <span className="flex min-w-0 items-center gap-4">
                     {image ? (
                       // eslint-disable-next-line @next/next/no-img-element -- images on the upload service, any host
-                      <img src={image} alt="" className="aspect-square w-16 rounded-md object-cover" />
+                      <img src={image} alt="" className="k-thumb" />
                     ) : (
-                      <span className="block aspect-square w-16 rounded-md bg-subtle" />
+                      <span aria-hidden className="k-thumb border-2 border-dashed border-(--line-2)" />
                     )}
-                  </td>
-                  <td className={`min-w-0 ${cell}`}>
-                    <span className="font-medium md:font-normal">{item.name}</span>
-                    <span className="block text-sm text-muted">
-                      {[item.category?.name, item.subcategory?.name].filter(Boolean).join(" · ") || "No category"}
-                      {item.status === "CLOSED" && " · Closed"}
+                    <span className="min-w-0">
+                      <b>{item.name}</b>
+                      <small>{[item.category?.name, item.subcategory?.name].filter(Boolean).join(", ") || "No category"}</small>
+                      {item.status === "CLOSED" && <span className="mt-1.5 block"><Status tone="warn">Shown as closed</Status></span>}
                     </span>
-                  </td>
-                  <td className={`text-right md:text-left ${cell}`}>{cmsPrice(item)}</td>
-                  <td className={`col-span-2 ${cell}`}>
-                    {[item.city?.name, item.country?.name].filter(Boolean).join(", ") || "—"}
-                    {item.meta?.location && <span className="block text-sm text-muted">{item.meta.location}</span>}
-                  </td>
-                  <td className={`col-span-2 ${cell}`}>
-                    <label className="flex items-center gap-2 text-sm">
-                      <input
-                        type="checkbox"
-                        checked={item.isPublished}
-                        disabled={!canEdit || busy}
-                        onChange={(e) =>
-                          save.mutate({ id: item.id, world: item.world, input: { isPublished: e.target.checked } })
-                        }
-                        className="size-4 accent-brand"
-                      />
-                      <span className={item.isPublished ? "text-success" : "text-muted"}>
-                        {busy ? "Saving…" : item.isPublished ? "Published" : "Hidden"}
-                      </span>
-                      <span className="sr-only"> {item.name}</span>
-                    </label>
-                  </td>
-                  <td className={`text-right md:text-left ${cell}`}>
-                    <Link href={`/listing/cms/edit?id=${item.id}`} className="hover:text-brand">
-                      {canEdit ? "Edit" : "View"}
-                      <span className="sr-only"> {item.name}</span>
-                    </Link>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+                  </span>
+                );
+              },
+            },
+            { head: "Price", cell: cmsPrice },
+            { head: "Where", cell: (item) => <span>{[item.city?.name, item.country?.name].filter(Boolean).join(", ") || <span className="text-(--soft)">Not set</span>}{item.meta?.location && <small>{item.meta.location}</small>}</span> },
+            {
+              head: "In the app",
+              cell: (item) => {
+                const busy = save.isPending && save.variables?.id === item.id;
+                return (
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={item.isPublished}
+                    aria-label={`Show ${item.name} in the app`}
+                    disabled={!canEdit || busy}
+                    onClick={() => save.mutate({ id: item.id, world: item.world, input: { isPublished: !item.isPublished } })}
+                    className="flex min-h-11 cursor-pointer items-center rounded-full focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-(--ink) disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    <span className="k-sw ml-0! block"><i /></span>
+                  </button>
+                );
+              },
+            },
+            { head: "", end: true, cell: (item) => <Btn small kind="soft" to={`/listing/cms/edit?id=${item.id}`}>{canEdit ? "Change" : "Look"}<span className="sr-only"> {item.name}</span></Btn> },
+          ]}
+        />
       </div>
-      {save.error && (
-        <p role="alert" className="mt-3 text-sm text-red-600">
-          {errorMessage(save.error, "We couldn't change that listing. Try again.")}
-        </p>
-      )}
+      <div className="mt-3 empty:hidden"><Failed error={save.error} fallback="We couldn’t change that one. Try again." /></div>
     </>
   );
 }

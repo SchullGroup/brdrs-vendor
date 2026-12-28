@@ -6,10 +6,10 @@ import type {
 } from "@/store/vendor-store";
 
 export const payoutStatusLabel: Record<PayoutStatus, string> = {
-  PENDING: "Pending",
-  PROCESSING: "Processing",
-  COMPLETED: "Completed",
-  FAILED: "Failed",
+  PENDING: "Scheduled",
+  PROCESSING: "On its way",
+  COMPLETED: "Paid",
+  FAILED: "Came back",
 };
 
 export const weekdayLabel: Record<Weekday, string> = {

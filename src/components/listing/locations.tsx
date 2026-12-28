@@ -1,85 +1,71 @@
 "use client";
 
 import { useState } from "react";
-import { Plus } from "lucide-react";
-import { useBranches } from "@/lib/api/branches";
-import { errorMessage } from "@/lib/api/client";
-import { useCan, useCurrentBranch } from "@/lib/api/me";
+import { MapPin } from "lucide-react";
+import { Group, Loaded } from "@/components/parts";
+import { Btn, Empty, Page, Sheet } from "@/kit/kit";
+import { toast } from "@/kit/toast";
+import { useBranches, type Branch } from "@/lib/api/branches";
+import { useCan } from "@/lib/api/me";
 import { BranchAccess } from "./branch-access";
 import { BranchForm } from "./branch-form";
+import { BranchConfirm, type BranchQuestion } from "./branch-status";
 import { BranchesTable } from "./branches-table";
 
 export function Locations() {
-  const currentBranchId = useCurrentBranch()?.id ?? null;
   const branches = useBranches();
   const can = useCan();
-  // null = the form is adding a new branch.
-  const [selectedId, setSelectedId] = useState<string | null>(currentBranchId);
-  // Bumped on Cancel so the form remounts with the saved values.
-  const [resets, setResets] = useState(0);
-  const selected = branches.data?.find((b) => b.id === selectedId) ?? null;
-
-  function cancel() {
-    if (selectedId === null) setSelectedId(currentBranchId);
-    else setResets((n) => n + 1);
-  }
-
-  // Back to the current branch, or the first other one if the current branch was the one deleted.
-  function deleted() {
-    const next = currentBranchId !== selectedId ? currentBranchId : branches.data?.find((b) => b.id !== selectedId)?.id;
-    setSelectedId(next ?? null);
-  }
+  const canAdd = can("LISTING", "FULL");
+  // "new" = the form is adding a location.
+  const [picked, setEditing] = useState<Branch | "new" | null>(null);
+  // The latest version, so the form's status is right after putting a place back online.
+  const editing = picked && picked !== "new" ? (branches.data?.find((b) => b.id === picked.id) ?? picked) : picked;
+  const [question, setQuestion] = useState<BranchQuestion | null>(null);
 
   return (
-    <>
-      <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <h1 className="text-[30px] leading-none font-semibold">Locations</h1>
-        <button
-          type="button"
-          disabled={!can("LISTING", "FULL")}
-          onClick={() => setSelectedId(null)}
-          className="flex items-center gap-2 rounded-md bg-brand px-4 py-2.5 text-[15px] font-medium text-white hover:bg-brand/90 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          <Plus className="size-4" aria-hidden />
-          Add branch
-        </button>
-      </div>
-      {/* Managers can edit branches but not add them; front desk sees the page's view-only note. */}
-      {can("LISTING", "EDIT") && !can("LISTING", "FULL") && (
-        <p className="mt-3 text-sm text-muted sm:text-right">Only the business owner can add branches.</p>
-      )}
+    <Page
+      title="Locations"
+      intro="Each place has its own address, hours, availability and documents."
+      actions={
+        canAdd ? (
+          <Btn onClick={() => setEditing("new")}>Add a location</Btn>
+        ) : (
+          // Managers can edit locations but not add them; front desk sees the page's view-only note.
+          can("LISTING", "EDIT") && <p className="text-[15px] text-(--soft)">Only the owner can add a location.</p>
+        )
+      }
+    >
+      <Loaded query={branches} what="your locations">
+        {(list) =>
+          list.length === 0 ? (
+            <Empty title="No locations yet" actions={canAdd && <Btn onClick={() => setEditing("new")}><MapPin aria-hidden />Add a location</Btn>}>Add the first place guests will come to.</Empty>
+          ) : (
+            <BranchesTable branches={list} onEdit={setEditing} />
+          )
+        }
+      </Loaded>
+      <Group title="Who works where" action={can("ACCOUNT") && <Btn small kind="soft" to="/settings">Manage your team</Btn>}>
+        <BranchAccess />
+      </Group>
 
-      {branches.isError ? (
-        <div role="alert" className="mt-6 rounded-lg border border-line bg-white p-6">
-          <p className="text-[15px]">{errorMessage(branches.error, "We couldn't load your branches.")}</p>
-          <button
-            type="button"
-            onClick={() => branches.refetch()}
-            className="mt-4 rounded-md border border-line bg-white px-4 py-2.5 text-[15px] font-medium hover:bg-subtle"
-          >
-            Try again
-          </button>
-        </div>
-      ) : !branches.data ? (
-        <p role="status" className="mt-6 text-[15px] text-muted">
-          Loading your branches…
-        </p>
-      ) : (
-        // Two columns only from 1400px: below that the tables don't fit beside the form.
-        <div className="mt-6 grid items-start gap-5 min-[1400px]:grid-cols-[1fr_440px]">
-          <div className="flex min-w-0 flex-col gap-5">
-            <BranchesTable branches={branches.data} selectedId={selectedId} onEdit={setSelectedId} />
-            <BranchAccess />
-          </div>
+      <Sheet side open={!!editing} onClose={() => setEditing(null)} title={editing === "new" ? "Add a location" : (editing?.name ?? "")}>
+        {editing && (
           <BranchForm
-            key={`${selected?.id ?? "new"}-${resets}`}
-            branch={selected}
-            onSaved={setSelectedId}
-            onCancel={cancel}
-            onDeleted={deleted}
+            key={editing === "new" ? "new" : editing.id}
+            branch={editing === "new" ? null : editing}
+            onSaved={() => {
+              setEditing(null);
+              toast("Location saved");
+            }}
+            onCancel={() => setEditing(null)}
+            onAsk={(next) => {
+              setEditing(null);
+              setQuestion(next);
+            }}
           />
-        </div>
-      )}
-    </>
+        )}
+      </Sheet>
+      <BranchConfirm question={question} onClose={() => setQuestion(null)} />
+    </Page>
   );
 }

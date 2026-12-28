@@ -1,10 +1,11 @@
 "use client";
 
+import { Btn, Empty, Notice } from "@/kit/kit";
 import { useCan, useMe, type AccessArea, type AccessLevelCode } from "@/lib/api/me";
 
 // What the backend calls the area: "Payments & reports", "Listing & availability".
 function useAreaLabel(area: AccessArea) {
-  return useMe().permissions.find((p) => p.area === area)?.label ?? area;
+  return (useMe().permissions.find((p) => p.area === area)?.label ?? area).replace(" & ", " and ").toLowerCase();
 }
 
 // A page the role can't see, opened by its URL. The nav and tabs leave it out.
@@ -13,9 +14,9 @@ export function Restricted({ area, children }: { area: AccessArea; children: Rea
   const label = useAreaLabel(area);
   if (can(area)) return children;
   return (
-    <p role="status" className="rounded-lg border border-line bg-white p-6 text-[15px]">
-      Your role doesn&apos;t include {label}. Ask the business owner if you need access.
-    </p>
+    <Empty mood="asleep" title="Your role can’t open this" actions={<Btn to="/" kind="soft">Go to overview</Btn>}>
+      Ask the business owner to give you access to {label}.
+    </Empty>
   );
 }
 
@@ -43,9 +44,11 @@ export function ViewOnlyNote({ area, min, className = "" }: { area: AccessArea; 
   const label = useAreaLabel(area);
   if (can(area, min)) return null;
   return (
-    <p className={`rounded-md bg-subtle px-4 py-3 text-sm ${className}`}>
-      View only: your role can&apos;t change {label}. Ask the business owner if something needs changing.
-    </p>
+    <div className={className}>
+      <Notice title="You can look, but not change anything">
+        Your role doesn’t include changes to {label}. Ask the business owner if something needs changing.
+      </Notice>
+    </div>
   );
 }
 

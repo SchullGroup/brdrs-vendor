@@ -1,83 +1,67 @@
 "use client";
 
 import { useState } from "react";
-import { control, Field, inputClass, Select } from "@/components/listing/form-controls";
+import { control, Field, inputClass } from "@/components/listing/form-controls";
+import { Btn, Notice, PickOne } from "@/kit/kit";
+import { toast } from "@/kit/toast";
 import { errorMessage } from "@/lib/api/client";
 import { useInviteStaff, type EditableRole } from "@/lib/api/staff";
 import { editableRoles, isEmail } from "./staff-form";
 
-// No branch field in the design: the backend gives invitees every branch, and their access
+// There's no choice of location: the backend gives invitees all of them, and their access
 // can be narrowed once they've accepted.
-export function InviteForm() {
+export function InviteForm({ onDone }: { onDone: () => void }) {
   const invite = useInviteStaff();
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<EditableRole>("FRONT_DESK");
   const [error, setError] = useState("");
-  const [status, setStatus] = useState("");
+  const [unsent, setUnsent] = useState("");
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     const address = email.trim();
     const found = isEmail(address) ? "" : "Enter an email address, like name@example.com.";
     setError(found);
-    setStatus("");
+    setUnsent("");
     if (found) return;
     invite.mutate(
       { email: address, role },
       {
         onSuccess: ({ emailSent }) => {
-          setStatus(
-            emailSent
-              ? `Invitation sent to ${address}.`
-              : `${address} is invited, but the email couldn't be sent. Use Resend in Staff accounts.`,
-          );
-          setEmail("");
+          if (!emailSent) return setUnsent(address);
+          toast(`Invitation sent to ${address}`);
+          onDone();
         },
-        onError: (err) => setError(errorMessage(err, "We couldn't send the invitation. Try again.")),
+        onError: (err) => setError(errorMessage(err, "We couldn’t send the invitation. Try again.")),
       },
     );
   }
 
+  if (unsent) {
+    return (
+      <Notice tone="warn" alert title={`${unsent} is on your team, but the email didn’t go out`} actions={<Btn small kind="white" onClick={onDone}>Back to your team</Btn>}>
+        Press Send again next to their name.
+      </Notice>
+    );
+  }
   return (
-    <section className="rounded-lg border border-line bg-white p-6">
-      <h2 className="text-lg font-semibold">Invite a teammate</h2>
-
-      <form noValidate onSubmit={handleSubmit} className="mt-5 flex flex-col gap-5">
-        <Field id="invite-email" label="Email address" error={error}>
-          <input
-            {...control("invite-email", error)}
-            type="email"
-            maxLength={150}
-            className={inputClass}
-            placeholder="newstaff@saharakitchen.com"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-          />
-        </Field>
-
-        <Field id="invite-role" label="Role">
-          <Select id="invite-role" value={role} onChange={(e) => setRole(e.target.value as EditableRole)}>
-            {editableRoles.map(({ role: value, label }) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </Select>
-        </Field>
-
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
-          <button
-            type="submit"
-            disabled={invite.isPending}
-            className="rounded-md bg-brand px-4 py-2.5 text-[15px] font-medium text-white hover:bg-brand/90 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {invite.isPending ? "Sending…" : "Send invitation"}
-          </button>
-          <p role="status" className="text-sm text-success">
-            {status}
-          </p>
-        </div>
-      </form>
-    </section>
+    <form noValidate onSubmit={handleSubmit} className="k-form gap-5">
+      <Field id="invite-email" label="Their email" error={error} hint="They’ll get a link to set their own password.">
+        <input
+          {...control("invite-email", error)}
+          type="email"
+          maxLength={150}
+          className={inputClass}
+          placeholder="name@example.com"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+        />
+      </Field>
+      <PickOne label="Role" value={role} onPick={setRole} items={editableRoles.map((r) => ({ id: r.role, title: r.label, note: r.note }))} />
+      <div className="k-acts mt-2">
+        <Btn type="submit" busy={invite.isPending}>Send invitation</Btn>
+        <Btn kind="soft" onClick={onDone}>Cancel</Btn>
+      </div>
+    </form>
   );
 }

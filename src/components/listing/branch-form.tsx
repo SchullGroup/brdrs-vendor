@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { useBranchAccess, useSaveBranch, type Branch, type BranchInput } from "@/lib/api/branches";
-import { errorMessage } from "@/lib/api/client";
+import { Failed } from "@/components/parts";
+import { Btn, Notice } from "@/kit/kit";
 import { weekdays, type Branch as WeekHours } from "@/store/vendor-store";
 import {
   fromHoursDraft,
@@ -14,7 +15,7 @@ import {
   type HoursDraft,
   type HoursErrors,
 } from "./hours-editor";
-import { BranchStatusActions } from "./branch-status";
+import { BranchStatusActions, type BranchQuestion } from "./branch-status";
 import { control, Field, inputClass, Select } from "./form-controls";
 
 // Only Nigeria until BRDRS lists the countries it operates in. A saved country outside it is kept.
@@ -33,10 +34,10 @@ type Errors = Partial<Record<keyof Values, string>>;
 
 function validate(v: Values): Errors {
   const errors: Errors = {};
-  if (v.name.trim().length < 2) errors.name = "Enter a branch name.";
-  if (!v.street.trim()) errors.street = "Enter the street address.";
-  if (!v.city.trim()) errors.city = "Enter the city.";
-  if (!/^\d+$/.test(v.capacity) || Number(v.capacity) < 1) errors.capacity = "Enter at least 1 guest.";
+  if (v.name.trim().length < 2) errors.name = "Give it a name.";
+  if (!v.street.trim()) errors.street = "Add the street.";
+  if (!v.city.trim()) errors.city = "Add the city.";
+  if (!/^\d+$/.test(v.capacity) || Number(v.capacity) < 1) errors.capacity = "Use a number, 1 or more.";
   return errors;
 }
 
@@ -49,12 +50,12 @@ export function BranchForm({
   branch,
   onSaved,
   onCancel,
-  onDeleted,
+  onAsk,
 }: {
   branch: Branch | null; // null = adding a new branch
   onSaved: (id: string) => void;
   onCancel: () => void;
-  onDeleted: () => void;
+  onAsk: (question: BranchQuestion) => void;
 }) {
   const staff = useBranchAccess();
   const save = useSaveBranch();
@@ -104,121 +105,54 @@ export function BranchForm({
     save.mutate({ id: branch?.id ?? null, input }, { onSuccess: (saved) => onSaved(saved.id) });
   }
 
+  const input = (key: "name" | "street" | "city" | "capacity", props: React.ComponentProps<"input">) => (
+    <input {...control(`branch-${key}`, errors[key])} className={inputClass} value={values[key]} onChange={set(key)} {...props} />
+  );
+
   return (
-    <section className="rounded-lg border border-line bg-white p-6">
-      <h2 className="text-lg font-semibold">{branch ? `Edit branch · ${branch.name}` : "Add branch"}</h2>
-
-      <form noValidate onSubmit={handleSubmit} className="mt-5 flex flex-col gap-5">
-        <Field id="branch-name" label="Branch name" error={errors.name}>
-          <input
-            {...control("branch-name", errors.name)}
-            maxLength={120}
-            className={inputClass}
-            value={values.name}
-            onChange={set("name")}
-          />
-        </Field>
-
-        <Field id="branch-street" label="Street address" error={errors.street}>
-          <input
-            {...control("branch-street", errors.street)}
-            maxLength={250}
-            className={inputClass}
-            value={values.street}
-            onChange={set("street")}
-          />
-        </Field>
-
-        <div className="grid grid-cols-2 gap-5">
-          <Field id="branch-city" label="City" error={errors.city}>
-            <input
-              {...control("branch-city", errors.city)}
-              maxLength={100}
-              className={inputClass}
-              value={values.city}
-              onChange={set("city")}
-            />
-          </Field>
+    <>
+      <form noValidate onSubmit={handleSubmit} className="k-form gap-5">
+        {needsVerification && (
+          <Notice tone="warn" title="This place needs its own documents" actions={branch && <Btn small kind="white" to="/listing/verification">Add documents</Btn>}>
+            It can’t go live until they’re approved.{!branch && " Save it first, then add them."}
+          </Notice>
+        )}
+        <Field id="branch-name" label="Name" error={errors.name} hint="Guests see this, so use the area: Ikoyi, or Lekki Phase 1.">{input("name", { maxLength: 120 })}</Field>
+        <Field id="branch-street" label="Street" error={errors.street}>{input("street", { maxLength: 250 })}</Field>
+        <div className="grid grid-cols-2 gap-4">
+          <Field id="branch-city" label="City" error={errors.city}>{input("city", { maxLength: 100 })}</Field>
           <Field id="branch-country" label="Country">
             <Select id="branch-country" value={values.country} onChange={set("country")}>
-              {countryOptions.map((c) => (
-                <option key={c}>{c}</option>
-              ))}
+              {countryOptions.map((c) => <option key={c}>{c}</option>)}
             </Select>
           </Field>
         </div>
-
-        <div>
-          <p id="branch-hours-label" className="mb-2 text-sm font-medium">
-            Opening hours
-          </p>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field id="branch-capacity" label="Most guests at one time" error={errors.capacity}>
+            {input("capacity", { type: "number", min: 1, max: 5000, step: 1 })}
+          </Field>
+          <Field id="branch-manager" label="Run by">
+            <Select id="branch-manager" value={values.managerId} onChange={set("managerId")}>
+              <option value="">Nobody yet</option>
+              {managers.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+            </Select>
+          </Field>
+        </div>
+        <div className="mt-2">
+          <h3 id="branch-hours-label" className="mb-1 text-lg font-bold">Opening hours</h3>
           <HoursEditor id="branch-hours" labelledBy="branch-hours-label" value={hours} errors={hoursErrors} onChange={setHours} />
         </div>
-
-        <Field id="branch-capacity" label="Booking capacity" error={errors.capacity}>
-          <div className="relative">
-            <input
-              {...control("branch-capacity", errors.capacity)}
-              className={`${inputClass} pr-32`}
-              type="number"
-              min={1}
-              max={5000}
-              step={1}
-              value={values.capacity}
-              onChange={set("capacity")}
-            />
-            <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-[15px] text-muted">
-              guests per slot
-            </span>
-          </div>
-        </Field>
-
-        <Field id="branch-manager" label="Branch manager">
-          <Select id="branch-manager" value={values.managerId} onChange={set("managerId")}>
-            <option value="">Not assigned</option>
-            {managers.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name}
-              </option>
-            ))}
-          </Select>
-        </Field>
 
         {/* The design's "Use the Lagos menu" checkbox goes here. Left out: the backend stores
             useMainOfferings but nothing reads it yet. */}
 
-        {needsVerification && (
-          <div>
-            <p className="text-sm font-medium text-warning">Verification required</p>
-            <p className="mt-3 text-sm text-muted">Upload this branch&apos;s documents before publishing.</p>
-          </div>
-        )}
-
-        {save.error && (
-          <p role="alert" className="text-sm text-red-600">
-            {errorMessage(save.error, "We couldn't save this branch. Try again.")}
-          </p>
-        )}
-
-        <div className="flex justify-end gap-3">
-          <button
-            type="button"
-            onClick={onCancel}
-            className="rounded-md border border-line px-4 py-2.5 text-[15px] font-medium hover:bg-subtle"
-          >
-            Cancel
-          </button>
-          <button
-            type="submit"
-            disabled={save.isPending}
-            className="rounded-md bg-brand px-4 py-2.5 text-[15px] font-medium text-white hover:bg-brand/90 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {save.isPending ? "Saving…" : "Save branch"}
-          </button>
+        <Failed error={save.error} fallback="We couldn’t save this location. Try again." />
+        <div className="k-acts">
+          <Btn type="submit" busy={save.isPending}>Save location</Btn>
+          <Btn kind="soft" onClick={onCancel}>Cancel</Btn>
         </div>
       </form>
-
-      {branch && <BranchStatusActions branch={branch} onDeleted={onDeleted} />}
-    </section>
+      {branch && <BranchStatusActions branch={branch} onAsk={onAsk} />}
+    </>
   );
 }

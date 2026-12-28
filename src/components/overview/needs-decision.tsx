@@ -1,69 +1,118 @@
 "use client";
 
-import Link from "next/link";
+import type { ReactNode } from "react";
+import { Banknote, CircleAlert, MessageCircle, Store, Undo2 } from "lucide-react";
+import { useAnswers } from "@/components/bookings/answers";
+import { guests } from "@/components/bookings/status";
+import { Group } from "@/components/parts";
+import { openTo } from "@/features/selling/listings/Overview";
+import { titleOf, useListings } from "@/features/selling/listings/store";
+import { useChats } from "@/features/selling/messages/store";
+import { useDisputes, useFixed } from "@/features/selling/payments/data";
+import { Avatar, Btn, Empty, RowLink } from "@/kit/kit";
+import { useCan, useMe } from "@/lib/api/me";
 import type { Overview } from "@/lib/api/overview";
-import { formatShortDate } from "@/lib/format";
+import { useCases, usePayouts } from "@/lib/api/payments";
+import { formatLongDate, formatMoney } from "@/lib/format";
 
-// Group Trip bookings have their own page (screen 14), as in bookingHref.
-const requestHref = ({ id, type }: Overview["needsDecision"][number]) =>
-  type === "GROUP" ? `/bookings/group?id=${id}` : `/bookings/details?id=${id}`;
+type Row = { key: string; to: string; icon: ReactNode; title: string; note: string };
 
+const Glyph = ({ of: Icon, bad }: { of: typeof Store; bad?: boolean }) => (
+  <span aria-hidden className={`grid size-10.5 shrink-0 place-items-center rounded-full ${bad ? "bg-(--bad-bg) text-(--bad)" : "bg-(--raise) text-(--soft)"}`}>
+    <Icon className="size-5" />
+  </span>
+);
+
+const listed = (names: string[]) => (names.length > 2 ? `${names[0]}, ${names[1]} and ${names.length - 2} more` : names.join(" and "));
+
+/* Messages, disputes and listings have no API yet: their pages run on samples that belong to Hotel Marbella (v-1).
+   TODO(backend): ask for these per business and drop the check. */
+const SAMPLE_VENDOR = "v-1";
+
+function usePortalRows(): Row[] {
+  const sample = useMe().vendor.id === SAMPLE_VENDOR;
+  const can = useCan();
+  const chats = useChats().filter((c) => c.unread && !c.archived);
+  const disputes = useDisputes().filter((d) => d.state === "answer");
+  const listings = useListings().filter((l) => l.status === "changes");
+  if (!sample) return [];
+  return [
+    ...(can("PAYMENTS") ? disputes : []).map((d) => ({
+      key: d.id,
+      to: `/payments/dispute?id=${d.id}`,
+      icon: <Glyph of={CircleAlert} bad />,
+      title: `${d.guest} disputed ${formatMoney(d.amount)}`,
+      note: `${d.reason}. Answer by ${formatLongDate(d.due)}.`,
+    })),
+    ...(chats.length
+      ? [{
+          key: "messages",
+          to: chats.length === 1 ? `/messages?with=${chats[0].ref}` : "/messages",
+          icon: <Glyph of={MessageCircle} />,
+          title: chats.length === 1 ? `${chats[0].guest} sent you a message` : `${chats.length} guests are waiting for a reply`,
+          note: chats.length === 1 ? chats[0].messages.at(-1)!.text : listed(chats.map((c) => c.guest)),
+        }]
+      : []),
+    ...(can("LISTING") ? listings : []).map((l) => ({
+      key: l.id,
+      to: openTo(l),
+      icon: <Glyph of={Store} />,
+      title: `${titleOf(l)} needs changes`,
+      note: "It can’t go live until they’re done.",
+    })),
+  ];
+}
+
+/** Everything that stops until the vendor does something, worst first. */
 export function NeedsDecision({ items }: { items: Overview["needsDecision"] }) {
+  const can = useCan();
+  const answers = useAnswers();
+  const rest = usePortalRows();
+  const fixed = useFixed();
+  const failed = usePayouts(1, 10).data?.payouts.filter((p) => p.status === "FAILED") ?? [];
+  const refunds = useCases({ filter: "open", page: 1, limit: 50 }).data?.cases.filter((c) => c.kind === "REFUND") ?? [];
+  const requests = items.filter((r) => answers.waiting(r.reference));
 
+  const rows: Row[] = [
+    ...(can("PAYMENTS") && !fixed ? failed : []).map((p) => ({
+      key: p.id,
+      to: "/payments/fix",
+      icon: <Glyph of={Banknote} bad />,
+      title: `${formatMoney(p.netAmount, p.currency)} came back from your bank`,
+      note: `Payout ${p.reference}. Check the account it goes to and we’ll send it again.`,
+    })),
+    ...requests.map((r) => ({
+      key: r.id,
+      to: answers.href(r),
+      icon: <Avatar name={r.guestName} />,
+      title: `${r.guestName} wants to book`,
+      note: `${formatLongDate(r.date)} at ${r.startTime}. ${guests(r.partySize)}${r.type === "GROUP" ? ", as a group" : ""}.`,
+    })),
+    ...rest,
+    ...(can("PAYMENTS") ? refunds : []).map((c) => ({
+      key: c.id,
+      to: `/payments/refunds?id=${c.id}`,
+      icon: <Glyph of={Undo2} />,
+      title: `${c.guestName} asked for ${formatMoney(c.amount, c.currency)} back`,
+      note: `${c.reason}. Booking ${c.bookingReference}.`,
+    })),
+  ];
+
+  if (rows.length === 0) {
+    return (
+      <Group title="Waiting for you">
+        <Empty mood="happy" title="Nothing is waiting">
+          New requests, messages and anything that needs fixing show up here.
+        </Empty>
+      </Group>
+    );
+  }
   return (
-    <section className="rounded-lg border border-line bg-white p-6">
-      <div className="flex items-center justify-between">
-        <h2 className="text-lg font-semibold">Needs your decision</h2>
-        <Link href="/bookings" className="text-sm font-medium text-brand hover:underline">
-          All requests
-        </Link>
+    <Group title={`${rows.length} ${rows.length === 1 ? "thing is" : "things are"} waiting for you`} action={requests.length > 0 && <Btn small kind="soft" to="/bookings/requests">All requests</Btn>}>
+      <div className="k-card flush [&>.k-row-link:first-child]:shadow-none">
+        {rows.map((r) => <RowLink key={r.key} to={r.to} icon={r.icon} title={r.title} note={r.note} />)}
       </div>
-
-      {items.length === 0 ? (
-        <p className="mt-5 text-sm text-muted">No requests waiting for a decision.</p>
-      ) : (
-        // Below md each row renders as a stacked card; from md it's a normal table.
-        <div className="mt-5 md:overflow-hidden md:rounded-md md:border md:border-line">
-          <table className="w-full text-left text-[15px] min-[1400px]:table-fixed">
-            <thead className="hidden bg-subtle text-[13px] text-muted md:table-header-group">
-              <tr>
-                <th className="px-4 py-3 font-normal">Customer</th>
-                <th className="px-4 py-3 font-normal">When</th>
-                <th className="px-4 py-3 font-normal">Party</th>
-                <th className="px-4 py-3 font-normal">Action</th>
-              </tr>
-            </thead>
-            <tbody className="flex flex-col gap-3 md:table-row-group">
-              {items.map((item) => (
-                <tr
-                  key={item.id}
-                  className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-md border border-line p-4 md:table-row md:rounded-none md:border-0 md:border-t md:p-0"
-                >
-                  <td className="col-span-2 md:px-4 md:py-3.5">
-                    {item.guestName}
-                    <br />
-                    {item.reference}
-                  </td>
-                  <td className="whitespace-nowrap md:px-4 md:py-3.5">
-                    {formatShortDate(item.date)} · {item.startTime}
-                  </td>
-                  <td className="md:px-4 md:py-3.5">
-                    {item.partySize} {item.partySize === 1 ? "guest" : "guests"}
-                  </td>
-                  <td className="col-span-2 pt-1 md:px-4 md:py-3.5">
-                    <Link
-                      href={requestHref(item)}
-                      className="block rounded-md border border-line px-4 py-2 text-center font-medium whitespace-nowrap hover:bg-subtle md:inline-block"
-                    >
-                      {item.actionLabel}
-                    </Link>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </section>
+    </Group>
   );
 }
+

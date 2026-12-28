@@ -6,12 +6,12 @@ export function FileLink({ file }: { file: File }) {
   if (!file.url) {
     return (
       <span>
-        {file.name} <span className="text-muted">(can&apos;t be opened right now)</span>
+        {file.name} <span className="text-(--soft)">(can’t be opened right now)</span>
       </span>
     );
   }
   return (
-    <a href={file.url} target="_blank" rel="noopener noreferrer" className="text-brand hover:underline">
+    <a href={file.url} target="_blank" rel="noopener noreferrer" className="k-link wrap-anywhere">
       {file.name}
     </a>
   );

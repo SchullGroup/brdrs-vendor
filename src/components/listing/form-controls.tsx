@@ -1,29 +1,32 @@
-import { ChevronDown, Plus, X } from "lucide-react";
+import { Plus, X } from "lucide-react";
 
+/* The kit's field, for forms that hold their own ids, errors and focus. */
 export const inputClass =
-  "h-11 w-full rounded-md border border-line bg-white px-3 text-[15px] aria-invalid:border-red-600";
+  "min-h-12.5 w-full rounded-[14px] border-[1.5px] border-transparent bg-(--raise) px-4 py-3 text-base text-(--text) transition-colors focus-visible:border-(--ink) focus-visible:outline-0 disabled:opacity-60 aria-invalid:border-(--bad) in-data-[theme=light]:bg-(--surface) in-data-[theme=light]:not-aria-invalid:not-focus-visible:border-(--line-2)";
 
 export function Field({
   id,
   label,
   error,
+  hint,
   children,
 }: {
   id: string;
   label: string;
   error?: string;
+  hint?: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
-    <div>
-      <label htmlFor={id} className="text-sm font-medium">
-        {label}
-      </label>
-      <div className="mt-2">{children}</div>
-      {error && (
-        <p id={`${id}-error`} className="mt-1.5 text-sm text-red-600">
+    <div className="k-field content-start" data-bad={error ? "" : undefined}>
+      <label htmlFor={id}>{label}</label>
+      {children}
+      {error ? (
+        <span id={`${id}-error`} className="err">
           {error}
-        </p>
+        </span>
+      ) : (
+        hint && <span className="hint">{hint}</span>
       )}
     </div>
   );
@@ -36,14 +39,11 @@ export const control = (id: string, error?: string) => ({
   "aria-describedby": error ? `${id}-error` : undefined,
 });
 
-export function Select(props: React.ComponentProps<"select">) {
-  return (
-    <div className="relative">
-      <select {...props} className={`${inputClass} appearance-none pr-10`} />
-      <ChevronDown className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-muted" aria-hidden />
-    </div>
-  );
-}
+export const Select = (props: React.ComponentProps<"select">) => (
+  <div className="k-field">
+    <select {...props} />
+  </div>
+);
 
 // Times ("HH:mm") picked one per time input, such as a tour's departures. An empty input is a
 // time not picked yet; pickedTimes() leaves it out.
@@ -71,7 +71,7 @@ export function TimeList({
             aria-label={`${label} ${i + 1}`}
             aria-invalid={invalid && !time ? true : undefined}
             aria-describedby={describedBy}
-            className="h-11 w-32 rounded-l-md border border-line bg-white px-3 text-[15px] aria-invalid:border-red-600"
+            className={`${inputClass} w-34! rounded-r-none!`}
             value={time}
             onChange={(e) => onChange(times.map((t, j) => (j === i ? e.target.value : t)))}
           />
@@ -79,7 +79,7 @@ export function TimeList({
             type="button"
             aria-label={`Remove ${label.toLowerCase()} ${time || i + 1}`}
             onClick={() => onChange(times.filter((_, j) => j !== i))}
-            className="grid size-11 place-items-center rounded-r-md border border-l-0 border-line bg-white text-muted hover:bg-subtle hover:text-ink"
+            className="grid min-h-12.5 w-11 cursor-pointer place-items-center rounded-r-[14px] bg-(--raise) text-(--soft) hover:bg-(--line-2) hover:text-(--text)"
           >
             <X className="size-4" aria-hidden />
           </button>
@@ -91,7 +91,7 @@ export function TimeList({
           aria-invalid={invalid && times.length === 0 ? true : undefined}
           aria-describedby={describedBy}
           onClick={() => onChange([...times, ""])}
-          className="flex h-11 items-center gap-2 rounded-md border border-line bg-white px-3 text-[15px] font-medium hover:bg-subtle aria-invalid:border-red-600"
+          className="k-btn soft min-h-12.5 aria-invalid:shadow-[inset_0_0_0_1.5px_var(--bad)]"
         >
           <Plus className="size-4" aria-hidden />
           Add time

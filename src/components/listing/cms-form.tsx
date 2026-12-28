@@ -1,10 +1,12 @@
 "use client";
 
 import { useRef, useState } from "react";
-import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Plus, Upload, X } from "lucide-react";
-import { ApiError, errorMessage } from "@/lib/api/client";
+import { Failed, Group, Loaded, Split } from "@/components/parts";
+import { Btn, Confirm, Empty, Page, PickOne, Status, Toggle } from "@/kit/kit";
+import { toast } from "@/kit/toast";
+import { ApiError } from "@/lib/api/client";
 import {
   cmsImage,
   cmsWorlds,
@@ -24,15 +26,6 @@ import { useCan } from "@/lib/api/me";
 import { uploadFile, UploadError } from "@/lib/upload";
 import { AmountInput, control, Field, groupAmount, inputClass, Select } from "./form-controls";
 import { ApplyToDays } from "./hours-editor";
-
-const card = "rounded-lg border border-line bg-white p-6";
-const buttonClass =
-  "rounded-md border border-line bg-white px-4 py-2.5 text-[15px] font-medium hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-60";
-const primaryClass =
-  "rounded-md bg-brand px-4 py-2.5 text-[15px] font-medium text-white hover:bg-brand/90 disabled:cursor-not-allowed disabled:opacity-60";
-const dangerClass =
-  "rounded-md border border-line bg-white px-4 py-2.5 text-[15px] font-medium text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60";
-const textareaClass = `${inputClass} h-auto py-2.5 leading-relaxed`;
 
 const currencies = ["NGN", "USD", "GBP", "EUR"];
 const days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"] as const;
@@ -86,34 +79,17 @@ export function EditCmsItem() {
 
   if (id === "" || (item.error instanceof ApiError && [400, 404].includes(item.error.status))) {
     return (
-      <>
-        <h1 className="text-[30px] leading-none font-semibold">Listing not found</h1>
-        <p className="mt-3 text-[15px] text-muted">Check the link, or find the listing in your discovery listings.</p>
-        <Link href="/listing/cms" className={`mt-6 inline-block ${buttonClass}`}>
-          Back to listings
-        </Link>
-      </>
+      <Empty mood="lost" title="We can’t find that entry" actions={<Btn to="/listing/cms">See your guide entries</Btn>}>
+        It may have been deleted, or the link is old.
+      </Empty>
     );
   }
-  if (item.isError) {
-    return (
-      <div role="alert">
-        <p className="text-[15px]">{errorMessage(item.error, "We couldn't load this listing.")}</p>
-        <button type="button" onClick={() => item.refetch()} className={`mt-4 ${buttonClass}`}>
-          Try again
-        </button>
-      </div>
-    );
-  }
-  if (!item.data) {
-    return (
-      <p role="status" className="text-[15px] text-muted">
-        Loading the listing…
-      </p>
-    );
-  }
-  // The edit page stays mounted while ?id= changes, so a new id needs a fresh form.
-  return <CmsEditor key={item.data.id} item={item.data} world={item.data.world} categoryId={item.data.categoryId ?? ""} />;
+  return (
+    <Loaded query={item} what="this entry">
+      {/* The edit page stays mounted while ?id= changes, so a new id needs a fresh form. */}
+      {(data) => <CmsEditor key={data.id} item={data} world={data.world} categoryId={data.categoryId ?? ""} />}
+    </Loaded>
+  );
 }
 
 type Values = {
@@ -148,21 +124,21 @@ const isUrl = (text: string) => {
 
 function validate(v: Values): Errors {
   const errors: Errors = {};
-  if (!v.categoryId) errors.categoryId = "Choose a category.";
-  if (!v.countryId) errors.countryId = "Choose a country.";
-  if (!v.name.trim()) errors.name = "Enter the listing's name.";
-  if (!v.description.trim()) errors.description = "Describe the listing.";
-  if (!v.location.trim()) errors.location = "Enter the address.";
+  if (!v.categoryId) errors.categoryId = "Pick a category.";
+  if (!v.countryId) errors.countryId = "Pick a country.";
+  if (!v.name.trim()) errors.name = "Give it a name.";
+  if (!v.description.trim()) errors.description = "Say a little about it.";
+  if (!v.location.trim()) errors.location = "Add the address.";
   const price = v.price.replace(/[,\s]/g, "");
   if (price && !/^\d+(\.\d{1,2})?(-\d+(\.\d{1,2})?)?$/.test(price))
-    errors.price = "Enter a price like 15,000, or a range like 10,000-20,000.";
+    errors.price = "Write one price, like 15,000, or a range, like 10,000-20,000.";
   if (v.phoneNumber && !/^[0-9+\s()-]{5,15}$/.test(v.phoneNumber.trim()))
-    errors.phoneNumber = "Enter a phone number of up to 15 characters.";
-  if (v.websiteLink.trim() && !isUrl(v.websiteLink.trim())) errors.websiteLink = "Enter a full link, starting https://";
+    errors.phoneNumber = "Check the phone number. It can be up to 15 characters.";
+  if (v.websiteLink.trim() && !isUrl(v.websiteLink.trim())) errors.websiteLink = "Use the full link, starting https://";
   if (v.socialMedia.some((l) => !l.platform.trim() || !isUrl(l.url.trim())))
-    errors.socialMedia = "Give each link a platform and a full link, starting https://";
+    errors.socialMedia = "Each one needs a name and a full link, starting https://";
   if (days.some((d) => v.hours[d].open && v.hours[d].to <= v.hours[d].from))
-    errors.hours = "Closing must be later than opening on each open day.";
+    errors.hours = "Closing has to be later than opening.";
   return errors;
 }
 
@@ -237,12 +213,17 @@ function CmsEditor({ item, world, categoryId }: { item: CmsItem | null; world: C
     router.push("/listing/cms");
   }
 
+  function saved(what: string) {
+    toast(what);
+    done();
+  }
+
   async function pickImages(e: React.ChangeEvent<HTMLInputElement>) {
     const picked = [...(e.target.files ?? [])];
     e.target.value = ""; // so picking the same file again still fires a change
     const rejected = picked.filter((f) => !imageTypes.includes(f.type) || f.size > maxImageSize);
     if (rejected.length) {
-      return setImageError(`${rejected.map((f) => f.name).join(", ")}: choose JPEG or PNG images of 10 MB or less.`);
+      return setImageError(`We can’t use ${rejected.map((f) => f.name).join(", ")}. Pictures need to be JPG or PNG, up to 10 MB.`);
     }
     setImageError(null);
     setUploading(true);
@@ -266,56 +247,85 @@ function CmsEditor({ item, world, categoryId }: { item: CmsItem | null; world: C
       requestAnimationFrame(() => form.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
       return;
     }
-    save.mutate({ id: item?.id ?? null, world: values.world, input: toInput(values) }, { onSuccess: done });
+    save.mutate({ id: item?.id ?? null, world: values.world, input: toInput(values) }, { onSuccess: () => saved("Saved") });
   }
 
   const err = (key: keyof Errors) => errors[key];
+  const input = (key: "name" | "location" | "phoneNumber" | "websiteLink", id: string, props?: React.ComponentProps<"input">) => (
+    <input {...control(id, err(key))} className={inputClass} value={values[key]} onChange={(e) => set(key, e.target.value)} {...props} />
+  );
+  const choices = (list: { id: string; name: string }[]) => list.map((c) => <option key={c.id} value={c.id}>{c.name}</option>);
 
   return (
-    <>
-      <div className="flex flex-col items-start gap-4 sm:flex-row sm:justify-between">
-        <div className="min-w-0">
-          <h1 className="text-[30px] leading-none font-semibold">{item ? "Edit Listing" : "Add Listing"}</h1>
-          <p className="mt-3 text-[15px] text-muted">{item ? item.name : "New discovery listing"}</p>
-        </div>
-        <Link href="/listing/cms" className={`shrink-0 ${buttonClass}`}>
-          Back to listings
-        </Link>
-      </div>
-
-      <form noValidate onSubmit={handleSubmit} className="mt-6">
-        {/* Two columns from xl: below that the hours and images need the full width. */}
-        <div className="grid items-start gap-5 xl:grid-cols-[1fr_400px]">
-          <div className="flex min-w-0 flex-col gap-5">
-            <section className={card}>
-              <h2 className="text-lg font-semibold">Where it appears</h2>
-              <div className="mt-5 grid gap-5 sm:grid-cols-2">
-                <Field id="cms-world" label="World">
+    <Page
+      title={item ? item.name : "Add to a guide"}
+      intro={item ? "What people see when they open this in the app." : "Tell people what it is and where to find it. They can’t book from here."}
+    >
+      <form noValidate onSubmit={handleSubmit} className="grid gap-9">
+        <Split
+          aside={
+            <>
+              <Group title="Pictures" note="The first one is the cover.">
+                {values.imageUrls.length > 0 && (
+                  <ul className="mb-4 grid grid-cols-3 gap-3">
+                    {values.imageUrls.map((url, i) => (
+                      <li key={url} className="relative">
+                        {/* eslint-disable-next-line @next/next/no-img-element -- images on the upload service, any host */}
+                        <img src={url} alt="" className="aspect-square w-full rounded-[14px] object-cover" />
+                        {i === 0 && <span className="absolute bottom-2 left-2"><Status tone="info">Cover</Status></span>}
+                        <button
+                          type="button"
+                          aria-label={`Remove picture ${i + 1}`}
+                          onClick={() => set("imageUrls", values.imageUrls.filter((u) => u !== url))}
+                          className="absolute top-1.5 right-1.5 grid size-11 cursor-pointer place-items-center rounded-full bg-black/60 text-white focus-visible:outline-3 focus-visible:outline-white [@media(hover:hover)]:hover:bg-black/80"
+                        >
+                          <X className="size-4" aria-hidden />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {/* Hidden; the button below opens it, so it's reachable by keyboard. */}
+                <input ref={fileInput} type="file" multiple accept={imageTypes.join(",")} hidden onChange={pickImages} />
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                  <Btn small kind="soft" busy={uploading} onClick={() => fileInput.current?.click()}><Upload aria-hidden />{uploading ? "Uploading" : "Add pictures"}</Btn>
+                  <p className="text-[15px] text-(--soft)">JPG or PNG, up to 10 MB each</p>
+                </div>
+                {imageError && <p role="alert" className="mt-2 text-sm font-semibold text-(--bad)">{imageError}</p>}
+              </Group>
+              <Group title="Who can see it">
+                <div className="grid gap-5">
+                  <Toggle title="Show it in the app" note="Turn it off while you’re still writing." on={values.isPublished} onChange={(on) => set("isPublished", on)} />
+                  <PickOne
+                    label="Is it open?"
+                    items={[
+                      { id: "OPEN", title: "Open" },
+                      { id: "CLOSED", title: "Closed for now", note: "People still see it, marked as closed." },
+                    ]}
+                    value={values.status}
+                    onPick={(status) => set("status", status as Values["status"])}
+                  />
+                </div>
+              </Group>
+            </>
+          }
+        >
+          <Group title="Which guide">
+            <div className="k-form gap-5">
+              <div className="k-two">
+                <Field id="cms-world" label="Guide">
                   {item ? (
                     // A listing's world can't change: its category and country belong to it.
-                    <p className="flex h-11 items-center rounded-md border border-line bg-subtle px-3 text-[15px]">
-                      {cmsWorlds.find((w) => w.value === values.world)?.label}
-                    </p>
+                    <p id="cms-world" className={`${inputClass} text-(--soft)!`}>{cmsWorlds.find((w) => w.value === values.world)?.label}</p>
                   ) : (
                     <Select
                       id="cms-world"
                       value={values.world}
                       onChange={(e) =>
-                        setValues((v) => ({
-                          ...v,
-                          world: e.target.value as CmsWorld,
-                          categoryId: "",
-                          subcategoryId: "",
-                          countryId: "",
-                          cityId: "",
-                        }))
+                        setValues((v) => ({ ...v, world: e.target.value as CmsWorld, categoryId: "", subcategoryId: "", countryId: "", cityId: "" }))
                       }
                     >
-                      {cmsWorlds.map((w) => (
-                        <option key={w.value} value={w.value}>
-                          {w.label}
-                        </option>
-                      ))}
+                      {cmsWorlds.map((w) => <option key={w.value} value={w.value}>{w.label}</option>)}
                     </Select>
                   )}
                 </Field>
@@ -325,301 +335,136 @@ function CmsEditor({ item, world, categoryId }: { item: CmsItem | null; world: C
                     value={values.categoryId}
                     onChange={(e) => setValues((v) => ({ ...v, categoryId: e.target.value, subcategoryId: "" }))}
                   >
-                    <option value="">{categories.isPending ? "Loading…" : "Choose a category"}</option>
-                    {categoryOptions.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
+                    <option value="">{categories.isPending ? "Loading…" : "Pick one"}</option>
+                    {choices(categoryOptions)}
                   </Select>
                 </Field>
-                <Field id="cms-subcategory" label="Subcategory (optional)">
-                  <Select
-                    id="cms-subcategory"
-                    value={values.subcategoryId}
-                    disabled={subcategoryOptions.length === 0}
-                    onChange={(e) => set("subcategoryId", e.target.value)}
-                  >
-                    <option value="">{subcategoryOptions.length === 0 ? "None for this category" : "None"}</option>
-                    {subcategoryOptions.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
+              </div>
+              {subcategoryOptions.length > 0 && (
+                <Field id="cms-subcategory" label="More exactly (optional)">
+                  <Select id="cms-subcategory" value={values.subcategoryId} onChange={(e) => set("subcategoryId", e.target.value)}>
+                    <option value="">Leave it general</option>
+                    {choices(subcategoryOptions)}
                   </Select>
                 </Field>
-                <div className="hidden sm:block" />
+              )}
+              <div className="k-two">
                 <Field id="cms-country" label="Country" error={err("countryId")}>
                   <Select
                     {...control("cms-country", err("countryId"))}
                     value={values.countryId}
                     onChange={(e) => setValues((v) => ({ ...v, countryId: e.target.value, cityId: "" }))}
                   >
-                    <option value="">{countries.isPending ? "Loading…" : "Choose a country"}</option>
-                    {countryOptions.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
+                    <option value="">{countries.isPending ? "Loading…" : "Pick one"}</option>
+                    {choices(countryOptions)}
                   </Select>
                 </Field>
                 <Field id="cms-city" label="City (optional)">
-                  <Select
-                    id="cms-city"
-                    value={values.cityId}
-                    disabled={!values.countryId}
-                    onChange={(e) => set("cityId", e.target.value)}
-                  >
-                    <option value="">{values.countryId ? "Any city" : "Choose a country first"}</option>
-                    {cityOptions.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
+                  <Select id="cms-city" value={values.cityId} disabled={!values.countryId} onChange={(e) => set("cityId", e.target.value)}>
+                    <option value="">{values.countryId ? "Any city" : "Pick a country first"}</option>
+                    {choices(cityOptions)}
                   </Select>
                 </Field>
               </div>
-              {(categories.isError || countries.isError) && (
-                <p role="alert" className="mt-4 text-sm text-red-600">
-                  {errorMessage(categories.error ?? countries.error, "We couldn't load the categories and countries.")}
-                </p>
-              )}
-            </section>
+              <Failed error={categories.error ?? countries.error} fallback="We couldn’t load the categories and countries." />
+            </div>
+          </Group>
 
-            <section className={card}>
-              <h2 className="text-lg font-semibold">Details</h2>
-              <div className="mt-5 flex flex-col gap-5">
-                <Field id="cms-name" label="Name" error={err("name")}>
-                  <input
-                    {...control("cms-name", err("name"))}
-                    maxLength={200}
-                    className={inputClass}
-                    value={values.name}
-                    onChange={(e) => set("name", e.target.value)}
-                  />
-                </Field>
-                <Field id="cms-description" label="Description" error={err("description")}>
-                  <textarea
-                    {...control("cms-description", err("description"))}
-                    rows={5}
-                    className={textareaClass}
-                    value={values.description}
-                    onChange={(e) => set("description", e.target.value)}
-                  />
-                </Field>
-                <Field id="cms-location" label="Address" error={err("location")}>
-                  <input
-                    {...control("cms-location", err("location"))}
-                    placeholder="For example: 12 Admiralty Way, Lekki"
-                    className={inputClass}
-                    value={values.location}
-                    onChange={(e) => set("location", e.target.value)}
-                  />
-                </Field>
-                <div className="grid gap-5 sm:grid-cols-[1fr_140px]">
-                  <Field id="cms-price" label="Price (optional)" error={err("price")}>
-                    <AmountInput
-                      {...control("cms-price", err("price"))}
-                      decimals
-                      range
-                      placeholder="15,000, or 10,000-20,000"
-                      value={values.price}
-                      onValueChange={(price) => set("price", price)}
-                    />
-                  </Field>
-                  <Field id="cms-currency" label="Currency">
-                    <Select id="cms-currency" value={values.currency} onChange={(e) => set("currency", e.target.value)}>
-                      {(currencies.includes(values.currency) ? currencies : [values.currency, ...currencies]).map((c) => (
-                        <option key={c}>{c}</option>
-                      ))}
-                    </Select>
-                  </Field>
-                </div>
-                <div className="grid gap-5 sm:grid-cols-2">
-                  <Field id="cms-phone" label="Phone (optional)" error={err("phoneNumber")}>
-                    <input
-                      {...control("cms-phone", err("phoneNumber"))}
-                      type="tel"
-                      maxLength={15}
-                      className={inputClass}
-                      value={values.phoneNumber}
-                      onChange={(e) => set("phoneNumber", e.target.value)}
-                    />
-                  </Field>
-                  <Field id="cms-website" label="Website (optional)" error={err("websiteLink")}>
-                    <input
-                      {...control("cms-website", err("websiteLink"))}
-                      type="url"
-                      placeholder="https://"
-                      className={inputClass}
-                      value={values.websiteLink}
-                      onChange={(e) => set("websiteLink", e.target.value)}
-                    />
-                  </Field>
-                </div>
-                <SocialLinks
-                  links={values.socialMedia}
-                  error={err("socialMedia")}
-                  onChange={(links) => set("socialMedia", links)}
+          <Group title="What people read">
+            <div className="k-form gap-5">
+              <Field id="cms-name" label="Name" error={err("name")}>{input("name", "cms-name", { maxLength: 200 })}</Field>
+              <Field id="cms-description" label="About it" error={err("description")}>
+                <textarea
+                  {...control("cms-description", err("description"))}
+                  rows={5}
+                  className={`${inputClass} field-sizing-content leading-relaxed`}
+                  value={values.description}
+                  onChange={(e) => set("description", e.target.value)}
                 />
+              </Field>
+              <Field id="cms-location" label="Address" error={err("location")}>{input("location", "cms-location")}</Field>
+              <div className="grid gap-4 sm:grid-cols-[1fr_140px]">
+                <Field id="cms-price" label="Price (optional)" error={err("price")} hint="One price, or a range like 10,000-20,000.">
+                  <AmountInput {...control("cms-price", err("price"))} decimals range value={values.price} onValueChange={(price) => set("price", price)} />
+                </Field>
+                <Field id="cms-currency" label="Currency">
+                  <Select id="cms-currency" value={values.currency} onChange={(e) => set("currency", e.target.value)}>
+                    {(currencies.includes(values.currency) ? currencies : [values.currency, ...currencies]).map((c) => <option key={c}>{c}</option>)}
+                  </Select>
+                </Field>
               </div>
-            </section>
-          </div>
+              <div className="k-two">
+                <Field id="cms-phone" label="Phone (optional)" error={err("phoneNumber")}>{input("phoneNumber", "cms-phone", { type: "tel", maxLength: 15 })}</Field>
+                <Field id="cms-website" label="Website (optional)" error={err("websiteLink")}>{input("websiteLink", "cms-website", { type: "url", placeholder: "https://" })}</Field>
+              </div>
+              <SocialLinks links={values.socialMedia} error={err("socialMedia")} onChange={(links) => set("socialMedia", links)} />
+            </div>
+          </Group>
 
-          <div className="flex flex-col gap-5">
-            <section className={card}>
-              <h2 className="text-lg font-semibold">Images</h2>
-              {values.imageUrls.length === 0 ? (
-                <p className="mt-5 text-[15px] text-muted">No images yet. The first one is the listing&apos;s cover.</p>
-              ) : (
-                <ul className="mt-5 grid grid-cols-3 gap-3">
-                  {values.imageUrls.map((url, i) => (
-                    <li key={url} className="relative">
-                      {/* eslint-disable-next-line @next/next/no-img-element -- images on the upload service, any host */}
-                      <img src={url} alt="" className="aspect-square w-full rounded-md object-cover" />
-                      {i === 0 && (
-                        <span className="absolute bottom-1.5 left-1.5 rounded bg-white/90 px-1.5 text-xs font-medium">Cover</span>
+          <Group title="Opening hours">
+            <fieldset aria-label="Opening hours" aria-describedby={err("hours") ? "cms-hours-error" : undefined}>
+              <ul className="divide-y divide-(--line)">
+                {days.map((day) => {
+                  const h = values.hours[day];
+                  const time = (key: "from" | "to", label: string) => (
+                    <input
+                      type="time"
+                      aria-label={`${day} ${label}`}
+                      aria-invalid={err("hours") && h.to <= h.from ? true : undefined}
+                      className={inputClass}
+                      value={h[key]}
+                      onChange={(e) => setDay(day, { [key]: e.target.value })}
+                    />
+                  );
+                  return (
+                    <li key={day} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2.5">
+                      <label className="flex min-h-11 w-36 flex-none cursor-pointer items-center gap-3 font-medium">
+                        <input type="checkbox" className="size-5 shrink-0 accent-(--blue)" checked={h.open} onChange={(e) => setDay(day, { open: e.target.checked })} />
+                        {day}
+                      </label>
+                      {h.open ? (
+                        <div className="grid min-w-60 flex-1 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2.5">
+                          {time("from", "opens")}
+                          <span aria-hidden className="text-(--soft)">to</span>
+                          {time("to", "closes")}
+                        </div>
+                      ) : (
+                        <span className="text-(--soft)">Closed</span>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => set("imageUrls", values.imageUrls.filter((u) => u !== url))}
-                        className="absolute top-1.5 right-1.5 grid size-7 place-items-center rounded-full bg-white/90 shadow-sm hover:bg-white"
-                      >
-                        <X className="size-3.5" aria-hidden />
-                        <span className="sr-only">Remove image {i + 1}</span>
-                      </button>
                     </li>
-                  ))}
-                </ul>
-              )}
-              {/* Hidden; the button below opens it, so it's reachable by keyboard. */}
-              <input ref={fileInput} type="file" multiple accept={imageTypes.join(",")} hidden onChange={pickImages} />
-              <button
-                type="button"
-                disabled={uploading}
-                onClick={() => fileInput.current?.click()}
-                className={`mt-5 flex items-center gap-2 ${buttonClass}`}
-              >
-                <Upload className="size-4" aria-hidden />
-                {uploading ? "Uploading…" : "Upload images"}
-              </button>
-              <p className="mt-2 text-[13px] text-muted">JPG or PNG, up to 10 MB each</p>
-              {imageError && (
-                <p role="alert" className="mt-2 text-sm text-red-600">
-                  {imageError}
-                </p>
-              )}
-            </section>
+                  );
+                })}
+              </ul>
+              {err("hours") && <p id="cms-hours-error" className="mt-2 text-sm font-semibold text-(--bad)">{err("hours")}</p>}
+              <ApplyToDays
+                id="cms-hours"
+                days={days.map((d) => ({ key: d, label: d, short: d.slice(0, 3) }))}
+                initial={days
+                  .map((d) => values.hours[d])
+                  .filter((h) => h.open)
+                  .map((h) => ({ opensAt: h.from, closesAt: h.to }))[0]}
+                onApply={(picked, from, to) =>
+                  setValues((v) => ({
+                    ...v,
+                    hours: { ...v.hours, ...Object.fromEntries(picked.map((d) => [d, { open: true, from, to }])) },
+                  }))
+                }
+              />
+            </fieldset>
+          </Group>
+        </Split>
 
-            <section className={card}>
-              <fieldset aria-describedby={err("hours") ? "cms-hours-error" : undefined}>
-                <legend className="text-lg font-semibold">Opening hours</legend>
-                <ul className="mt-5 flex flex-col gap-3">
-                  {days.map((day) => {
-                    const h = values.hours[day];
-                    return (
-                      <li key={day} className="grid grid-cols-[110px_1fr] items-center gap-3 text-[15px]">
-                        <label className="flex items-center gap-2">
-                          <input
-                            type="checkbox"
-                            checked={h.open}
-                            onChange={(e) => setDay(day, { open: e.target.checked })}
-                            className="size-4 accent-brand"
-                          />
-                          {day}
-                        </label>
-                        {h.open ? (
-                          <span className="flex items-center gap-2">
-                            <input
-                              type="time"
-                              aria-label={`${day} opens`}
-                              className={`${inputClass} h-9 min-w-0 px-2`}
-                              value={h.from}
-                              onChange={(e) => setDay(day, { from: e.target.value })}
-                            />
-                            <span aria-hidden>–</span>
-                            <input
-                              type="time"
-                              aria-label={`${day} closes`}
-                              className={`${inputClass} h-9 min-w-0 px-2`}
-                              value={h.to}
-                              onChange={(e) => setDay(day, { to: e.target.value })}
-                            />
-                          </span>
-                        ) : (
-                          <span className="text-muted">Closed</span>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
-                {err("hours") && (
-                  <p id="cms-hours-error" className="mt-3 text-sm text-red-600">
-                    {err("hours")}
-                  </p>
-                )}
-                <ApplyToDays
-                  id="cms-hours"
-                  days={days.map((d) => ({ key: d, label: d, short: d.slice(0, 3) }))}
-                  initial={days
-                    .map((d) => values.hours[d])
-                    .filter((h) => h.open)
-                    .map((h) => ({ opensAt: h.from, closesAt: h.to }))[0]}
-                  onApply={(picked, from, to) =>
-                    setValues((v) => ({
-                      ...v,
-                      hours: { ...v.hours, ...Object.fromEntries(picked.map((d) => [d, { open: true, from, to }])) },
-                    }))
-                  }
-                />
-              </fieldset>
-            </section>
-
-            <section className={card}>
-              <h2 className="text-lg font-semibold">Visibility</h2>
-              <div className="mt-5 flex flex-col gap-5">
-                <Field id="cms-status" label="Status">
-                  <Select
-                    id="cms-status"
-                    value={values.status}
-                    onChange={(e) => set("status", e.target.value as Values["status"])}
-                  >
-                    <option value="OPEN">Open</option>
-                    <option value="CLOSED">Closed</option>
-                  </Select>
-                </Field>
-                <label className="flex items-center gap-2.5 text-[15px]">
-                  <input
-                    type="checkbox"
-                    checked={values.isPublished}
-                    onChange={(e) => set("isPublished", e.target.checked)}
-                    className="size-4 accent-brand"
-                  />
-                  Published in the app
-                </label>
-              </div>
-            </section>
+        <div className="grid gap-4 border-t border-(--line) pt-6">
+          <Failed error={save.error} fallback="We couldn’t save this. Try again." />
+          <div className="k-acts">
+            <Btn type="submit" disabled={uploading} busy={save.isPending}>{item ? "Save changes" : "Add to the guide"}</Btn>
+            <Btn kind="soft" onClick={done}>Cancel</Btn>
+            {/* Deleting needs Listing FULL: the owner. */}
+            {item && can("LISTING", "FULL") && <DeleteCmsItem item={item} onDeleted={() => saved("Deleted")} />}
           </div>
-        </div>
-
-        {save.error && (
-          <p role="alert" className="mt-6 text-right text-sm text-red-600">
-            {errorMessage(save.error, "We couldn't save this listing. Try again.")}
-          </p>
-        )}
-
-        <div className="mt-6 flex flex-wrap justify-end gap-3">
-          {/* Deleting needs Listing FULL: the owner. */}
-          {item && can("LISTING", "FULL") && <DeleteCmsItem item={item} onDeleted={done} />}
-          <button type="button" onClick={done} className={buttonClass}>
-            Cancel
-          </button>
-          <button type="submit" disabled={uploading || save.isPending} className={primaryClass}>
-            {save.isPending ? "Saving…" : "Save listing"}
-          </button>
         </div>
       </form>
-    </>
+    </Page>
   );
 }
 
@@ -647,51 +492,22 @@ function SocialLinks({
 
   return (
     <fieldset aria-describedby={error ? "cms-social-error" : undefined}>
-      <legend className="text-sm font-medium">Social links (optional)</legend>
+      <legend className="k-legend">Social links (optional)</legend>
       {links.length > 0 && (
-        <ul className="mt-2 flex flex-col gap-3">
+        <ul className="mt-3 grid gap-3">
           {links.map((link, i) => (
             <li key={i} className="grid grid-cols-[1fr_auto] gap-2 sm:grid-cols-[160px_1fr_auto]">
-              <input
-                aria-label={`Link ${i + 1} platform`}
-                placeholder="Instagram"
-                className={`${inputClass} col-span-2 sm:col-span-1`}
-                value={link.platform}
-                onChange={(e) => update(i, { platform: e.target.value })}
-              />
-              <input
-                aria-label={`Link ${i + 1} address`}
-                type="url"
-                placeholder="https://"
-                className={inputClass}
-                value={link.url}
-                onChange={(e) => update(i, { url: e.target.value })}
-              />
-              <button
-                type="button"
-                onClick={() => onChange(links.filter((_, j) => j !== i))}
-                className="grid size-11 place-items-center rounded-md border border-line text-muted hover:bg-subtle hover:text-ink"
-              >
+              <input aria-label={`Link ${i + 1} name`} placeholder="Instagram" className={`${inputClass} col-span-2 sm:col-span-1`} value={link.platform} onChange={(e) => update(i, { platform: e.target.value })} />
+              <input aria-label={`Link ${i + 1} address`} type="url" placeholder="https://" className={inputClass} value={link.url} onChange={(e) => update(i, { url: e.target.value })} />
+              <button type="button" aria-label={`Remove link ${i + 1}`} onClick={() => onChange(links.filter((_, j) => j !== i))} className="grid size-12.5 cursor-pointer place-items-center rounded-full text-(--soft) hover:bg-(--raise) hover:text-(--text) focus-visible:outline-3 focus-visible:outline-(--ink)">
                 <X className="size-4" aria-hidden />
-                <span className="sr-only">Remove link {i + 1}</span>
               </button>
             </li>
           ))}
         </ul>
       )}
-      <button
-        type="button"
-        onClick={() => onChange([...links, { platform: "", url: "" }])}
-        className="mt-3 flex items-center gap-1.5 text-[15px] font-medium text-brand hover:underline"
-      >
-        <Plus className="size-4" aria-hidden />
-        Add link
-      </button>
-      {error && (
-        <p id="cms-social-error" className="mt-1.5 text-sm text-red-600">
-          {error}
-        </p>
-      )}
+      <div className="mt-3"><Btn small kind="soft" onClick={() => onChange([...links, { platform: "", url: "" }])}><Plus aria-hidden />Add a link</Btn></div>
+      {error && <p id="cms-social-error" className="mt-1.5 text-sm font-semibold text-(--bad)">{error}</p>}
     </fieldset>
   );
 }
@@ -700,37 +516,24 @@ function DeleteCmsItem({ item, onDeleted }: { item: CmsItem; onDeleted: () => vo
   const remove = useDeleteCmsItem();
   const [confirming, setConfirming] = useState(false);
 
-  if (!confirming) {
-    return (
-      <button type="button" onClick={() => setConfirming(true)} className={`mr-auto ${dangerClass}`}>
-        Delete listing
-      </button>
-    );
-  }
   return (
-    <div role="alertdialog" aria-labelledby="delete-cms-title" className="mr-auto w-full rounded-md border border-line bg-white p-4 sm:w-auto">
-      <p id="delete-cms-title" className="text-[15px] font-medium">
-        Delete {item.name}?
-      </p>
-      <p className="mt-1 text-sm text-muted">It leaves the app. This can&apos;t be undone.</p>
-      <div className="mt-4 flex flex-wrap gap-3">
-        <button type="button" autoFocus onClick={() => setConfirming(false)} className={buttonClass}>
-          Keep listing
-        </button>
-        <button
-          type="button"
-          disabled={remove.isPending}
-          onClick={() => remove.mutate(item.id, { onSuccess: onDeleted })}
-          className={dangerClass}
-        >
-          {remove.isPending ? "Deleting…" : "Delete"}
-        </button>
-      </div>
-      {remove.error && (
-        <p role="alert" className="mt-3 text-sm text-red-600">
-          {errorMessage(remove.error, "We couldn't delete this listing. Try again.")}
-        </p>
-      )}
-    </div>
+    <>
+      <Btn kind="ghost" className="sm:ml-auto" onClick={() => setConfirming(true)}>Delete</Btn>
+      <Confirm
+        open={confirming}
+        onClose={() => {
+          setConfirming(false);
+          remove.reset();
+        }}
+        danger
+        title={`Delete ${item.name}?`}
+        action="Delete it"
+        busy={remove.isPending}
+        onConfirm={() => remove.mutate(item.id, { onSuccess: onDeleted })}
+      >
+        <p>It leaves the app for good. To hide it for a while, turn off “Show it in the app” instead.</p>
+        <div className="mt-3 empty:hidden"><Failed error={remove.error} fallback="We couldn’t delete it. Try again." /></div>
+      </Confirm>
+    </>
   );
 }

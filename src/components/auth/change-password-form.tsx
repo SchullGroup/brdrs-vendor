@@ -47,7 +47,7 @@ export function ChangePasswordForm() {
 
   return (
     <>
-      <h1 className="text-3xl font-bold tracking-tight">Choose a new password</h1>
+      <h1>Choose a new password</h1>
       <p className="mt-2 text-muted">You signed in with a temporary password. Set your own to continue.</p>
 
       <form className="mt-8" onSubmit={handleSubmit}>

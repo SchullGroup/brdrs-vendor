@@ -1,24 +1,28 @@
 "use client";
 
+import { Group, bankOf } from "@/components/parts";
+import { Btn } from "@/kit/kit";
 import type { OverviewPayout } from "@/lib/api/overview";
-import { formatDate, formatMoney, formatShortDate } from "@/lib/format";
-import { payoutStatusLabel } from "@/lib/labels";
+import { formatLongDate, formatMoney } from "@/lib/format";
 
-export function PayoutInProgress({ payout }: { payout: OverviewPayout }) {
-
+export function PayoutInProgress({ payout }: { payout: OverviewPayout | null }) {
+  if (!payout) {
+    return (
+      <Group title="Money on its way">
+        <p className="k-soft mb-4 leading-relaxed">Nothing is scheduled. Money joins a payout once a booking has been and gone.</p>
+        <Btn kind="soft" to="/payments/earnings">See your earnings</Btn>
+      </Group>
+    );
+  }
+  const arriving = payout.status === "PROCESSING";
   return (
-    <section className="rounded-lg border border-line bg-white p-6">
-      <h2 className="text-lg font-semibold">Payout in progress</h2>
-      <p className="mt-5 text-[15px]">
-        Period: {formatShortDate(payout.periodStart)}–{formatShortDate(payout.periodEnd)}
+    <Group title="Money on its way">
+      <p className="font-display text-[clamp(34px,3.4vw,46px)] leading-none font-extrabold tracking-[-0.045em] tabular-nums">{formatMoney(payout.amount, payout.currency)}</p>
+      <p className="mt-4 mb-5 leading-relaxed text-(--soft)">
+        {payout.date ? `${arriving ? "Expected" : "Goes out"} ${formatLongDate(payout.date)}` : arriving ? "On its way" : "In your next payout"}
+        {payout.destination && `, to ${bankOf(payout.destination)}`}.
       </p>
-      <p className="mt-5 text-[15px]">Amount: {formatMoney(payout.amount, payout.currency)}</p>
-      <p className="mt-5 text-sm font-medium text-brand">{payoutStatusLabel[payout.status]}</p>
-      {payout.date && (
-        <p className="mt-5 text-sm text-muted">
-          {payout.status === "PROCESSING" ? "Expected in your account on" : "Scheduled for"} {formatDate(payout.date)}.
-        </p>
-      )}
-    </section>
+      <Btn kind="soft" to="/payments/payouts">See this payout</Btn>
+    </Group>
   );
 }

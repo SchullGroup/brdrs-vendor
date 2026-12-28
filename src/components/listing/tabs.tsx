@@ -1,15 +1,15 @@
 import { SectionTabs } from "@/components/shell/section-tabs";
 
+// The business itself. What it sells lives at /listings, which /listing/products now opens.
 const tabs = [
-  { href: "/listing", label: "Profile" },
-  { href: "/listing/photos", label: "Photos & amenities" },
-  { href: "/listing/products", label: "Products & pricing" },
+  { href: "/listing", label: "Details" },
+  { href: "/listing/photos", label: "Photos and facilities" },
   { href: "/listing/locations", label: "Locations" },
-  { href: "/listing/cms", label: "Discovery" }, // no design: the backend's /vendor/cms
-  { href: "/listing/verification", label: "Verification" },
+  { href: "/listing/verification", label: "Documents" },
+  { href: "/listing/cms", label: "City guides" }, // the backend's /vendor/cms
   { href: "/listing/preview", label: "Preview" },
 ];
 
 export function ListingTabs() {
-  return <SectionTabs label="Listing" tabs={tabs} />;
+  return <SectionTabs label="Business profile" tabs={tabs} />;
 }

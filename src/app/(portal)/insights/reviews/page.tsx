@@ -1,5 +1,6 @@
-import { Reviews } from "@/components/insights/reviews";
+import { redirect } from "next/navigation";
 
+// Reviews have one home. Old links and emails still land there.
 export default function Page() {
-  return <Reviews />;
+  redirect("/reputation");
 }

@@ -1,5 +1,10 @@
-import { RefundsDisputes } from "@/components/payments/refunds-disputes";
+import { Suspense } from "react";
+import { Refunds } from "@/components/payments/refunds-disputes";
 
 export default function Page() {
-  return <RefundsDisputes />;
+  return (
+    <Suspense fallback={null}>
+      <Refunds />
+    </Suspense>
+  );
 }

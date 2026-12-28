@@ -1,11 +1,10 @@
-import Link from "next/link";
-import { CircleHelp } from "lucide-react";
+import Image from "next/image";
 import { SidebarNav } from "./nav";
 import { BusinessSwitcher } from "./session";
 
 export function Sidebar() {
   return (
-    <aside className="sticky top-0 hidden h-screen w-56 shrink-0 flex-col border-r border-line bg-white px-5 pt-8 pb-6 lg:flex">
+    <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col overflow-y-auto border-r border-line px-4 pt-7 pb-6 lg:flex">
       <SidebarContent />
     </aside>
   );
@@ -15,20 +14,11 @@ export function Sidebar() {
 export function SidebarContent() {
   return (
     <>
-      <p className="text-[26px] leading-none font-bold text-brand">BRDRS</p>
+      <Image src="/brand/brdrs.png" alt="BRDRS for vendors" width={90} height={42} className="brand-img ml-4 self-start" priority />
 
       <BusinessSwitcher />
 
       <SidebarNav />
-
-      <div className="mt-auto">
-        {/* Support & agreement: every role can raise a request there. */}
-        <Link href="/settings/support" className="flex w-fit items-center gap-2.5 rounded-md text-sm text-muted hover:text-ink">
-          <CircleHelp aria-hidden className="size-4.5" strokeWidth={1.5} />
-          Contact support
-        </Link>
-        <p className="mt-9 text-xs text-muted">Vendor Admin Portal</p>
-      </div>
     </>
   );
 }

@@ -1,10 +1,6 @@
-import { OfferingEditor } from "@/components/listing/offering-form";
-import { ViewOnly } from "@/components/shell/access";
+import { redirect } from "next/navigation";
 
+// Rooms, menus and trips are added inside a listing.
 export default function Page() {
-  return (
-    <ViewOnly area="LISTING" min="EDIT">
-      <OfferingEditor item={null} />
-    </ViewOnly>
-  );
+  redirect("/listings/new");
 }

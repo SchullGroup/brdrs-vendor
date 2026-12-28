@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Btn, Empty, Loading } from "@/kit/kit";
 import { signOut } from "@/lib/api/auth";
 import { ApiError, errorMessage, isPasswordChangeRequired } from "@/lib/api/client";
 import { MeContext, meQuery } from "@/lib/api/me";
@@ -37,35 +38,34 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   // 403s land here too: no vendor membership, or the vendor is suspended.
   if (me.error && session && !mustChangePassword && !pickedVendorRefused) {
     return (
-      <div role="alert" className="m-auto max-w-sm px-6 text-center">
-        <p className="font-semibold">We couldn&apos;t open your vendor account</p>
-        <p className="mt-2 text-[15px] text-muted">{errorMessage(me.error, "Something went wrong. Try again.")}</p>
-        <div className="mt-6 flex justify-center gap-3">
-          <button
-            type="button"
-            onClick={() => me.refetch()}
-            className="rounded-md bg-brand px-4 py-2.5 text-[15px] font-medium text-white hover:bg-brand/90"
-          >
-            Try again
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              signOut();
-              queryClient.clear();
-            }}
-            className="rounded-md border border-line px-4 py-2.5 text-[15px] font-medium hover:bg-subtle"
-          >
-            Sign out
-          </button>
-        </div>
+      <div role="alert" className="m-auto max-w-lg px-6">
+        <Empty
+          mood="oops"
+          title="We couldn’t open your vendor account"
+          actions={
+            <>
+              <Btn busy={me.isFetching} onClick={() => me.refetch()}>Try again</Btn>
+              <Btn
+                kind="soft"
+                onClick={() => {
+                  signOut();
+                  queryClient.clear();
+                }}
+              >
+                Sign out
+              </Btn>
+            </>
+          }
+        >
+          {errorMessage(me.error, "Something went wrong. Try again.")}
+        </Empty>
       </div>
     );
   }
 
   return (
-    <p role="status" className="m-auto text-[15px] text-muted">
-      Loading…
-    </p>
+    <div className="m-auto">
+      <Loading>Opening your portal…</Loading>
+    </div>
   );
 }
