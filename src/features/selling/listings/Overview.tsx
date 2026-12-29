@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { ChevronRight, Plus } from "lucide-react";
 import { Btn, Empty, Page, Pills, SearchBox, Status } from "@/kit/kit";
 import { KitLink } from "@/kit/link";
+import { useCan } from "@/lib/api/me";
 import { day, longDay, money, plural, useShow } from "../lib";
 import { Photo, Progress, Ready } from "../ui";
 import { codeOf, fromPrice, kindName, placeOf, problems, quality, STATUS, STEPS, type Listing, type ListingStatus } from "./model";
@@ -21,16 +22,16 @@ function say(l: Listing) {
 const order: ListingStatus[] = ["changes", "draft", "checking", "live", "paused"];
 
 export function ListingsPage() {
-  const show = useShow(), all = useListings(), [filter, setFilter] = useState<ListingStatus | "all">("all"), [find, setFind] = useState("");
+  const show = useShow(), can = useCan()("LISTING", "EDIT"), all = useListings(), [filter, setFilter] = useState<ListingStatus | "all">("all"), [find, setFind] = useState("");
   useEffect(() => { if (show === "fresh") resetListings(); }, [show]);
   const listings = show === "empty" ? [] : all;
   const seen = listings.filter((l) => (filter === "all" || l.status === filter) && `${titleOf(l)} ${kindName(l)} ${placeOf(l)}`.toLowerCase().includes(find.trim().toLowerCase())).sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status));
   if (!listings.length) return (
-    <Ready what="your listings" area="LISTING"><Page title="Listings"><Empty mood="hello" title="List your first place, plate or plan" actions={<Btn to="/listings/new">Add a listing</Btn>}>Rooms, tables, tours, tickets, rides or things to buy. It saves as you go, so you can start now and finish later.</Empty></Page></Ready>
+    <Ready what="your listings" area="LISTING"><Page title="Listings"><Empty mood="hello" title="List your first place, plate or plan" actions={can && <Btn to="/listings/new">Add a listing</Btn>}>Rooms, tables, tours, tickets, rides or things to buy. It saves as you go, so you can start now and finish later.</Empty></Page></Ready>
   );
   return (
     <Ready what="your listings" area="LISTING">
-      <Page title="Listings" intro="Everything travellers can book from you, and what each one needs next." actions={<><Btn kind="soft" to="/listing">Business profile</Btn><Btn to="/listings/new"><Plus aria-hidden className="size-5" />Add a listing</Btn></>}>
+      <Page title="Listings" intro="Everything travellers can book from you, and what each one needs next." actions={<><Btn kind="soft" to="/listing">Business profile</Btn>{can && <Btn to="/listings/new"><Plus aria-hidden className="size-5" />Add a listing</Btn>}</>}>
         <div className="k-bar">
           <Pills label="Show" value={filter} onPick={setFilter} items={[{ id: "all", name: `All ${listings.length}` }, ...order.filter((s) => listings.some((l) => l.status === s)).map((s) => ({ id: s, name: `${STATUS[s].name} ${listings.filter((l) => l.status === s).length}` }))]} />
           {listings.length > 5 && <SearchBox label="Find a listing" value={find} onChange={setFind} />}
@@ -39,7 +40,7 @@ export function ListingsPage() {
           <ul className="sell-list">{seen.map((l) => {
             const q = quality(l), done = q.filter((x) => x.done).length, from = fromPrice(l);
             return (
-              <li key={l.id}><KitLink to={openTo(l)}>
+              <li key={l.id}><KitLink to={can ? openTo(l) : `/listings/manage?id=${l.id}`}>
                 {l.photos[0] ? <Photo src={l.photos[0].src} /> : <span className="none">No photo yet</span>}
                 <div className="what"><h2>{titleOf(l)}</h2><p>{kindName(l)}{placeOf(l) && ` in ${placeOf(l)}`}</p><p className="say">{say(l)}</p></div>
                 <div className="score"><span>{done} of {q.length} quality checks</span><Progress done={done} of={q.length} label={`Quality of ${titleOf(l)}`} /></div>

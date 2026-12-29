@@ -3,11 +3,13 @@
 /* The portal kit: the building blocks every new screen uses, so all three portals look and behave alike.
    Same file in brdrs-vendor, BRDRS-Organizer and borders-admin; only link.tsx differs. */
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
+import { createPortal } from "react-dom";
 import { ArrowLeft, Check, ChevronRight, CircleAlert, Clock, Info, Search, Upload, X } from "lucide-react";
 import { useKitGo } from "./go";
 import { KitLink } from "./link";
 import { Mascot, type Mood } from "./Mascot";
-import { dropToast, readToasts, watchToasts } from "./toast";
+import { useArrival, useDialogClicks, usePanel, useTopDialog, watchFileDrops } from "./overlay";
+import { dropToast, readToasts, toast, watchToasts } from "./toast";
 
 export type Tone = "good" | "warn" | "bad" | "info" | "plain";
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
@@ -41,8 +43,9 @@ export function Card({ title, note, action, flush, className, children }: { titl
 type BtnProps = { kind?: "fill" | "soft" | "ghost" | "danger" | "white"; to?: string; href?: string; small?: boolean; wide?: boolean; busy?: boolean; children: ReactNode } & ButtonHTMLAttributes<HTMLButtonElement>;
 export function Btn({ kind = "fill", to, href, small, wide, busy, className, children, type = "button", ...rest }: BtnProps) {
   const cls = cx("k-btn", kind, small && "sm", wide && "wide", className);
-  if (to) return <KitLink to={to} className={cls}>{children}</KitLink>;
-  if (href) return <a href={href} className={cls} {...(/^https?:/.test(href) && { target: "_blank", rel: "noreferrer" })}>{children}</a>;
+  const labels = Object.fromEntries(Object.entries(rest).filter(([k]) => /^(aria|data)-|^(id|title)$/.test(k)));
+  if (to) return <KitLink to={to} className={cls} {...labels}>{children}</KitLink>;
+  if (href) return <a href={href} className={cls} {...labels} {...(/^https?:/.test(href) && { target: "_blank", rel: "noreferrer" })}>{children}</a>;
   // While it works, Enter and Space must not send the form a second time.
   return <button type={type} className={cls} aria-busy={busy || undefined} {...rest} onClick={busy ? (e) => e.preventDefault() : rest.onClick}>{children}</button>;
 }
@@ -56,7 +59,10 @@ export function Notice({ tone = "info", title, children, actions, alert }: { ton
 /** Nothing to show yet, and what to do about it. */
 export const Empty = ({ title, children, actions, mood = "looking" }: { title: string; children: ReactNode; actions?: ReactNode; mood?: Mood }) => <div className="k-empty"><Mascot mood={mood} size={140} /><h2>{title}</h2><p>{children}</p>{actions && <div className="k-acts">{actions}</div>}</div>;
 /** One message for a whole page: sent, approved, declined, under review. */
-export const Outcome = ({ mood, title, children, actions, below }: { mood: Mood; title: string; children: ReactNode; actions?: ReactNode; below?: ReactNode }) => <div className="k-outcome"><Mascot mood={mood} size={210} /><h1 tabIndex={-1}>{title}</h1><p>{children}</p>{actions && <div className="k-acts">{actions}</div>}{below && <div className="below">{below}</div>}</div>;
+export const Outcome = ({ mood, title, children, actions, below }: { mood: Mood; title: string; children: ReactNode; actions?: ReactNode; below?: ReactNode }) => {
+  const heading = useArrival<HTMLHeadingElement>();
+  return (<div className="k-outcome"><Mascot mood={mood} size={210} /><h1 ref={heading} tabIndex={-1}>{title}</h1><p>{children}</p>{actions && <div className="k-acts">{actions}</div>}{below && <div className="below">{below}</div>}</div>);
+};
 /** For waits longer than about a second. Say what is happening. */
 export const Loading = ({ children }: { children: ReactNode }) => <div className="k-wait" role="status"><Mascot mood="loading" size={130} /><p>{children}</p></div>;
 
@@ -74,7 +80,7 @@ export function Table<T>({ label, columns, rows, keyOf, to, onOpen, empty }: { l
   return (
     <div className="k-scroll">
       <table className="k-table stack"><caption className="sr-only">{label}</caption>
-        <thead><tr>{columns.map((c) => <th key={c.head} scope="col" className={c.end ? "end" : undefined}>{c.head}</th>)}</tr></thead>
+        <thead><tr>{columns.map((c) => <th key={c.head} scope="col" className={c.end ? "end" : undefined}>{c.head || <span className="sr-only">Actions</span>}</th>)}</tr></thead>
         <tbody>{rows.map((r) => (
           <tr key={keyOf(r)} className={open ? "go" : undefined} tabIndex={open ? 0 : undefined}
             onClick={open && ((e) => { if (!(e.target as HTMLElement).closest("a,button,input,select,label,[role^=menu]") && e.currentTarget.contains(e.target as Node)) open(r); })}
@@ -155,13 +161,10 @@ export const Steps = ({ now, names }: { now: number; names: string[] }) => <div 
 /* ---------- Dialogs and toasts ---------- */
 /** `side` opens a tall panel from the right, for looking at one record without losing the list. */
 export function Sheet({ open, onClose, title, side, actions, children }: { open: boolean; onClose: () => void; title: string; side?: boolean; actions?: ReactNode; children: ReactNode }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => { const d = ref.current; if (open && !d?.open) d?.showModal(); if (!open && d?.open) d.close(); }, [open]);
-  // Next keeps the page you leave mounted but hidden, and an open sheet there would go on blocking clicks. Wait a tick:
-  // in development React also runs this right after opening, when the sheet is still in view.
-  useEffect(() => { const d = ref.current; return () => { setTimeout(() => { if (d?.open && !d.getClientRects().length) d.close(); }); }; }, []);
+  const ref = useRef<HTMLDialogElement>(null), clicks = useDialogClicks(open, onClose);
+  usePanel(ref, open);
   return (
-    <dialog ref={ref} className={cx("k-sheet", side && "side")} aria-label={title} onCancel={(e) => { e.preventDefault(); onClose(); }} onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <dialog ref={ref} className={cx("k-sheet", side && "side")} aria-label={title} onCancel={(e) => { e.preventDefault(); onClose(); }} {...clicks}>
       {open && <><div className="k-sheet-head"><h2>{title}</h2><button type="button" className="k-x" aria-label="Close" onClick={onClose}><X aria-hidden /></button></div>{children}{actions && <div className="k-foot">{actions}</div>}</>}
     </dialog>
   );
@@ -170,5 +173,10 @@ export function Sheet({ open, onClose, title, side, actions, children }: { open:
 export const Confirm = ({ open, onClose, title, children, action, onConfirm, danger, busy }: { open: boolean; onClose: () => void; title: string; children: ReactNode; action: string; onConfirm: () => void; danger?: boolean; busy?: boolean }) => <Sheet open={open} onClose={onClose} title={title} actions={<><Btn kind={danger ? "danger" : "fill"} busy={busy} onClick={onConfirm}>{action}</Btn><Btn kind="soft" onClick={onClose}>Not now</Btn></>}><div className="k-soft leading-relaxed">{children}</div></Sheet>;
 export function Toasts() {
   const items = useSyncExternalStore(watchToasts, readToasts, readToasts);
-  return <div className="k-toasts" aria-live="polite">{items.map((t) => <div key={t.id} className={cx("k-toast", t.leaving && "bye")}>{t.text}{t.action && <button type="button" onClick={() => { t.action?.run(); dropToast(t.id); }}>{t.action.label}</button>}</div>)}</div>;
+  const top = useTopDialog(items.length > 0);
+  useEffect(() => watchFileDrops(toast), []);
+  const shown = (
+    <div className="k-toasts" aria-live="polite">{items.map((t) => <div key={t.id} className={cx("k-toast", t.leaving && "bye")}>{t.text}{t.action && <button type="button" onClick={() => { t.action?.run(); dropToast(t.id); }}>{t.action.label}</button>}</div>)}</div>
+  );
+  return top ? createPortal(shown, top) : shown;
 }

@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Btn, Drop, Empty, Field, Lines, Notice, Page, PickOne, RowLink, Select, Status, TextArea, Timeline } from "@/kit/kit";
 import { toast } from "@/kit/toast";
+import { useMe } from "@/lib/api/me";
 import { titleOf, useListings } from "../listings/store";
 import { addDays, dates, day, longDay, TODAY, uid, useParam, useShow } from "../lib";
 import { Group, Ready, Split } from "../ui";
@@ -12,7 +13,7 @@ const SAY: Record<AskState, { name: string; tone: "good" | "warn" | "info" | "pl
 export function MarketingPage() {
   const show = useShow(), all = useGrow((s) => s.asks), list = show === "empty" ? [] : all;
   return (
-    <Ready what="your requests" area="LISTING">
+    <Ready what="your requests" area="LISTING" level="EDIT">
       <Page title="Ask BRDRS to feature you" intro="Got a story, a new dish or a first night worth telling people about? We pick the ones our travellers will love." actions={list.length > 0 && <Btn to="/grow/marketing/new">New request</Btn>}>
         {!list.length ? <Empty mood="hello" title="Tell us your story" actions={<Btn to="/grow/marketing/new">New request</Btn>}>Our editors look for people and places, not adverts. What would you tell a friend about?</Empty>
           : <div className="k-card flush">{list.map((a) => <RowLink key={a.id} to={`/grow/marketing/request?id=${a.id}`} title={a.title} note={`${WHERE[a.where].name}. ${a.goes ? `Goes out ${day(a.goes)}` : `Sent ${day(a.sent)}`}`} end={<Status tone={SAY[a.state].tone}>{SAY[a.state].name}</Status>} />)}</div>}
@@ -22,9 +23,9 @@ export function MarketingPage() {
 }
 
 export function NewMarketingPage() {
-  const router = useRouter(), listings = useListings(), [where, setWhere] = useState<Ask["where"] | null>(null), [title, setTitle] = useState(""), [words, setWords] = useState(""), [listing, setListing] = useState(listings[0]?.id ?? ""), [from, setFrom] = useState(addDays(TODAY, 21)), [to, setTo] = useState(addDays(TODAY, 42)), [files, setFiles] = useState<string[]>([]), [tried, setTried] = useState(false);
+  const vendor = useMe().vendor.id, router = useRouter(), listings = useListings(), [where, setWhere] = useState<Ask["where"] | null>(null), [title, setTitle] = useState(""), [words, setWords] = useState(""), [listing, setListing] = useState(listings[0]?.id ?? ""), [from, setFrom] = useState(addDays(TODAY, 21)), [to, setTo] = useState(addDays(TODAY, 42)), [files, setFiles] = useState<string[]>([]), [tried, setTried] = useState(false);
   const bad = to < from, short = words.trim().length < 20, soon = from < addDays(TODAY, 14);
-  const send = () => { if (!where || !title.trim() || short || bad) return setTried(true); const id = `MR-${uid().slice(0, 3).toUpperCase()}`; addAsk({ id, where, title: title.trim(), words: words.trim(), listing, from, to, files, state: "sent", sent: TODAY }); setTitle(""); setWords(""); setFiles([]); setTried(false); toast("Request sent"); router.push(`/grow/marketing/request?id=${id}`); };
+  const send = () => { if (!where || !title.trim() || short || bad) return setTried(true); const id = `MR-${uid().slice(0, 3).toUpperCase()}`; addAsk({ id, vendor, where, title: title.trim(), words: words.trim(), listing, from, to, files, state: "sent", sent: TODAY }); setTitle(""); setWords(""); setFiles([]); setTried(false); toast("Request sent"); router.push(`/grow/marketing/request?id=${id}`); };
   return (
     <Ready what="your requests" area="LISTING" level="EDIT">
       <Page narrow back={{ to: "/grow/marketing", label: "Requests" }} title="New request">
@@ -45,11 +46,11 @@ export function NewMarketingPage() {
 }
 
 export function MarketingRequestPage() {
-  const id = useParam("id"), asks = useGrow((s) => s.asks), listings = useListings(), a = asks.find((x) => x.id === (id ?? "MR-09"));
+  const id = useParam("id"), asks = useGrow((s) => s.asks), listings = useListings(), a = asks.find((x) => x.id === id);
   if (!a) return <Page back={{ to: "/grow/marketing", label: "Requests" }} title="Request"><Empty mood="lost" title="We can’t find that request" actions={<Btn to="/grow/marketing">See all requests</Btn>}>It may have been sent from another of your businesses.</Empty></Page>;
   const l = listings.find((x) => x.id === a.listing), yes = a.state === "approved" || a.state === "scheduled";
   return (
-    <Ready what="this request" area="LISTING">
+    <Ready what="this request" area="LISTING" level="EDIT">
       <Page back={{ to: "/grow/marketing", label: "Requests" }} title={a.title} intro={`${WHERE[a.where].name}, for ${l ? titleOf(l) : "a listing you removed"}.`} actions={<Status tone={SAY[a.state].tone}>{SAY[a.state].name}</Status>}>
         <Split aside={
           <Group title="Where it’s got to"><Timeline items={[{ title: "Sent", note: longDay(a.sent), state: "done" }, ...(a.state === "declined" ? [{ title: "Not this time", note: "Read why, then try again.", state: "done" as const }] : [{ title: "Editors decide", note: yes ? "They said yes" : "We’ll email you and tell you here.", state: yes ? ("done" as const) : ("now" as const) }, { title: "Date picked", note: a.goes ? longDay(a.goes) : undefined, state: a.goes ? ("done" as const) : a.state === "approved" ? ("now" as const) : undefined }, { title: "Published", state: a.goes ? ("now" as const) : undefined }])]} /></Group>

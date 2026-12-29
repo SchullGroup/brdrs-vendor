@@ -2,17 +2,15 @@
 
 import type { ReactNode } from "react";
 import { Banknote, CircleAlert, MessageCircle, Store, Undo2 } from "lucide-react";
-import { useAnswers } from "@/components/bookings/answers";
-import { guests } from "@/components/bookings/status";
+import { bookingHref, guests } from "@/components/bookings/status";
 import { Group } from "@/components/parts";
 import { openTo } from "@/features/selling/listings/Overview";
 import { titleOf, useListings } from "@/features/selling/listings/store";
 import { useChats } from "@/features/selling/messages/store";
-import { useDisputes, useFixed } from "@/features/selling/payments/data";
 import { Avatar, Btn, Empty, RowLink } from "@/kit/kit";
-import { useCan, useMe } from "@/lib/api/me";
+import { useCan } from "@/lib/api/me";
 import type { Overview } from "@/lib/api/overview";
-import { useCases, usePayouts } from "@/lib/api/payments";
+import { cameBack, useCases, usePayouts } from "@/lib/api/payments";
 import { formatLongDate, formatMoney } from "@/lib/format";
 
 type Row = { key: string; to: string; icon: ReactNode; title: string; note: string };
@@ -25,26 +23,13 @@ const Glyph = ({ of: Icon, bad }: { of: typeof Store; bad?: boolean }) => (
 
 const listed = (names: string[]) => (names.length > 2 ? `${names[0]}, ${names[1]} and ${names.length - 2} more` : names.join(" and "));
 
-/* Messages, disputes and listings have no API yet: their pages run on samples that belong to Hotel Marbella (v-1).
-   TODO(backend): ask for these per business and drop the check. */
-const SAMPLE_VENDOR = "v-1";
-
+/* Messages and listings have no API yet, so they come from samples kept for each business. TODO(backend) */
 function usePortalRows(): Row[] {
-  const sample = useMe().vendor.id === SAMPLE_VENDOR;
   const can = useCan();
   const chats = useChats().filter((c) => c.unread && !c.archived);
-  const disputes = useDisputes().filter((d) => d.state === "answer");
   const listings = useListings().filter((l) => l.status === "changes");
-  if (!sample) return [];
   return [
-    ...(can("PAYMENTS") ? disputes : []).map((d) => ({
-      key: d.id,
-      to: `/payments/dispute?id=${d.id}`,
-      icon: <Glyph of={CircleAlert} bad />,
-      title: `${d.guest} disputed ${formatMoney(d.amount)}`,
-      note: `${d.reason}. Answer by ${formatLongDate(d.due)}.`,
-    })),
-    ...(chats.length
+    ...(can("BOOKINGS") && chats.length
       ? [{
           key: "messages",
           to: chats.length === 1 ? `/messages?with=${chats[0].ref}` : "/messages",
@@ -66,30 +51,38 @@ function usePortalRows(): Row[] {
 /** Everything that stops until the vendor does something, worst first. */
 export function NeedsDecision({ items }: { items: Overview["needsDecision"] }) {
   const can = useCan();
-  const answers = useAnswers();
   const rest = usePortalRows();
-  const fixed = useFixed();
-  const failed = usePayouts(1, 10).data?.payouts.filter((p) => p.status === "FAILED") ?? [];
-  const refunds = useCases({ filter: "open", page: 1, limit: 50 }).data?.cases.filter((c) => c.kind === "REFUND") ?? [];
-  const requests = items.filter((r) => answers.waiting(r.reference));
+  // Front desk can't see money, so don't ask for it.
+  const money = can("PAYMENTS");
+  const failed = cameBack(usePayouts(1, 20, money).data);
+  const cases = useCases({ filter: "open", page: 1, limit: 50 }, money).data?.cases ?? [];
+  const refunds = cases.filter((c) => c.kind === "REFUND");
+  const disputes = cases.filter((c) => c.status === "RESPONSE_DUE");
 
   const rows: Row[] = [
-    ...(can("PAYMENTS") && !fixed ? failed : []).map((p) => ({
+    ...(failed ? [failed] : []).map((p) => ({
       key: p.id,
-      to: "/payments/fix",
+      to: can("PAYMENTS", "EDIT") ? "/payments/fix" : "/payments/payouts",
       icon: <Glyph of={Banknote} bad />,
       title: `${formatMoney(p.netAmount, p.currency)} came back from your bank`,
-      note: `Payout ${p.reference}. Check the account it goes to and we’ll send it again.`,
+      note: `Payout ${p.reference}. ${can("PAYMENTS", "EDIT") ? "Check the account it goes to and we’ll send it again." : "The business owner can fix the account it goes to."}`,
     })),
-    ...requests.map((r) => ({
+    ...disputes.map((c) => ({
+      key: c.id,
+      to: `/payments/dispute?id=${c.id}`,
+      icon: <Glyph of={CircleAlert} bad />,
+      title: `${c.guestName} disputed ${formatMoney(c.amount, c.currency)}`,
+      note: `${c.reason}.${c.respondBy ? ` Answer by ${formatLongDate(c.respondBy)}.` : ""}`,
+    })),
+    ...items.map((r) => ({
       key: r.id,
-      to: answers.href(r),
+      to: bookingHref({ ...r, status: "REQUESTED" }),
       icon: <Avatar name={r.guestName} />,
       title: `${r.guestName} wants to book`,
       note: `${formatLongDate(r.date)} at ${r.startTime}. ${guests(r.partySize)}${r.type === "GROUP" ? ", as a group" : ""}.`,
     })),
     ...rest,
-    ...(can("PAYMENTS") ? refunds : []).map((c) => ({
+    ...refunds.map((c) => ({
       key: c.id,
       to: `/payments/refunds?id=${c.id}`,
       icon: <Glyph of={Undo2} />,
@@ -108,7 +101,7 @@ export function NeedsDecision({ items }: { items: Overview["needsDecision"] }) {
     );
   }
   return (
-    <Group title={`${rows.length} ${rows.length === 1 ? "thing is" : "things are"} waiting for you`} action={requests.length > 0 && <Btn small kind="soft" to="/bookings/requests">All requests</Btn>}>
+    <Group title={`${rows.length} ${rows.length === 1 ? "thing is" : "things are"} waiting for you`} action={items.length > 0 && <Btn small kind="soft" to="/bookings/requests">All requests</Btn>}>
       <div className="k-card flush [&>.k-row-link:first-child]:shadow-none">
         {rows.map((r) => <RowLink key={r.key} to={r.to} icon={r.icon} title={r.title} note={r.note} />)}
       </div>

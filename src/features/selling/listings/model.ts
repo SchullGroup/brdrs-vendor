@@ -1,4 +1,4 @@
-import { countryOf } from "../lib";
+import { countryOf, TODAY } from "../lib";
 
 export type Kind = "stay" | "experience" | "restaurant" | "shop" | "transport";
 export type ListingStatus = "live" | "draft" | "checking" | "changes" | "paused";
@@ -7,7 +7,7 @@ export type PolicyId = "flexible" | "moderate" | "firm" | "none";
 export interface Photo { id: string; /** An address, or "pic:name" for a sample photo. */ src: string; /** Width of the original, to warn about small ones. */ width: number }
 export interface Room { id: string; name: string; count: number; bed: string; beds: number; guests: number; size: number; bath: string; price: number }
 export interface Stop { id: string; name: string; note: string; minutes: number }
-export interface Price { id: string; name: string; note: string; price: number; /** Tickets on sale, for events. */ count: number }
+export interface Price { id: string; name: string; note: string; price: number; /** Under-fours, or a free night. */ free?: boolean; /** Tickets on sale, for events. */ count: number }
 export interface Dish { id: string; name: string; section: string; note: string; price: number }
 export interface TableSize { id: string; name: string; seats: number; count: number }
 export interface Sitting { id: string; name: string; from: string; to: string; minutes: number }
@@ -19,6 +19,8 @@ export interface ChangeRequest { id: string; step: string; title: string; note: 
 
 export interface Listing {
   id: string;
+  /** The business that sells it. */
+  vendor: string;
   kind: Kind;
   status: ListingStatus;
   /** Hotel, Tour, Event, Cuisine… depends on the kind. */
@@ -103,8 +105,8 @@ export interface Listing {
   rideNote: string;
 }
 
-export const blank = (id: string, kind: Kind, today: string): Listing => ({
-  id, kind, status: "draft", sub: "", name: "", about: "", country: "Nigeria", city: "Lagos", area: "", address: "", at: null, photos: [], video: "", policy: "", amenities: [],
+export const blank = (id: string, kind: Kind, today: string, vendor: string): Listing => ({
+  id, vendor, kind, status: "draft", sub: "", name: "", about: "", country: "Nigeria", city: "Lagos", area: "", address: "", at: null, photos: [], video: "", policy: "", amenities: [],
   step: STEPS[kind][0].id, seen: [], savedOn: today, sentOn: "", changes: [], pausedUntil: "",
   rooms: [], languages: ["English"], checkIn: "14:00", checkOut: "11:00", children: true, pets: false, parties: false, smoking: false, houseNote: "", nonRefundable: 0, weekly: 0, weekend: 0, seasons: [],
   openFrom: today, openMonths: 12, minNights: 1, noticeDays: 1, payout: "", taxName: "", taxId: "", invoiceEmail: "", documents: {}, terms: false,
@@ -130,11 +132,13 @@ interface KindWords {
 }
 export const KINDS: Record<Kind, KindWords> = {
   stay: { name: "Stay", a: "a place to stay", subs: ["Hotel", "Apartment", "Villa", "Guesthouse", "Short-let"], subLabel: "Property type", choose: "Choose your room", per: "a night", book: "Book it", unit: ["room", "rooms"], guest: ["guest", "guests"], minPhotos: 5 },
-  experience: { name: "Experience or event", a: "an experience or event", subs: ["Tour", "Class", "Day trip", "Event"], subLabel: "Category", choose: "Choose your ticket", per: "a person", book: "Get tickets", unit: ["place", "places"], guest: ["guest", "guests"], minPhotos: 3 },
+  experience: { name: "Experience or event", a: "an experience or event", subs: ["Tour", "Class", "Day trip", "Beauty and wellness", "Event"], subLabel: "Category", choose: "Choose your ticket", per: "a person", book: "Get tickets", unit: ["place", "places"], guest: ["guest", "guests"], minPhotos: 3 },
   restaurant: { name: "Restaurant", a: "a restaurant", subs: ["Nigerian", "Pan-African", "Caribbean", "Seafood", "Grill", "Café"], subLabel: "Food", choose: "On the menu", per: "", book: "Book a table", unit: ["table", "tables"], guest: ["diner", "diners"], minPhotos: 3 },
   shop: { name: "Shop", a: "a shop", subs: ["Fashion", "Art and craft", "Food and drink", "Carnival wear", "Beauty"], subLabel: "What you sell", choose: "In the shop", per: "", book: "Add to basket", unit: ["order", "orders"], guest: ["customer", "customers"], minPhotos: 3 },
   transport: { name: "Transport", a: "a transport service", subs: ["Airport pickup", "Car and driver", "Car hire", "Boat"], subLabel: "Kind of ride", choose: "Choose your ride", per: "a ride", book: "Book a ride", unit: ["vehicle", "vehicles"], guest: ["passenger", "passengers"], minPhotos: 2 },
 };
+/** Hair, make-up, massage and spas: people pick a treatment, not an age group. */
+export const isTreat = (l: Listing) => l.kind === "experience" && l.sub === "Beauty and wellness";
 export const isEvent = (l: Listing) => l.kind === "experience" && l.sub === "Event";
 export const kindName = (l: Listing) => l.sub || KINDS[l.kind].name;
 export const placeOf = (l: Listing) => [l.area, l.city].filter(Boolean).join(", ");
@@ -148,8 +152,10 @@ export const STATUS: Record<ListingStatus, { name: string; tone: "good" | "warn"
   paused: { name: "Paused", tone: "info" },
 };
 
-/** The lowest price a traveller could pay, for "From ₦…". */
+/** The price behind "From ₦…": the lowest one, or an experience's first age band, so a child's price never stands in for the adult one. */
 export function fromPrice(l: Listing) {
+  const band = l.kind === "experience" && !isEvent(l) ? l.prices.find((p) => p.price > 0) : undefined;
+  if (band) return band.price;
   const all = { stay: l.rooms.map((r) => r.price), experience: l.prices.map((p) => p.price), restaurant: l.menu.map((d) => d.price), shop: l.products.map((p) => p.price), transport: l.routes.map((r) => r.price) }[l.kind].filter((n) => n > 0);
   return all.length ? Math.min(...all) : null;
 }
@@ -193,8 +199,8 @@ export const STEPS: Record<Kind, Step[]> = {
     { id: "plan", name: "Itinerary", check: (l) => need([!l.stops.length, "Add at least one stop."]) },
     { id: "meet", name: "Meeting point", check: (l) => need([l.meet === "point" && !l.at, "Put the meeting point on the map."], [l.meet === "point" && !l.address.trim(), "Add the meeting point’s address."], [l.meet === "pickup" && !l.zones.length, "Add at least one pickup area."]) },
     { id: "included", name: "What’s included", check: (l) => need([!l.included.length, "List at least one thing that’s included."]) },
-    { id: "prices", name: "Prices", check: (l) => (l.prices.length ? priceless(l.prices) : ["Add at least one price."]) },
-    { id: "schedule", name: "Schedule", check: (l) => isEvent(l) ? need([!l.date, "Choose the date."]) : need([!l.times.length, "Add at least one start time."], [!l.days.length, "Pick the days you run it."], [!l.capacity, "Say how many people can join."]) },
+    { id: "prices", name: "Prices", check: (l) => (l.prices.length ? priceless(l.prices.filter((p) => !p.free)) : ["Add at least one price."]) },
+    { id: "schedule", name: "Schedule", check: (l) => isEvent(l) ? need([!l.date, "Choose the date."], [l.status === "draft" && !!l.date && l.date < TODAY, "That date has gone. Choose one that’s still to come."]) : need([!l.times.length, "Add at least one start time."], [!l.days.length, "Pick the days you run it."], [!l.capacity, "Say how many people can join."]) },
     { id: "policy", name: "Cancellation", check: (l) => need([!l.policy, "Choose a cancellation policy."]) },
     { id: "photos", name: "Photos and video", check: photosStep },
     { id: "review", name: "Preview and send", check: () => [] },

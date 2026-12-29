@@ -5,12 +5,12 @@ import { flushSync } from "react-dom";
 import { Banknote, Smartphone } from "lucide-react";
 import { control, Field, inputClass, Select } from "@/components/listing/form-controls";
 import { Failed, Group, Loaded, Split } from "@/components/parts";
-import { useFixed } from "@/features/selling/payments/data";
 import { Btn, Confirm, Notice, Page, PickOne, Sheet, Status } from "@/kit/kit";
 import { toast } from "@/kit/toast";
 import { errorMessage } from "@/lib/api/client";
 import { useMe } from "@/lib/api/me";
 import {
+  cameBack,
   nextPayoutDate,
   useAccountName,
   useBanks,
@@ -27,6 +27,8 @@ import {
 } from "@/lib/api/payments";
 import { formatFullDate, formatMoney } from "@/lib/format";
 import { banks, walletProviders } from "@/store/vendor-store";
+import { tooSoon } from "@/lib/tooSoon";
+import { FixPayout } from "./fix-payout";
 
 const schedules: { id: PayoutSchedule; title: string }[] = [
   { id: "DAILY", title: "Every day" },
@@ -56,13 +58,12 @@ function focusFirstError(form: HTMLFormElement | null) {
 export function PayoutSettings() {
   const settings = usePayoutSettings();
   const [editing, setEditing] = useState<Currency | null>(null);
-  const fixed = useFixed();
-  const failed = usePayouts(1, 20).data?.payouts.find((p) => p.status === "FAILED");
+  const failed = cameBack(usePayouts(1, 20).data);
 
   return (
     <Page back={{ to: "/payments/payouts", label: "Payouts" }} title="Payout settings" intro="Where we send your money, and how often.">
-      {failed && !fixed && (
-        <Notice tone="bad" title={`Payout ${failed.reference} came back`} actions={<Btn small kind="white" to="/payments/fix">Fix payout details</Btn>}>
+      {failed && (
+        <Notice tone="bad" title={`Payout ${failed.reference} came back`} actions={<FixPayout small />}>
           Your bank sent {formatMoney(failed.netAmount, failed.currency)} back to us. Check the account before the next one goes out.
         </Notice>
       )}
@@ -110,7 +111,7 @@ function Schedule({ settings }: { settings: Settings }) {
         className="k-form"
         onSubmit={(e) => {
           e.preventDefault();
-          save.mutate(schedule, { onSuccess: () => setSaved(true) });
+          if (!tooSoon()) save.mutate(schedule, { onSuccess: () => setSaved(true) });
         }}
       >
         <PickOne label="How often" value={schedule.schedule} onPick={(id) => change({ schedule: id })} items={schedules} />

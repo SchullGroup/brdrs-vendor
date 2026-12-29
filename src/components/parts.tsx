@@ -61,12 +61,12 @@ export function Pager({ page, totalPages, onPage, label }: { page: number; total
 /** A filter with too many choices for a row of pills. */
 export const PillSelect = ({ label, children, ...rest }: { label: string } & SelectHTMLAttributes<HTMLSelectElement>) => (
   <span className="relative inline-flex">
-    <select aria-label={label} className="k-pill max-w-full appearance-none pr-11" {...rest}>{children}</select>
+    <select aria-label={label} className="k-pill max-w-full appearance-none pr-11 pointer-coarse:text-base!" {...rest}>{children}</select>
     <ChevronDown aria-hidden className="pointer-events-none absolute top-1/2 right-4 size-4 -translate-y-1/2 text-(--soft)" />
   </span>
 );
 
-const stepButton = "grid size-11 cursor-pointer place-items-center rounded-full transition-transform active:scale-[.94] disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-3 focus-visible:outline-(--ink) [@media(hover:hover)]:hover:bg-(--raise)";
+const stepButton = "grid size-11 shrink-0 cursor-pointer place-items-center rounded-full transition-transform active:scale-[.94] disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-3 focus-visible:outline-(--ink) [@media(hover:hover)]:hover:bg-(--raise)";
 
 /** Moves through days, weeks or months. The label says where you are. */
 export const Stepper = ({ children, back, on, backLabel, onLabel, disabled }: { children: ReactNode; back: () => void; on: () => void; backLabel: string; onLabel: string; disabled?: boolean }) => (

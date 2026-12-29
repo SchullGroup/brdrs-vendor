@@ -5,11 +5,12 @@ import { useSearchParams } from "next/navigation";
 import { useBusinessWords } from "@/components/business-words";
 import { control, Field, inputClass, Select } from "@/components/listing/form-controls";
 import { Failed, Group, Split } from "@/components/parts";
+import { DeclineSheet } from "@/features/selling/bookings/Requests";
 import { Btn, Card, Confirm, Empty, Lines, Notice, Page, Status, Table } from "@/kit/kit";
-import { useAcceptBooking, useDeclineBooking, type BookingDetail } from "@/lib/api/bookings";
+import { useAcceptBooking, type BookingDetail } from "@/lib/api/bookings";
 import { useMe } from "@/lib/api/me";
 import { formatLongDate, formatMoney } from "@/lib/format";
-import { AllocationEditor, MarkOutcome } from "./booking-actions";
+import { AllocationEditor, CancelBooking, MarkOutcome } from "./booking-actions";
 import { BookingHead, contactName, LoadBooking, Payment, ProposalSummary } from "./booking-details";
 import { bookingHref, firstName, guests } from "./status";
 
@@ -41,7 +42,6 @@ function GroupBookingView({ booking, group }: { booking: BookingDetail; group: N
   const words = useBusinessWords();
   const restaurant = useMe().vendor.type === "RESTAURANT";
   const accept = useAcceptBooking(booking.id);
-  const decline = useDeclineBooking(booking.id);
   const { allocation } = group;
   const { availability, allowedActions } = booking.decision;
 
@@ -49,11 +49,12 @@ function GroupBookingView({ booking, group }: { booking: BookingDetail; group: N
   const [area, setArea] = useState(() => allocation.assignedArea ?? (restaurant ? diningAreas[0] : ""));
   const [kitchenNote, setKitchenNote] = useState(() => booking.specialRequests.kitchenNote ?? "");
   const [seatsError, setSeatsError] = useState("");
-  const [confirmingDecline, setConfirmingDecline] = useState(false);
+  const [declining, setDeclining] = useState(false);
+  const [sure, setSure] = useState(false);
 
   const pending = allowedActions.includes("ACCEPT");
-  const decided = accept.isSuccess || decline.isSuccess;
-  const busy = accept.isPending || decline.isPending;
+  const decided = !pending && ["DECLINED", "CANCELLED"].includes(booking.status);
+  const full = pending && !!availability && !availability.available;
   const organiser = firstName(contactName(booking));
   const areas = !area || diningAreas.includes(area) ? diningAreas : [area, ...diningAreas];
 
@@ -72,8 +73,8 @@ function GroupBookingView({ booking, group }: { booking: BookingDetail; group: N
 
   const answer = decided ? (
     <div role="status">
-      <Notice tone={accept.isSuccess ? "good" : "info"} title={accept.isSuccess ? `${organiser}’s group is booked in` : "Group booking declined"}>
-        We’ve told {organiser} by email and in the app.
+      <Notice title={booking.status === "CANCELLED" ? "This booking was cancelled" : "You declined this group"}>
+        We’ve told {organiser} by email and in the app. {booking.payment.status === "REFUNDED" ? "They get everything back." : "They weren’t charged."}
       </Notice>
     </div>
   ) : (
@@ -86,15 +87,17 @@ function GroupBookingView({ booking, group }: { booking: BookingDetail; group: N
         )}
         {booking.pendingReschedule && <ProposalSummary booking={booking} proposal={booking.pendingReschedule} />}
         <div className="grid gap-2.5">
-          {pending && <Btn wide busy={accept.isPending} disabled={busy} onClick={handleAccept}>Accept group</Btn>}
+          {pending && !full && <Btn wide busy={accept.isPending} onClick={handleAccept}>Accept group</Btn>}
           {allowedActions.includes("RESCHEDULE") && (
-            <Btn wide kind="soft" to={`/bookings/reschedule?id=${booking.id}`}>
+            <Btn wide kind={full ? "fill" : "soft"} to={`/bookings/reschedule?id=${booking.id}`}>
               {booking.pendingReschedule ? "Change what you offered" : `Offer ${booking.stay ? "other dates" : "another time"}`}
             </Btn>
           )}
-          {allowedActions.includes("DECLINE") && <Btn wide kind="ghost" disabled={busy} onClick={() => setConfirmingDecline(true)}>Decline</Btn>}
+          {full && <Btn wide kind="soft" onClick={() => setSure(true)}>Accept anyway</Btn>}
+          {allowedActions.includes("DECLINE") && <Btn wide kind="ghost" onClick={() => setDeclining(true)}>Decline</Btn>}
+          {allowedActions.includes("CANCEL") && <CancelBooking booking={booking} />}
         </div>
-        <div className="mt-4 empty:hidden"><Failed error={accept.error ?? decline.error} fallback="We couldn’t save your decision. Try again." /></div>
+        <div className="mt-4 empty:hidden"><Failed error={accept.error} fallback="We couldn’t save your decision. Try again." /></div>
         {pending && <p className="mt-5 text-[15px] leading-relaxed text-(--soft)">We tell {organiser} by email and in the app, and they tell the group.</p>}
         <MarkOutcome booking={booking} />
       </Card>
@@ -200,16 +203,19 @@ function GroupBookingView({ booking, group }: { booking: BookingDetail; group: N
         </Group>
       </Split>
 
+      <DeclineSheet booking={booking} open={declining} onClose={() => setDeclining(false)} />
       <Confirm
-        open={confirmingDecline}
-        onClose={() => setConfirmingDecline(false)}
-        title="Decline this group?"
-        action="Decline group"
-        danger
-        busy={decline.isPending}
-        onConfirm={() => decline.mutate({}, { onSettled: () => setConfirmingDecline(false) })}
+        open={sure}
+        onClose={() => setSure(false)}
+        title={`Take ${guests(booking.partySize)} without the space?`}
+        action="Accept anyway"
+        busy={accept.isPending}
+        onConfirm={() => {
+          setSure(false);
+          handleAccept();
+        }}
       >
-        We release the hold on {organiser}’s payment and tell them. If the date is the problem, offer another one instead.
+        {availability?.message} Only accept if you’ve made room some other way.
       </Confirm>
     </BookingHead>
   );

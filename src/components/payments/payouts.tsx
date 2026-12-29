@@ -4,10 +4,10 @@ import { useState } from "react";
 import { Download } from "lucide-react";
 import { at } from "@/components/bookings/status";
 import { Failed, Group, Loaded, Pager, Split, bankOf } from "@/components/parts";
-import { useFixed } from "@/features/selling/payments/data";
 import { Btn, Empty, Lines, Notice, Page, Sheet, Status, Table, Timeline, type Tone } from "@/kit/kit";
 import { useMe } from "@/lib/api/me";
 import {
+  cameBack,
   useDownloadStatement,
   usePayout,
   usePayouts,
@@ -18,6 +18,7 @@ import {
 } from "@/lib/api/payments";
 import { formatDateRange, formatLongDate, formatMoney } from "@/lib/format";
 import { payoutStatusLabel } from "@/lib/labels";
+import { FixPayout } from "./fix-payout";
 
 const pageSize = 20;
 const payoutTone: Record<PayoutStatus, Tone> = { PENDING: "warn", PROCESSING: "info", COMPLETED: "good", FAILED: "bad" };
@@ -29,18 +30,17 @@ export function Payouts() {
   const list = usePayouts(page, pageSize);
   const [open, setOpen] = useState<Row | null>(null);
   const statement = useDownloadStatement();
-  const fixed = useFixed();
 
   return (
     <Page title="Payouts" intro="The money we send to your bank, and the bookings inside it." actions={<Btn kind="soft" to="/payments/payout-settings">Payout settings</Btn>}>
       <Loaded query={list} what="your payouts">
         {(data) => {
           const { pending, processing, lastCompleted } = data.summary;
-          const failed = fixed ? undefined : data.payouts.find((p) => p.status === "FAILED");
+          const failed = cameBack(data);
           return (
             <>
               {failed && (
-                <Notice tone="bad" title={`${formatMoney(failed.netAmount, failed.currency)} came back from your bank`} actions={<Btn small kind="white" to="/payments/fix">Fix payout details</Btn>}>
+                <Notice tone="bad" title={`${formatMoney(failed.netAmount, failed.currency)} came back from your bank`} actions={<FixPayout small />}>
                   Payout {failed.reference}. The money is safe with us. Check the account it goes to and we’ll send it again.
                 </Notice>
               )}
@@ -68,7 +68,7 @@ export function Payouts() {
                       empty={<Empty mood="waiting" title="No payouts yet">Your first one appears here once a guest has been and gone.</Empty>}
                       columns={[
                         { head: "Payout", cell: (p) => <><b>{p.reference}</b><small>{formatDateRange(p.periodStart, p.periodEnd)}</small></> },
-                        { head: "Status", cell: (p) => <Status tone={payoutTone[p.status]}>{payoutStatusLabel[p.status]}</Status> },
+                        { head: "Status", cell: (p) => <Status tone={p.sentAgainIn ? "plain" : payoutTone[p.status]}>{p.sentAgainIn ? `Sent again in ${p.sentAgainIn}` : payoutStatusLabel[p.status]}</Status> },
                         { head: "Amount", end: true, cell: (p) => <b>{formatMoney(p.netAmount, p.currency)}</b> },
                       ]}
                     />
@@ -93,7 +93,7 @@ export function Payouts() {
                 <Download aria-hidden />
                 Download CSV
               </Btn>
-              {open.status === "FAILED" && !fixed && <Btn kind="soft" to="/payments/fix">Fix payout details</Btn>}
+              {open.status === "FAILED" && !open.sentAgainIn && <FixPayout kind="soft" />}
             </>
           )
         }

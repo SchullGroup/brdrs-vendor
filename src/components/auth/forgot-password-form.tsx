@@ -10,7 +10,7 @@ import { fieldClass, inputClass } from "./login-form";
 
 const MIN_LENGTH = 8; // the backend's rule
 const primaryClass = "mt-8 h-12 w-full rounded-md bg-brand font-semibold text-white hover:bg-brand/90 disabled:opacity-60";
-const linkClass = "text-[15px] font-semibold text-brand hover:underline disabled:opacity-60";
+const linkClass = "-my-3 py-3 text-[15px] font-semibold text-brand hover:underline disabled:opacity-60";
 
 // The backend's "Invalid or expired OTP" and "Invalid email or OTP" (no such account) both mean the code didn't work.
 function resetError(error: unknown) {
@@ -114,7 +114,7 @@ export function ForgotPasswordForm() {
           <h1>Reset your password</h1>
           <p className="mt-2 text-muted">Enter the email you sign in with. We&apos;ll email you a 6-digit code.</p>
 
-          <form className="mt-8" onSubmit={sendCode}>
+          <form key="email" className="mt-8" onSubmit={sendCode}>
             <label htmlFor="email" className="text-sm font-medium">
               Business email
             </label>
@@ -147,7 +147,8 @@ export function ForgotPasswordForm() {
             6-digit code. The code lasts 10 minutes.
           </p>
 
-          <form className="mt-8" onSubmit={reset}>
+          {/* Its own key, or React reuses the email field for the code and the address stays in it. */}
+          <form key="code" className="mt-8" onSubmit={reset}>
             <label htmlFor="code" className="text-sm font-medium">
               Code
             </label>

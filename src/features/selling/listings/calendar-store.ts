@@ -1,24 +1,42 @@
 "use client";
+import { useMemo } from "react";
 import { create } from "zustand";
-import { addDays, TODAY, uid, weekday } from "../lib";
+import { useAvailability, useBookedDays } from "@/lib/api/availability";
+import { useBookings } from "@/lib/api/bookings";
+import { useCurrentBranch } from "@/lib/api/me";
+import { tidy, addDays, TODAY, uid, weekday } from "../lib";
 import { fromPrice, isEvent, KINDS, type Listing } from "./model";
 
 export interface Feed { id: string; from: string; link: string; state: "on" | "checking" | "failed"; checked: string }
-export interface Clash { id: string; room: string; from: string; to: string; ref: string; guest: string; other: string }
+export interface Clash { id: string; room: string; from: string; to: string; ref: string; /** Its id in the bookings API. */ booking: string; guest: string; other: string }
 /** What the vendor has changed on single days. */
-export interface DayEdit { closed?: string; price?: number; left?: number }
+export interface DayEdit { /** Opened on a day it doesn't usually run. */ open?: boolean; /** Closed for everything the business sells, in Availability. */ shared?: boolean; /** Booked so far, from the bookings API. */ booked?: number; closed?: string; price?: number; left?: number }
 interface State { feeds: Record<string, Feed[]>; clashes: Record<string, Clash[]>; days: Record<string, Record<string, DayEdit>> }
 
 /* TODO(backend): calendar links, clashes and day changes. Guests and dates are placeholders. */
 const useStore = create<State>()(() => ({
   feeds: { marbella: [{ id: "f1", from: "Airbnb", link: "https://example.com/calendar/one.ics", state: "on", checked: "today at 08:10" }, { id: "f2", from: "Booking.com", link: "https://example.com/calendar/two.ics", state: "failed", checked: "Sat 26 Dec at 21:40" }] },
-  clashes: { marbella: [{ id: "c1", room: "Corner suite", from: "2027-01-09", to: "2027-01-11", ref: "HM-2091", guest: "Simone A.", other: "Airbnb" }] },
-  days: { marbella: { "2027-01-18": { closed: "Repairs" }, "2027-01-19": { closed: "Repairs" }, "2027-01-20": { closed: "Repairs" } } },
+  clashes: { marbella: [{ id: "c1", room: "Corner suite", from: "2027-01-09", to: "2027-01-11", ref: "HM-2091", booking: "bk-2091", guest: "Simone A.", other: "Airbnb" }] },
+  days: {},
 }));
 const NO_FEEDS: Feed[] = [], NO_CLASH: Clash[] = [], NO_DAYS: Record<string, DayEdit> = {};
 export const useFeeds = (id: string) => useStore((s) => s.feeds[id] ?? NO_FEEDS);
-export const useClashes = (id: string) => useStore((s) => s.clashes[id] ?? NO_CLASH);
-export const useDayEdits = (id: string) => useStore((s) => s.days[id] ?? NO_DAYS);
+/** Nights booked twice. One whose BRDRS booking has since been cancelled is already sorted. */
+export function useClashes(id: string) {
+  const all = useStore((s) => s.clashes[id] ?? NO_CLASH), bookings = useBookings(all.map((c) => c.booking));
+  return all.filter((_, i) => bookings[i]?.status !== "CANCELLED");
+}
+/** Single days changed on this listing, on top of dates closed for the whole business in Availability. */
+export function useDayEdits(id: string) {
+  const own = useStore((s) => s.days[id] ?? NO_DAYS), blocks = useAvailability(useCurrentBranch()?.id).data?.blocks, booked = useBookedDays().data?.[id];
+  return useMemo(() => {
+    const days: Record<string, DayEdit> = {};
+    for (const b of blocks ?? []) if (!b.startTime && !b.offeringId && b.toDate >= TODAY) for (let d = b.fromDate; d <= b.toDate; d = addDays(d, 1)) days[d] = { closed: b.reason || "Closed", shared: true };
+    const all: Record<string, DayEdit> = { ...own, ...days };
+    for (const d in booked) all[d] = { ...all[d], booked: booked[d] };
+    return all;
+  }, [own, blocks, booked]);
+}
 
 const putFeeds = (id: string, change: (feeds: Feed[]) => Feed[]) => useStore.setState((s) => ({ feeds: { ...s.feeds, [id]: change(s.feeds[id] ?? []) } }));
 /** Reads a calendar link. TODO(backend): the server fetches it; here a link with "broken" in it fails, so the ending can be seen. */
@@ -34,12 +52,15 @@ export function addFeed(id: string, from: string, link: string) {
 export const removeFeed = (id: string, feed: string) => putFeeds(id, (all) => all.filter((f) => f.id !== feed));
 export const clearClash = (id: string, clash: string) => useStore.setState((s) => ({ clashes: { ...s.clashes, [id]: (s.clashes[id] ?? []).filter((c) => c.id !== clash) } }));
 
-export function editDays(id: string, from: string, to: string, change: DayEdit | null) {
+/** Changes a run of days, and hands back a way to put them exactly as they were. */
+export function editDays(id: string, from: string, to: string, change: DayEdit) {
+  const before = useStore.getState().days[id];
   useStore.setState((s) => {
     const days = { ...s.days[id] };
-    for (let d = from; d <= to; d = addDays(d, 1)) { if (change) days[d] = { ...days[d], ...change }; else delete days[d]; }
+    for (let d = from; d <= to; d = addDays(d, 1)) days[d] = { ...days[d], ...change };
     return { days: { ...s.days, [id]: days } };
   });
+  return () => useStore.setState((s) => ({ days: { ...s.days, [id]: before ?? {} } }));
 }
 
 /* ---------- One day, worked out from the listing's own rules ---------- */
@@ -53,13 +74,13 @@ export const unitsOf = (l: Listing) => ({
 
 export function dayOf(l: Listing, iso: string, edits: Record<string, DayEdit>): Day {
   const edit = edits[iso] ?? {}, base = fromPrice(l) ?? 0, wd = weekday(iso), season = l.seasons.find((s) => s.on && iso >= s.from && iso <= s.to);
-  const runs = l.kind !== "experience" ? true : isEvent(l) ? iso === l.date : l.days.includes(wd);
+  const usual = l.kind !== "experience" ? true : isEvent(l) ? iso === l.date : l.days.includes(wd), runs = usual || !!edit.open;
   const total = edit.left ?? unitsOf(l), past = iso < TODAY, soon = Math.max(0, 1 - (Date.parse(iso) - Date.parse(TODAY)) / 864e5 / 70);
-  const booked = past || edit.closed || !runs ? 0 : Math.min(total, Math.round(total * Math.min(1, steady(l.id + iso) * 0.6 + (wd >= 4 ? 0.35 : 0.1)) * soon));
+  const booked = past || edit.closed || !usual ? 0 : Math.min(total, edit.booked ?? Math.round(total * Math.min(1, steady(l.id + iso) * 0.6 + (wd >= 4 ? 0.35 : 0.1)) * soon));
   const change = season ? season.change : wd === 4 || wd === 5 ? l.weekend : 0;
   return {
     iso, past, open: !past && runs && !edit.closed, why: edit.closed ?? (runs ? "" : "Not running"), total, booked, season: season?.name ?? "",
-    price: edit.price ?? Math.round((base * (1 + change / 100)) / 500) * 500, changed: edit.price !== undefined || edit.left !== undefined,
+    price: edit.price ?? tidy(base * (1 + change / 100)), changed: edit.price !== undefined || edit.left !== undefined,
   };
 }
 export const unit = (l: Listing, n: number) => KINDS[l.kind].unit[n === 1 ? 0 : 1];

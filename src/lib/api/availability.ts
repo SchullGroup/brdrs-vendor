@@ -94,6 +94,12 @@ export function useRoomNight(branchId: string | undefined, date: string) {
   });
 }
 
+// How much of each listing is booked on each day: rooms for a stay, people for a trip. Keyed by listing, then "YYYY-MM-DD".
+// TODO(backend): not in the real API yet. Without it the calendar still opens, with sample numbers.
+export function useBookedDays() {
+  return useQuery({ queryKey: ["availability", "booked"], queryFn: () => api.get<Record<string, Record<string, number>>>("/vendor/listings/booked"), retry: false });
+}
+
 // Capacity and blocks also feed the booking decision and reschedule checks.
 function useInvalidateAvailability() {
   const queryClient = useQueryClient();

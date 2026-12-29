@@ -59,7 +59,7 @@ function Start({ onLoad, first }: { onLoad: (s: Sheet) => void; first: string | 
           <div><Btn kind="soft" onClick={() => { downloadCsv("brdrs-listings-template.csv", TEMPLATE[0], TEMPLATE.slice(1)); toast("Template downloaded"); }}><Download aria-hidden />Download the template</Btn></div></section>
         <section className="grid content-start gap-5"><h2 className="k-h2">Add yours</h2>{wrong && <Notice tone="bad" title={wrong.title} alert>{wrong.fix}</Notice>}
           <Drop label="Choose your spreadsheet" hint="Saved as a CSV file" accept=".csv,text/csv,.xlsx,.xls" onFiles={(f) => void take(f[0])} />
-          <p className="j-cap mt-0!">Only looking around? <button type="button" className="k-link cursor-pointer" onClick={() => onLoad(SAMPLE)}>Use a practice spreadsheet</button></p></section>
+          <p className="j-cap mt-0!">Only looking around? <button type="button" className="k-link -my-3 cursor-pointer py-3" onClick={() => onLoad(SAMPLE)}>Use a practice spreadsheet</button></p></section>
       </div>
       <p className="border-t border-(--line) pt-7 text-lg">Got a menu, a price list or a pile of photos instead? <KitLink to="/join/import?step=help" className="k-link">Send them to us and we&apos;ll type it up</KitLink></p>
     </>

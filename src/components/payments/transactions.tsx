@@ -10,6 +10,7 @@ import { useCurrentBranch, useMe } from "@/lib/api/me";
 import {
   currencies,
   useExportTransactions,
+  useHomeCurrency,
   useReceipt,
   useTransaction,
   useTransactions,
@@ -20,6 +21,7 @@ import {
 } from "@/lib/api/payments";
 import { saveFile } from "@/lib/csv";
 import { formatDateRange, formatLongDate, formatMoney } from "@/lib/format";
+import { FixPayout } from "./fix-payout";
 
 const pageSize = 20;
 const statuses = Object.keys(paymentStatusLabel) as PaymentStatus[];
@@ -50,7 +52,7 @@ export function Transactions() {
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
   const [period, setPeriod] = useState(7);
-  const [currency, setCurrency] = useState<Currency>("NGN");
+  const [picked, setCurrency] = useState<Currency | null>(null), home = useHomeCurrency(), currency = picked ?? home ?? "NGN";
   const [status, setStatus] = useState<PaymentStatus | "all">("all");
   const [open, setOpen] = useState<Transaction | null>(null);
   const exportCsv = useExportTransactions();
@@ -216,7 +218,7 @@ function TransactionDetails({ t }: { t: TransactionDetail }) {
             Receipt
           </Btn>
         )}
-        {t.payout?.status === "FAILED" && <Btn kind="soft" to="/payments/fix">Fix payout details</Btn>}
+        {t.payout?.status === "FAILED" && <FixPayout kind="soft" />}
       </div>
     </div>
   );

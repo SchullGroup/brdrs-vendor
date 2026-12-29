@@ -79,9 +79,11 @@ export function EditCmsItem() {
 
   if (id === "" || (item.error instanceof ApiError && [400, 404].includes(item.error.status))) {
     return (
-      <Empty mood="lost" title="We can’t find that entry" actions={<Btn to="/listing/cms">See your guide entries</Btn>}>
-        It may have been deleted, or the link is old.
-      </Empty>
+      <Page back={{ to: "/listing/cms", label: "City guides" }} title="Guide entry">
+        <Empty mood="lost" title="We can’t find that entry" actions={<Btn to="/listing/cms">See your guide entries</Btn>}>
+          It may have been deleted, or the link is old.
+        </Empty>
+      </Page>
     );
   }
   return (

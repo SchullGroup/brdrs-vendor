@@ -1,7 +1,8 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- photos come from any host */
 /* Parts the selling pages share, built on the portal kit. */
-import { useId, useLayoutEffect, useRef, useState, type ComponentProps, type InputHTMLAttributes, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps, type FocusEvent, type InputHTMLAttributes, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { Check, Copy, Minus, Pencil, Plus, Trash2, X } from "lucide-react";
 import { Btn, Confirm as KitConfirm, Empty, Field, Loading, Notice, Sheet as KitSheet } from "@/kit/kit";
 import { toast } from "@/kit/toast";
@@ -67,10 +68,19 @@ export function Words({ label, hint, items, onChange, placeholder, ideas = [], t
   const [text, setText] = useState("");
   const add = (word: string) => { const w = word.trim(); if (w && !items.includes(w)) onChange(type === "time" ? [...items, w].sort() : [...items, w]); setText(""); };
   const left = ideas.filter((i) => !items.includes(i));
+  // Something typed but not added still counts: it goes in as the next button is pressed, or when the field is left.
+  const latest = useRef(add);
+  useEffect(() => { latest.current = add; });
+  const keep = (e: FocusEvent<HTMLInputElement>) => {
+    const field = e.currentTarget, to = e.relatedTarget;
+    if (!field.value.trim()) return;
+    if (to instanceof HTMLButtonElement) to.addEventListener("click", () => flushSync(() => latest.current(field.value)), { once: true, capture: true });
+    else latest.current(field.value);
+  };
   return (
     <div className="sell-words">
       <div className="sell-add">
-        <Field label={label} hint={hint} type={type} value={text} placeholder={placeholder} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(text); } }} />
+        <Field label={label} hint={hint} type={type} value={text} placeholder={placeholder} onChange={(e) => setText(e.target.value)} onBlur={keep} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(text); } }} />
         <Btn kind="soft" onClick={() => add(text)} disabled={!text.trim()}>Add</Btn>
       </div>
       {items.length > 0 && <ul>{items.map((i) => <li key={i}>{i}<button type="button" aria-label={`Remove ${i}`} onClick={() => onChange(items.filter((x) => x !== i))}><X aria-hidden /></button></li>)}</ul>}
@@ -109,8 +119,8 @@ export function ItemList<T extends { id: string }>({ items, onChange, noun, make
           </li>
         );
       })}</ul>}
-      <Btn kind={items.length ? "soft" : "fill"} onClick={() => setOpen({ ...make(), id: uid() } as T)}><Plus aria-hidden className="size-5" />Add {/^[aeiou]/i.test(noun) ? "an" : "a"} {noun}</Btn>
-      <Sheet open={!!open} onClose={close} title={isNew ? `Add ${/^[aeiou]/i.test(noun) ? "an" : "a"} ${noun}` : `Edit ${noun}`} actions={<><Btn onClick={save}>{isNew ? `Add ${noun}` : "Save changes"}</Btn><Btn kind="soft" onClick={close}>Cancel</Btn></>}>
+      <Btn kind={items.length ? "soft" : "fill"} onClick={() => setOpen({ ...make(), id: uid() } as T)}><Plus aria-hidden className="size-5" />Add {/^(?!uni)[aeiou]/i.test(noun) ? "an" : "a"} {noun}</Btn>
+      <Sheet open={!!open} onClose={close} title={isNew ? `Add ${/^(?!uni)[aeiou]/i.test(noun) ? "an" : "a"} ${noun}` : `Edit ${noun}`} actions={<><Btn onClick={save}>{isNew ? `Add ${noun}` : "Save changes"}</Btn><Btn kind="soft" onClick={close}>Cancel</Btn></>}>
         {open && <div className="k-form">{fields(open, (change) => setOpen({ ...open, ...change }))}{tried && wrong && <Notice tone="bad" title={wrong} alert />}</div>}
       </Sheet>
     </div>

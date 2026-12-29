@@ -18,6 +18,8 @@ export function useFreshPage(key: string) {
     if (shown.current === key) return;
     shown.current = key;
     scrollTo(0, 0);
+    // Leave the cursor alone if the new step has put it in a field, such as the box for a code.
+    if (document.activeElement?.closest("main :is(input, textarea, select)")) return;
     // Next keeps the last few pages in the document, hidden, so find the heading that shows.
     [...document.querySelectorAll<HTMLElement>("main h1")].find((h) => h.getClientRects().length)?.focus({ preventScroll: true });
   }, [key]);

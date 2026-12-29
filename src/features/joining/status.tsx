@@ -6,9 +6,14 @@ import { Btn, Lines, Notice, RowLink, Status, Table, TextArea, Timeline } from "
 import { KitLink } from "@/kit/link";
 import { Mascot } from "@/kit/Mascot";
 import { toast } from "@/kit/toast";
-import { useMe } from "@/lib/api/me";
+import { addDays } from "@/features/selling/lib";
+import { useAcrossBookings, useAcrossPayouts } from "@/lib/api/across";
+import { useCan, useMe } from "@/lib/api/me";
+import { cameBack } from "@/lib/api/payments";
+import { formatMoney } from "@/lib/format";
+import { useOpenBusiness } from "./all";
 import { findBusiness, LOOK, SAMPLES, setStanding, useBusinesses, type Business, type Standing } from "./businesses";
-import { CONTACT, countryOf, day, money, PAPERS } from "./data";
+import { CONTACT, countryOf, day, PAPERS } from "./data";
 import { DocRow, readable } from "./documents";
 import type { Doc, Problems } from "./draft";
 import { Photo, useFreshPage } from "./parts";
@@ -75,7 +80,7 @@ function ActionNeeded({ b, move }: Props) {
         <section className="grid gap-4">
           <div className="flex items-center gap-3"><h2 className="k-h2">The name on your registration</h2>{saved && <Status tone="good">Answered</Status>}</div>
           <Said>Your certificate says &ldquo;Sample Hospitality Ltd&rdquo; and your page says &ldquo;{b.name}&rdquo;. How are they connected?</Said>
-          {saved ? <p className="leading-relaxed">{link} <button type="button" className="k-link ml-2 cursor-pointer" onClick={() => setSaved(false)}>Change</button></p>
+          {saved ? <p className="leading-relaxed">{link} <button type="button" className="k-link -my-3 ml-2 cursor-pointer py-3" onClick={() => setSaved(false)}>Change</button></p>
             : <form className="k-form" onSubmit={(e) => { e.preventDefault(); if (link.trim().length > 9) setSaved(true); }}><TextArea label="Your answer" hint="One line is plenty: “It's our company name, and we trade as …”" value={link} onChange={(e) => setLink(e.target.value)} /><div><Btn type="submit" kind="soft" disabled={link.trim().length < 10}>Save my answer</Btn></div></form>}
         </section>
         <div className="flex flex-wrap items-center gap-4"><Btn onClick={resend} busy={busy} disabled={fixed < 2}>{busy ? "Sending" : "Send it again"}</Btn><span className="k-soft" aria-live="polite">{fixed === 2 ? "Both fixed." : `${fixed} of 2 fixed`}</span></div>
@@ -94,16 +99,21 @@ function Approved({ b }: Props) {
       <section><h2 className="j-h2 mb-6">Getting the first booking</h2><ul className="j-effects j-tips">
         <li><b>Open your dates</b><p>Guests can only book days you&apos;ve opened. Start with the next three months, and any Carnival or December dates you can take.</p><Btn kind="soft" small to="/bookings/availability">Open my dates</Btn></li>
         <li><b>Tell people you know</b><p>Send your link to past guests and ask them to come back. They&apos;ll book the same way everyone else does.</p><Btn kind="soft" small onClick={share}>Copy my link</Btn></li>
-        <li><b>Answer the first message</b><p>Say hello, answer the question and offer a date. Save the reply, because you&apos;ll need it again.</p><Btn kind="soft" small to="/bookings/policies">Write a reply</Btn></li>
+        <li><b>Answer the first message</b><p>Say hello, answer the question and offer a date. Save the reply, because you&apos;ll need it again.</p><Btn kind="soft" small to="/messages/replies">Write a reply</Btn></li>
       </ul></section>
     </div>
   );
 }
+/** Its payouts, if this person belongs to it. A business only added here has none yet. */
+const usePayoutsOf = (b: Business) => { const mine = useMe().memberships.some((m) => m.vendorId === b.id), can = useCan()("PAYMENTS"); return useAcrossPayouts(mine && can ? [b.id] : []).each[0]?.data; };
+const useCameBack = (b: Business) => cameBack(usePayoutsOf(b));
 /** The page once the excitement is over: everything BRDRS holds on this business. */
 function InOrder({ b }: Props) {
+  const back = useCameBack(b), open = useOpenBusiness();
   return (
     <div className="j-split">
-      <div className="grid gap-9"><Title b={b} standing="live" title="Everything's in order">{b.name} is live and BRDRS needs nothing from you.</Title>
+      <div className="grid gap-9"><Title b={b} standing="live" title={back ? "You're live, with one thing to fix" : "Everything's in order"}>{back ? "Guests can find and book you. The bank sent one payout back, and only you can put that right." : `${b.name} is live and BRDRS needs nothing from you.`}</Title>
+        {back && <Notice tone="bad" title={`${formatMoney(back.netAmount, back.currency)} came back`} actions={<Btn small kind="white" onClick={() => open(b.id, "/payments/fix")}>Fix the account</Btn>}>Check the bank details and it goes out again with the next payout.</Notice>}
         <Lines rows={[{ label: "Your ID", value: "Accepted" }, { label: "Business registration", value: "Accepted" }, { label: "Public liability insurance", value: "Until Thu 30 Sep 2027" }, { label: "Paid to", value: b.paid }, { label: "Agreement", value: "Signed" }]} />
         <div className="k-acts"><Btn kind="soft" to={`/businesses/manage?id=${b.id}`}>Manage this business</Btn><Btn kind="ghost" to="/listing/verification">See my documents</Btn></div>
       </div>
@@ -172,8 +182,8 @@ function AppealDeclined({ b }: Props) {
 }
 
 /* ---------- Paused: serious, so no Pim ---------- */
-const AFFECTED = [{ ref: "SK-2204", guest: "Ada O.", when: "2027-01-08", what: "Ocean room, 2 nights" }, { ref: "SK-2211", guest: "Marcus T.", when: "2027-01-15", what: "Garden room, 4 nights" }, { ref: "SK-2230", guest: "Efua and Kwame", when: "2027-01-22", what: "Two rooms, 3 nights" }];
 function Paused({ b, move }: Props) {
+  const { today, memberships } = useMe(), open = useOpenBusiness(), coming = useAcrossBookings(memberships.some((m) => m.vendorId === b.id) ? [b.id] : [], today, addDays(today, 90)).bookings.filter((x) => x.status === "CONFIRMED");
   const [doc, setDoc] = useState<Doc>(), [busy, setBusy] = useState(false);
   return (
     <div className="grid max-w-4xl gap-11">
@@ -182,7 +192,7 @@ function Paused({ b, move }: Props) {
       {/* TODO(copy): confirm with BRDRS what a pause does to bookings, guests and payouts. */}
       <section><h2 className="k-h2 mb-2">What this changes</h2><Effects rows={[["Your page", "Hidden. Nobody can find it or book it."], ["Bookings you have", "They still stand. Guests haven't been told anything yet."], ["Your money", "Payouts wait until this is sorted. Nothing is lost."], ["Your other businesses", "Not affected."]]} /></section>
       <section className="grid gap-4"><h2 className="k-h2">What sorts it out</h2><ul className="j-docs"><DocRow name={PAPERS.insurance.name} ask="Your new certificate, showing both dates." doc={doc} onDoc={setDoc} /></ul><div className="k-acts"><Btn disabled={!readable(doc)} busy={busy} onClick={() => { setBusy(true); setTimeout(() => move("paused-sent"), 900); }}>{busy ? "Sending" : "Send it to BRDRS"}</Btn><Btn kind="soft" href={CONTACT}>This is a mistake</Btn></div></section>
-      <section><h2 className="k-h2 mb-3">Bookings still to come</h2><div className="j-flat"><Table label="Bookings still to come" rows={AFFECTED} keyOf={(r) => r.ref} columns={[{ head: "Guest", cell: (r) => <b>{r.guest}</b> }, { head: "Arrives", cell: (r) => day(r.when) }, { head: "Booked", cell: (r) => r.what }, { head: "Contact", end: true, cell: () => <Btn kind="soft" small to="/messages">Message</Btn> }]} /></div></section>
+      {coming.length > 0 && <section><h2 className="k-h2 mb-3">Bookings still to come</h2><div className="j-flat"><Table label="Bookings still to come" rows={coming} keyOf={(r) => r.id} columns={[{ head: "Guest", cell: (r) => <b>{r.guestName}</b> }, { head: "Arrives", cell: (r) => day(r.date) }, { head: "Booking", cell: (r) => r.reference }, { head: "Contact", end: true, cell: (r) => <Btn kind="soft" small onClick={() => open(b.id, `/messages?with=${r.reference}&booking=${r.id}`)}>Message<span className="sr-only"> {r.guestName}</span></Btn> }]} /></div></section>}
     </div>
   );
 }
@@ -203,9 +213,9 @@ const Reinstated = ({ b }: Props) => (
 );
 
 /* ---------- Payout details ---------- */
-/* TODO(backend): the amount waiting and the bank's own reason. */
+/* TODO(backend): the bank's own reason. */
 function PayoutRejected({ b, move }: Props) {
-  const c = countryOf(b.country);
+  const c = countryOf(b.country), back = useCameBack(b);
   const [pay, setPay] = useState<PayDraft>({ country: b.country, method: "bank", bank: "", holder: "", last4: "" }), [tried, setTried] = useState(false), [busy, setBusy] = useState(false);
   const bad: Problems = { bank: pay.bank.trim() ? undefined : "Add the name of your bank.", holder: pay.holder.trim() ? undefined : "Add the name on the account.", last4: pay.last4 ? undefined : "Add the full account number." };
   if (c.route === "partner") return <PartnerMore b={b} move={move} email="" />;
@@ -218,7 +228,7 @@ function PayoutRejected({ b, move }: Props) {
         <DirectPayout pay={pay} bad={tried ? bad : {}} onChange={(p) => setPay((v) => ({ ...v, ...p }))} />
         <div><Btn type="submit" busy={busy}>{busy ? "Saving" : "Save new details"}</Btn></div>
       </form>
-      <aside className="grid gap-4"><h2 className="k-h2">Waiting for you</h2><p className="text-5xl font-extrabold tracking-[-.04em] tabular-nums">{money(412000, c.money)}</p><p className="k-soft leading-relaxed">From 3 bookings. It goes out with the next payout after we&apos;ve checked the new account.</p><div><Btn kind="soft" small to="/payments/payouts">See my payouts</Btn></div></aside>
+      <aside className="grid content-start gap-4"><h2 className="k-h2">Waiting for you</h2>{back && <p className="text-5xl font-extrabold tracking-[-.04em] tabular-nums">{formatMoney(back.netAmount, back.currency)}</p>}<p className="k-soft leading-relaxed">What&apos;s waiting goes out with the next payout after we&apos;ve checked the new account.</p><div><Btn kind="soft" small to="/payments/payouts">See my payouts</Btn></div></aside>
     </div>
   );
 }

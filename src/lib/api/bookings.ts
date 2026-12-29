@@ -1,6 +1,6 @@
 "use client";
 
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./client";
 
 // Shapes from BRDRS-BACKEND vendorBookingService. Dates are "YYYY-MM-DD", times "HH:mm" in the
@@ -27,6 +27,8 @@ export type BookingListItem = {
   // Hotel stays: `date` is the check-in and the times are the room type's check-in and check-out.
   stay: Stay | null;
   hasSpecialRequests: boolean;
+  imageUrl?: string | null; // TODO(backend): a photo of the room, table or trip they booked
+  offeredAnotherTime?: boolean; // TODO(backend): a requested booking with an open reschedule proposal
 };
 
 export type Stay = {
@@ -77,7 +79,7 @@ export type StayCheck = {
   message: string;
 };
 
-export type BookingAction = "ACCEPT" | "RESCHEDULE" | "DECLINE";
+export type BookingAction = "ACCEPT" | "RESCHEDULE" | "DECLINE" | "CANCEL"; // TODO(backend): CANCEL
 
 export type PendingReschedule = {
   id: string;
@@ -206,12 +208,18 @@ export function useBookingCalendar(branchId: string | undefined, weekStart: stri
   });
 }
 
+const bookingQuery = (id: string) => ({
+  queryKey: ["bookings", "detail", id],
+  queryFn: () => api.get<BookingDetail>(`/vendor/bookings/${id}`),
+});
+
 export function useBooking(id: string) {
-  return useQuery({
-    queryKey: ["bookings", "detail", id],
-    queryFn: () => api.get<BookingDetail>(`/vendor/bookings/${id}`),
-    enabled: id !== "",
-  });
+  return useQuery({ ...bookingQuery(id), enabled: id !== "" });
+}
+
+// Several at once, for a short list that needs each guest's note and amount.
+export function useBookings(ids: string[]) {
+  return useQueries({ queries: ids.map(bookingQuery) }).map((q) => q.data);
 }
 
 export function useRescheduleOptions(id: string, date: string, time: string | null) {
@@ -233,12 +241,13 @@ export function useStayRescheduleOptions(id: string, date: string, checkOut: str
   });
 }
 
-// A decision changes the booking, the lists, the calendar, the overview and the booking's payment.
+// A decision changes the booking, the lists, the calendar, what's free, the overview and the booking's payment.
 function useInvalidateBookings() {
   const queryClient = useQueryClient();
   return () =>
     Promise.all([
       queryClient.invalidateQueries({ queryKey: ["bookings"] }),
+      queryClient.invalidateQueries({ queryKey: ["availability"] }),
       queryClient.invalidateQueries({ queryKey: ["overview"] }),
       queryClient.invalidateQueries({ queryKey: ["payments"] }),
     ]);
@@ -261,6 +270,16 @@ export function useDeclineBooking(id: string) {
   return useMutation({
     mutationFn: (input: { reason?: string; message?: string }) =>
       api.post<BookingDetail>(`/vendor/bookings/${id}/decline`, input),
+    onSuccess: invalidate,
+  });
+}
+
+// Calls off a confirmed booking: the guest is told and gets everything back.
+// TODO(backend): POST /vendor/bookings/:id/cancel doesn't exist yet. Only the practice server answers it.
+export function useCancelBooking(id: string) {
+  const invalidate = useInvalidateBookings();
+  return useMutation({
+    mutationFn: (input: { reason: string; message: string }) => api.post<BookingDetail>(`/vendor/bookings/${id}/cancel`, input),
     onSuccess: invalidate,
   });
 }

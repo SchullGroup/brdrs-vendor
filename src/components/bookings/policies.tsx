@@ -10,7 +10,9 @@ import { useMe, type VendorMe } from "@/lib/api/me";
 import { usePolicies, useSavePolicies, type Channel, type Policies, type PoliciesInput } from "@/lib/api/policies";
 import { zoneLabel } from "./status";
 
-const hours = (n: number) => (n === 0 ? "Right up to arrival" : `${n} ${n === 1 ? "hour" : "hours"} before`);
+/** Three days or more reads better than 72 hours. */
+const span = (n: number) => (n >= 72 && n % 24 === 0 ? `${n / 24} days` : `${n} ${n === 1 ? "hour" : "hours"}`);
+const hours = (n: number) => (n === 0 ? "Right up to arrival" : `${span(n)} before`);
 const charge = (percent: number, of: string) => (percent === 0 ? "Nothing" : `${percent}% of ${of}`);
 // The backend's choices, plus the saved value if it isn't one of them.
 const choices = (options: number[], current: number) => [...new Set([...options, current])].sort((a, b) => a - b);
@@ -34,7 +36,8 @@ function policyText(p: PoliciesInput, type: VendorType) {
   if (type === "RESTAURANT")
     return `Cancel free of charge up to ${p.freeCancellationHours} hours before your reservation. ${later} We'll hold your table for ${p.noShowGraceMinutes} minutes.`;
   const wait = type === "HOTEL" ? `If you're running late, tell us. We wait ${p.noShowGraceMinutes} minutes past your arrival time before we count it as a no-show.` : `We'll wait ${p.noShowGraceMinutes} minutes for you at the start.`;
-  return `Cancel free of charge up to ${p.freeCancellationHours} hours before ${type === "HOTEL" ? "you arrive" : "your booking starts"}. ${later} ${wait}`;
+  const start = type === "HOTEL" ? "you arrive" : "your booking starts";
+  return `Cancel free of charge ${p.freeCancellationHours ? `up to ${span(p.freeCancellationHours)}` : "any time"} before ${start}. ${later} ${wait}`;
 }
 
 function toInput({ cancellation, group, confirmation, reminders }: Policies, type: VendorType): PoliciesInput {
@@ -200,7 +203,8 @@ function PoliciesForm({
       {errors.form && <p role="alert" className="mb-5 text-(--bad)">{errors.form}</p>}
       <div className="grid items-start gap-9 xl:grid-cols-2 xl:gap-11">
         <div className="grid min-w-0 gap-9">
-          <Group title="If someone cancels or doesn’t come">
+          {/* TODO(copy): BRDRS to confirm which wins when a listing also has one of the standard cancellation policies. */}
+          <Group title="If someone cancels or doesn’t come" note="For everything you sell, unless a listing has its own cancellation choice.">
             <div className="k-form">
               <div className="k-two">
                 <Choice id="free-cancellation" label="Free to cancel" value={v.freeCancellationHours} options={options.cancellationHours} say={hours} onChange={(freeCancellationHours) => change({ freeCancellationHours })} />

@@ -48,7 +48,7 @@ function FirstVisit() {
           <section className="j-band two even pt-0!">
             <div className="j-scene">
               <Photo src="/media/block-party.jpg" focus="50% 30%" sizes="(max-width: 900px) 100vw, 580px" eager />
-              <div className="j-note"><small>What a booking looks like</small><b>Ada wants to come</b><p>2 guests from London, Fri 8 Jan 2027</p></div>
+              <div className="j-note"><small>What a booking looks like</small><b>Ada wants to come</b><p>2 guests from London, next Friday</p></div>
             </div>
             <div className="grid content-center gap-5">
               <h2 className="j-h2">When someone wants to come, you&apos;ll know</h2>
@@ -60,7 +60,7 @@ function FirstVisit() {
             <div className="grid gap-5"><h2 className="j-h2">You might be on BRDRS already</h2><p className="j-lead">We list some places before their owners join. If one is yours, claim it and skip most of the typing.</p></div>
             <form onSubmit={find} className="flex max-w-3xl flex-wrap gap-3"><div className="j-bigfind min-w-0 flex-[1_1_320px]"><Search aria-hidden /><input type="search" aria-label="Your business name" placeholder="Your business name" value={q} onChange={(e) => setQ(e.target.value)} /></div><Btn kind="white" type="submit" className="sm:min-h-19! sm:px-8!">Look for it</Btn></form>
           </section>
-          <footer className="j-foot"><span>Been invited to bring a lot of listings? <KitLink to="/join/import" className="k-link">Import them from a spreadsheet</KitLink></span><a href={CONTACT} className="k-link">Ask us something first</a></footer>
+          <footer className="j-foot"><span>Been invited to bring a lot of listings? <KitLink to="/join/import" className="k-link">Import them from a spreadsheet</KitLink></span><a href={CONTACT} className="k-link -my-3 py-3">Ask us something first</a></footer>
         </div>
       </main>
     </>

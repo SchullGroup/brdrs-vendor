@@ -3,6 +3,8 @@ import type { ReactNode } from "react";
 import { Btn, Notice, Page, type Tone } from "@/kit/kit";
 import { usePathname } from "next/navigation";
 import { useMe } from "@/lib/api/me";
+import { useBreak } from "@/features/selling/settings/store";
+import { longDay } from "@/features/selling/lib";
 import { findBusiness, useBusinesses, type Standing } from "./businesses";
 
 /** What each state says across the top of the portal. Live businesses show nothing. */
@@ -30,7 +32,9 @@ export function Banner({ name, standing, id }: { name: string; standing: Standin
 
 /** For the portal layout: shows the open business's news on every page, except the page it links to. */
 export function AccountBanner() {
-  const me = useMe(), path = usePathname(), b = findBusiness(useBusinesses(), me.vendor.id);
+  const me = useMe(), path = usePathname(), b = findBusiness(useBusinesses(), me.vendor.id), off = useBreak(me.vendor.id);
+  // The owner's own pause. Not the same as BRDRS pausing the account.
+  if (off && !/^\/(status|businesses|settings\/close)/.test(path)) return <Notice tone="warn" title={off.state === "paused" ? `You’ve paused ${me.vendor.name}` : `${me.vendor.name} is closing`} actions={me.staff.role === "OWNER" && <Btn kind="soft" small to="/settings/close">{off.state === "paused" ? "Turn it back on" : "See what happens now"}</Btn>}>{off.state === "paused" ? `Travellers can’t find or book you${off.until ? ` until ${longDay(off.until)}` : ""}. Bookings you already have still go ahead.` : "Your listings are hidden. We’ll send anything we owe you first."}</Notice>;
   // Those pages already say it themselves.
   return b && !/^\/(status|businesses)/.test(path) ? <Banner name={b.name} standing={b.standing} id={b.id} /> : null;
 }

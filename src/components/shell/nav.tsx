@@ -24,6 +24,7 @@ function useLanding() {
   const can = useCan();
   return (href: string) => {
     if (href === "/payments") return can("PAYMENTS") ? "/payments/earnings" : null;
+    if (href === "/grow") return can("LISTING", "EDIT") ? href : null;
     if (href === "/insights") return can("PAYMENTS") ? href : null;
     if (href === "/settings") return can("ACCOUNT") ? href : "/settings/notifications";
     return href;

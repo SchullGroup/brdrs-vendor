@@ -4,8 +4,11 @@ import { useState } from "react";
 import { useBusinessWords } from "@/components/business-words";
 import { control, Field, inputClass } from "@/components/listing/form-controls";
 import { Failed, Tick } from "@/components/parts";
-import { Btn, Confirm, Loading, Sheet } from "@/kit/kit";
+import { Btn, Confirm, Lines, Loading, Notice, PickOne, Sheet, TextArea } from "@/kit/kit";
+import { useMe } from "@/lib/api/me";
+import { formatMoney } from "@/lib/format";
 import {
+  useCancelBooking,
   useMarkBooking,
   useRescheduleOptions,
   useUpdateAllocation,
@@ -13,19 +16,11 @@ import {
 } from "@/lib/api/bookings";
 import { firstName } from "./status";
 
-// "2026-10-09 19:30" for now in the vendor's time zone, to compare with a booking's date and start time.
-function nowIn(timeZone: string) {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-    timeZone,
-  }).formatToParts(new Date());
-  const p = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
-  return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`;
+// "2026-10-09 19:30" for now at the business, to compare with a booking's date and start time. The day is the
+// portal's own "today" (/vendor/me), so this never disagrees with the date in the top bar.
+export function nowIn(timeZone: string, today: string) {
+  const time = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone }).format(new Date());
+  return `${today} ${time}`;
 }
 
 /**
@@ -36,7 +31,7 @@ export function MarkOutcome({ booking }: { booking: BookingDetail }) {
   const mark = useMarkBooking(booking.id);
   const [confirmingNoShow, setConfirmingNoShow] = useState(false);
   const { date, startTime, timezone } = booking.reservation;
-  const [started] = useState(() => nowIn(timezone) >= `${date} ${startTime}`);
+  const { today } = useMe(), [started] = useState(() => nowIn(timezone, today) >= `${date} ${startTime}`);
 
   if (booking.status !== "CONFIRMED" || !started) return null;
   const name = firstName(booking.guestName);
@@ -68,11 +63,77 @@ export function MarkOutcome({ booking }: { booking: BookingDetail }) {
   );
 }
 
+const CANCEL_REASONS = [
+  { id: "double", title: "We’re double booked", say: "We’ve taken two bookings for the same time and can’t host you." },
+  { id: "closed", title: "We have to close", say: "We have to close on those dates." },
+  { id: "broken", title: "Something is broken", say: "Something has broken and we can’t fix it before you arrive." },
+  { id: "other", title: "Something else", say: "" },
+] as const;
+
+/**
+ * Calls off a booking that was already confirmed. It's the vendor's choice, not the guest's, so the guest
+ * gets everything back whatever the cancellation policy says.
+ */
+export function CancelBooking({ booking }: { booking: BookingDetail }) {
+  const cancel = useCancelBooking(booking.id);
+  const [open, setOpen] = useState(false);
+  const [why, setWhy] = useState<(typeof CANCEL_REASONS)[number]["id"] | null>(null);
+  const [text, setText] = useState("");
+  const name = firstName(booking.guestName);
+  const taken = booking.payment.status !== "AUTHORIZED";
+  const amount = formatMoney(booking.payment.amount, booking.payment.currency);
+  const reason = CANCEL_REASONS.find((r) => r.id === why);
+
+  return (
+    <>
+      <Btn wide kind="ghost" onClick={() => setOpen(true)}>Cancel this booking</Btn>
+      <Sheet
+        open={open}
+        onClose={() => setOpen(false)}
+        title={`Cancel ${name}’s booking`}
+        actions={
+          <>
+            <Btn kind="danger" busy={cancel.isPending} disabled={!reason || !text.trim()} onClick={() => reason && cancel.mutate({ reason: reason.title, message: text.trim() }, { onSuccess: () => setOpen(false) })}>
+              {taken ? `Cancel and refund ${amount}` : "Cancel booking"}
+            </Btn>
+            <Btn kind="soft" onClick={() => setOpen(false)}>Keep booking</Btn>
+          </>
+        }
+      >
+        <div className="k-form">
+          <Notice title={`Did ${name} ask to cancel?`}>
+            Then ask them to cancel it in their own trips. Your cancellation policy decides what they get back.
+          </Notice>
+          <PickOne
+            label="Why are you cancelling?"
+            value={why}
+            onPick={(id) => {
+              setWhy(id);
+              const say = CANCEL_REASONS.find((r) => r.id === id)?.say;
+              setText(say ? `I’m sorry, ${name}. ${say} You’ll get everything back.` : "");
+            }}
+            items={CANCEL_REASONS.map(({ id, title }) => ({ id, title }))}
+          />
+          {why && <TextArea label={`What ${name} will read`} value={text} onChange={(e) => setText(e.target.value)} error={text.trim() ? undefined : "Tell them why, in a sentence."} />}
+          <Lines
+            rows={[
+              { label: `${name} gets back`, value: taken ? `${amount}, all of it` : `${amount}, which was only on hold` },
+              { label: "You receive", value: formatMoney(0, booking.payment.currency) },
+            ]}
+          />
+          <p className="text-[15px] text-(--soft)">You can’t undo this. If the dates are the problem, offer {name} other ones first.</p>
+          <Failed error={cancel.error} fallback="We couldn’t cancel the booking. Try again." />
+        </div>
+      </Sheet>
+    </>
+  );
+}
+
 // Opens the tables, seats, area and staff note of a requested or confirmed booking.
-// Hotel stays have rooms, not tables.
+// Hotel stays have rooms and trips have places, not tables.
 export function AllocationEditor({ booking }: { booking: BookingDetail }) {
-  const [editing, setEditing] = useState(false);
-  if ((booking.status !== "REQUESTED" && booking.status !== "CONFIRMED") || booking.stay) return null;
+  const [editing, setEditing] = useState(false), { vendor } = useMe();
+  if (vendor.type === "TOUR" || (booking.status !== "REQUESTED" && booking.status !== "CONFIRMED") || booking.stay) return null;
 
   return (
     <>

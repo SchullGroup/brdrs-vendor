@@ -1,7 +1,6 @@
 import Link from "next/link";
 import type { BookingCalendar, BookingListItem } from "@/lib/api/bookings";
-import { useAnswers } from "./answers";
-import { guests, nights } from "./status";
+import { bookingHref, guests, nights } from "./status";
 
 const weekdayFormat = new Intl.DateTimeFormat("en-GB", { weekday: "short", timeZone: "UTC" });
 
@@ -12,14 +11,12 @@ function dayLabel(date: string) {
 
 /** Seven days side by side on wide screens, one under the other below that. */
 export function WeekCalendar({ days, bookings }: { days: BookingCalendar["days"]; bookings: BookingListItem[] }) {
-  const { settle, href } = useAnswers();
-  const live = bookings.map(settle).filter((b) => b.status !== "DECLINED" && b.status !== "CANCELLED");
 
   return (
     <ol className="k-card flush grid divide-y divide-(--line) overflow-hidden xl:grid-cols-7 xl:divide-x xl:divide-y-0">
       {days.map(({ date, isToday }) => {
         const { weekday, day } = dayLabel(date);
-        const entries = live.filter((b) => b.date === date); // The API sorts by date, then time.
+        const entries = bookings.filter((b) => b.date === date); // The API sorts by date, then time.
         return (
           <li key={date} className={`grid grid-cols-[62px_minmax(0,1fr)] gap-3 p-4 xl:min-h-64 xl:grid-cols-1 xl:content-start xl:gap-4 xl:p-3 ${isToday ? "bg-(--tint)" : ""}`}>
             <p className="xl:px-1.5 xl:pt-1.5">
@@ -33,7 +30,7 @@ export function WeekCalendar({ days, bookings }: { days: BookingCalendar["days"]
                 {entries.map((b) => (
                   <li key={b.id}>
                     <Link
-                      href={href(b)}
+                      href={bookingHref(b)}
                       className={`block rounded-(--r-sm) px-3 py-2.5 text-sm leading-snug transition-colors focus-visible:outline-3 focus-visible:outline-(--ink) ${
                         b.status === "REQUESTED" ? "bg-(--warn-bg)" : isToday ? "bg-(--surface)" : "bg-(--raise)"
                       }`}

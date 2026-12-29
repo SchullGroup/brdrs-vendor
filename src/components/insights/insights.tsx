@@ -55,7 +55,7 @@ const Quiet = () => (
 const big = "font-display text-[clamp(44px,6.4vw,76px)] leading-[0.95] font-extrabold tracking-[-0.055em] tabular-nums";
 
 function TrendsView({ data }: { data: Trends }) {
-  const { bookingVolume, revenue, peakDemand, timezone } = data;
+  const { bookingVolume, revenue, peakDemand, reach, timezone } = data;
   const { arrivals } = useBusinessWords();
   const insight = peakDemand.insight;
   const week = (start: string) => `Week of ${formatShortDate(start)}`;
@@ -82,6 +82,21 @@ function TrendsView({ data }: { data: Trends }) {
           </div>
         </section>
       </Split>
+
+      {reach && (
+        <Split
+          aside={
+            <Group title="Where they’re coming from" note="The country each guest who booked lives in.">
+              <BarList label="Bookings by country" items={reach.from.map((f) => ({ name: f.place, value: f.bookings }))} />
+            </Group>
+          }
+        >
+          <Group title="From looking to booking" note={bookingVolume.total > 0 ? `About 1 in ${Math.max(1, Math.round(reach.looked / bookingVolume.total))} people who looked went on to book.` : undefined}>
+            <BarList label="From looking to booking" items={[{ name: "Looked at your listings", value: reach.looked }, { name: "Checked dates", value: reach.checked }, { name: "Booked", value: bookingVolume.total }]} />
+            <div className="mt-5"><Btn kind="soft" to="/grow">See ideas to raise it</Btn></div>
+          </Group>
+        </Split>
+      )}
 
       <Split
         aside={

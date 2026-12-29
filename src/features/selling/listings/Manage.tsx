@@ -3,6 +3,7 @@ import { Check, ChevronRight, Circle } from "lucide-react";
 import { Btn, Lines, Notice } from "@/kit/kit";
 import { KitLink } from "@/kit/link";
 import { toast } from "@/kit/toast";
+import { useCan } from "@/lib/api/me";
 import { addDays, day, longDay, money, plural, TODAY } from "../lib";
 import { Group, Progress, Split } from "../ui";
 import { dayOf, unit, useDayEdits } from "./calendar-store";
@@ -34,20 +35,20 @@ function Soon({ l }: { l: Listing }) {
 }
 
 function Manage({ l }: { l: Listing }) {
-  const q = quality(l), done = q.filter((x) => x.done).length, from = fromPrice(l), code = codeOf(l);
+  const q = quality(l), done = q.filter((x) => x.done).length, from = fromPrice(l), code = codeOf(l), can = useCan()("LISTING", "EDIT");
   return (
     <ListingFrame l={l} page="manage">
       {l.status === "live" && l.sentOn && <Notice tone="warn" title="Your changes are being checked">Travellers still see the version from before. We’ll email you when the new one is live.</Notice>}
-      {l.status === "checking" && <Notice tone="warn" title="We’re checking this listing" actions={<Btn small kind="white" to={`/listings/setup?id=${l.id}`}>Keep editing</Btn>}>Sent {longDay(l.sentOn)}. We’ll email you when it’s live, or if anything needs changing. {/* TODO(copy): how long a check takes. */}</Notice>}
-      {l.status === "changes" && <Notice tone="bad" title="This listing needs changes" actions={<Btn small kind="white" to={`/listings/changes?id=${l.id}`}>See the changes</Btn>}>It goes live once they’re done and we’ve had another look.</Notice>}
-      {l.status === "paused" && <Notice title={l.pausedUntil ? `Paused until ${longDay(l.pausedUntil)}` : "Paused"} actions={<Btn small kind="white" onClick={() => { saveListing(l.id, { status: "live", pausedUntil: "" }); toast(`${l.name} is live again`); }}>Turn it back on</Btn>}>Travellers can’t see it or book it. Bookings you already have still stand.</Notice>}
+      {l.status === "checking" && <Notice tone="warn" title="We’re checking this listing" actions={can && <Btn small kind="white" to={`/listings/setup?id=${l.id}`}>Keep editing</Btn>}>Sent {longDay(l.sentOn)}. We’ll email you when it’s live, or if anything needs changing. {/* TODO(copy): how long a check takes. */}</Notice>}
+      {l.status === "changes" && <Notice tone="bad" title="This listing needs changes" actions={can && <Btn small kind="white" to={`/listings/changes?id=${l.id}`}>See the changes</Btn>}>It goes live once they’re done and we’ve had another look.</Notice>}
+      {l.status === "paused" && <Notice title={l.pausedUntil ? `Paused until ${longDay(l.pausedUntil)}` : "Paused"} actions={can && <Btn small kind="white" onClick={() => { saveListing(l.id, { status: "live", pausedUntil: "" }); toast(`${l.name} is live again`); }}>Turn it back on</Btn>}>Travellers can’t see it or book it. Bookings you already have still stand.</Notice>}
       <Split aside={
         <>
           <Group title="Quality" note={`${done} of ${q.length} done`}>
             <Progress done={done} of={q.length} label="Quality checks done" />
-            <ul className="sell-checks">{q.map((x) => <li key={x.id} data-done={x.done ? "" : undefined}>{x.done ? <><Check aria-hidden /><span><b>{x.title}</b></span></> : <KitLink to={`/listings/setup?id=${l.id}&step=${x.step}`}><Circle aria-hidden /><span><b>{x.title}</b><small>{x.note}</small></span><ChevronRight aria-hidden className="go" /></KitLink>}</li>)}</ul>
+            <ul className="sell-checks">{q.map((x) => <li key={x.id} data-done={x.done ? "" : undefined}>{x.done || !can ? <>{x.done ? <Check aria-hidden /> : <Circle aria-hidden />}<span><b>{x.title}</b>{!x.done && <small>{x.note}</small>}</span></> : <KitLink to={`/listings/setup?id=${l.id}&step=${x.step}`}><Circle aria-hidden /><span><b>{x.title}</b><small>{x.note}</small></span><ChevronRight aria-hidden className="go" /></KitLink>}</li>)}</ul>
           </Group>
-          {l.status !== "draft" && l.status !== "checking" && l.status !== "changes" && <Group title="Take a break"><p className="k-soft mb-4 leading-relaxed">Hide it for a while without losing reviews or photos.</p><Btn kind="soft" to={`/listings/pause?id=${l.id}`}>{l.status === "paused" ? "Change the pause" : "Pause this listing"}</Btn></Group>}
+          {can && l.status !== "draft" && l.status !== "checking" && l.status !== "changes" && <Group title="Take a break"><p className="k-soft mb-4 leading-relaxed">Hide it for a while without losing reviews or photos.</p><Btn kind="soft" to={`/listings/pause?id=${l.id}`}>{l.status === "paused" ? "Change the pause" : "Pause this listing"}</Btn></Group>}
         </>
       }>
         <Soon l={l} />
@@ -61,9 +62,9 @@ function Manage({ l }: { l: Listing }) {
             { label: "If someone cancels", value: policyOf(l.policy)?.name ?? "Not set" },
           ]} />
         </Group>
-        <Group title="Edit a part of it" note={l.status === "live" ? "Changes to a live listing are checked again before travellers see them." : undefined}>
+        {can && <Group title="Edit a part of it" note={l.status === "live" ? "Changes to a live listing are checked again before travellers see them." : undefined}>
           <div className="k-bar">{STEPS[l.kind].slice(0, -1).map((s) => <KitLink key={s.id} to={`/listings/setup?id=${l.id}&step=${s.id}`} className="k-pill">{s.name}</KitLink>)}</div>
-        </Group>
+        </Group>}
       </Split>
     </ListingFrame>
   );

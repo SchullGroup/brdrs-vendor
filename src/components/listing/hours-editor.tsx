@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Btn } from "@/kit/kit";
 import type { Day, OpeningHoursRow } from "@/lib/api/listing";
+import { useMe } from "@/lib/api/me";
 import { weekdayLabel, weekdayShortLabel } from "@/lib/labels";
 import { weekdays, type Branch, type Weekday } from "@/store/vendor-store";
 import { inputClass } from "./form-controls";
@@ -46,6 +47,7 @@ export function toRows(hours: Branch["hours"]): OpeningHoursRow[] {
   return [...rows.values()];
 }
 
+const LATE = "Closing has to be later than opening. If you close after midnight, put 23:59.";
 const time24 = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 export function validateHours(draft: HoursDraft): HoursErrors {
@@ -55,7 +57,7 @@ export function validateHours(draft: HoursDraft): HoursErrors {
     if (!open) continue;
     if (!time24.test(opensAt) || !time24.test(closesAt)) errors[d] = "Add both times.";
     // Same-day hours only for now (spec, open question 4). "HH:mm" strings compare in time order.
-    else if (closesAt <= opensAt) errors[d] = "Closing has to be later than opening.";
+    else if (closesAt <= opensAt) errors[d] = LATE;
   }
   if (weekdays.every((d) => !draft[d].open)) errors.all = "Open on at least one day a week.";
   return errors;
@@ -75,11 +77,13 @@ export function HoursEditor({
   errors: HoursErrors;
   onChange: (value: HoursDraft) => void;
 }) {
+  const { timezone } = useMe().vendor;
   const update = (day: Weekday, patch: Partial<HoursDraft[Weekday]>) =>
     onChange({ ...value, [day]: { ...value[day], ...patch } });
 
   return (
     <fieldset aria-labelledby={labelledBy} aria-describedby={errors.all ? `${id}-error` : undefined}>
+      <p className="mb-2 text-[15px] text-(--soft)">Every time is {timezone.split("/").pop()?.replaceAll("_", " ")} time.</p>
       <ul className="divide-y divide-(--line)">
         {weekdays.map((day) => {
           const { open, opensAt, closesAt } = value[day];
@@ -157,7 +161,7 @@ export function ApplyToDays<D extends string>({
   function apply() {
     if (days.length === 0) return setError("Pick some days first.");
     if (!time24.test(opensAt) || !time24.test(closesAt)) return setError("Add both times.");
-    if (closesAt <= opensAt) return setError("Closing has to be later than opening.");
+    if (closesAt <= opensAt) return setError(LATE);
     const picked = allDays.filter((d) => days.includes(d.key)); // in week order
     onApply(
       picked.map((d) => d.key),

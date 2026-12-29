@@ -91,7 +91,7 @@ const Head = ({ title, children }: { title: string; children?: ReactNode }) => <
 
 function Part({ step, draft, bad, change, missing, goTo, live }: { step: StepId; draft: Draft; bad: Problems; change: (c: Partial<Draft>) => void; missing: StepId[]; goTo: (s: StepId) => void; live: boolean }) {
   const t = typeOf(draft.type), c = countryOf(draft.country);
-  const text = (k: "name" | "line" | "address" | "city" | "link" | "person" | "phone" | "email" | "signed") => ({ value: draft[k], error: bad[k], onChange: (e: { target: { value: string } }) => change({ [k]: e.target.value }) });
+  const text = (k: "name" | "line" | "address" | "city" | "also" | "link" | "person" | "phone" | "email" | "signed") => ({ value: draft[k], error: bad[k], onChange: (e: { target: { value: string } }) => change({ [k]: e.target.value }) });
 
   if (step === "business") {
     const match = listed(draft.name);
@@ -103,6 +103,7 @@ function Part({ step, draft, bad, change, missing, goTo, live }: { step: StepId;
           {match && <Notice title={`Is this ${match.name} in ${match.area}?`} actions={<Btn kind="soft" small to={`/join/claim?id=${match.id}`}>Yes, claim it</Btn>}>It&apos;s already on BRDRS. Claim it and you can skip most of this.</Notice>}
           <Field label="What you do, in one line" placeholder={t.line} maxLength={90} {...text("line")} hint={draft.line.length > 60 ? `${90 - draft.line.length} characters left` : undefined} />
           <div className="k-two"><Field label="Street and area" autoComplete="street-address" {...text("address")} /><Field label="Town or city" autoComplete="address-level2" placeholder={c.city} {...text("city")} /></div>
+          <Field label="Anywhere else you work, if you do" placeholder="Abuja, Accra" hint="Other towns or cities, with a comma between them. Add each address once you’re approved." maxLength={200} {...text("also")} />
           <Field label="Website or social page, if you have one" type="url" inputMode="url" autoComplete="url" {...text("link")} />
         </div>
       </>
@@ -183,7 +184,7 @@ function Agreement({ draft, bad, change }: { draft: Draft; bad: Problems; change
 function Review({ draft, missing, goTo }: { draft: Draft; missing: StepId[]; goTo: (s: StepId) => void }) {
   const t = typeOf(draft.type), c = countryOf(draft.country), partner = c.route === "partner";
   const rows: { step: StepId; name: string; text: ReactNode }[] = [
-    { step: "business", name: "Your business", text: <>{draft.line}<br />{[draft.address, draft.city, c.name].filter(Boolean).join(", ")}{draft.link && <><br />{draft.link}</>}</> },
+    { step: "business", name: "Your business", text: <>{draft.line}<br />{[draft.address, draft.city, c.name].filter(Boolean).join(", ")}{draft.also.trim() && <><br />Also in {draft.also.trim()}</>}{draft.link && <><br />{draft.link}</>}</> },
     { step: "you", name: "You", text: <>{draft.person}<br />{draft.email}, {c.dial} {draft.phone}</> },
     { step: "payouts", name: "Getting paid", text: partner ? "Set up with our payment partner" : <>{draft.bank}, ending {draft.last4}<br />{draft.holder}</> },
     ...(partner ? [] : [{ step: "documents" as const, name: "Documents", text: papersFor(draft).map((id) => PAPERS[id].name).join(", ") }]),

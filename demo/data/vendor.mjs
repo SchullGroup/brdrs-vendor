@@ -42,7 +42,8 @@ const policy = (rest = {}) => ({
 });
 const AMENITIES = [["step_free_access", "Step-free access"], ["accessible_restroom", "Accessible toilet"], ["high_chairs", "High chairs"], ["outdoor_seating", "Outdoor seating"], ["wifi", "Wi-Fi"], ["parking", "Parking"]];
 const TAGS = [["family_friendly", "Family-friendly"], ["diaspora_owned", "Diaspora-owned"], ["vegetarian_options", "Vegetarian options"], ["halal_options", "Halal options"], ["local_cuisine", "Local cuisine"], ["live_music", "Live music"]];
-const NOTIFY = [["BOOKING_REQUESTS", "New booking requests"], ["GROUP_BOOKING_REQUESTS", "Group booking requests"], ["CANCELLATIONS", "Cancellations and changes"], ["PAYOUTS", "Payouts sent or returned"], ["REFUNDS_DISPUTES", "Refunds and disputes"], ["REVIEWS", "New reviews"], ["VERIFICATION", "Document checks"]];
+/* MESSAGES, ARRIVALS and STATEMENTS aren't in the real API yet. */
+const NOTIFY = [["BOOKING_REQUESTS", "New booking requests"], ["GROUP_BOOKING_REQUESTS", "Group booking requests"], ["CANCELLATIONS", "Cancellations and changes"], ["MESSAGES", "Messages from guests"], ["ARRIVALS", "Guests arriving tomorrow"], ["PAYOUTS", "Payouts sent or returned"], ["STATEMENTS", "Monthly statements"], ["REFUNDS_DISPUTES", "Refunds and disputes"], ["REVIEWS", "New reviews"], ["VERIFICATION", "Document checks"]];
 
 const make = (id, name, type, rest) => ({
   id, name, type, currency: "NGN", timezone: "Africa/Lagos", status: "ACTIVE", category: null, description: null, phone: "+234 000 000 0000", email: "hello@example.com",
@@ -84,7 +85,7 @@ const V = {
     papers: { "b-21": papers("d21", ...GOOD_PAPERS) },
     media: [photo("m-21", "coconuts", "The beach we stop at", true), photo("m-22", "hammock", "Free time after lunch"), photo("m-23", "beach-drums-poster", "Drummers on the sand")],
     offerings: [
-      offering("sunset", "TOUR_PACKAGE", "Sunset cruise", 45000, { capacity: 12, imageUrl: "/media/coconuts.jpg", description: "Two hours on the water with a cool box and a speaker.", availableDays: ["THU", "FRI", "SAT", "SUN"], details: { durationHours: 2, departureTimes: ["17:00"], meetingPoint: "The jetty gate", includes: "Boat, life jackets, one drink" } }),
+      offering("sunset", "TOUR_PACKAGE", "Sunset cruise", 45000, { capacity: 12, imageUrl: "/media/coconuts.jpg", description: "Two hours on the water with a cool box and a speaker.", availableDays: ["MON", "THU", "FRI", "SAT", "SUN"], details: { durationHours: 2, departureTimes: ["17:00"], meetingPoint: "The jetty gate", includes: "Boat, life jackets, one drink" } }),
       offering("island", "TOUR_PACKAGE", "Island day trip", 60000, { capacity: 12, imageUrl: "/media/hammock.jpg", description: "Boat across, a hammock with your name on it and grilled fish at two.", availableDays: ["FRI", "SAT", "SUN", "WED"], details: { durationHours: 6, departureTimes: ["09:30"], meetingPoint: "The jetty gate", includes: "Boat both ways, lunch, life jackets" } }),
       offering("sandbar", "TOUR_PACKAGE", "Sandbar swim", 38000, { capacity: 8, status: "DRAFT", showOnPublic: false, availableDays: ["SAT", "SUN"], details: { durationHours: 3, departureTimes: ["11:00", "14:30"], meetingPoint: "The jetty gate", includes: "Boat, life jackets" } }),
     ],
@@ -145,7 +146,7 @@ add(M, "HM-2094", "Kwame Osei", { kind: "stay", what: "lagoon", on: "2027-01-15"
 add(M, "HM-2097", "Amara Bright", { kind: "table", on: "2026-12-31", time: "20:30", people: 9, total: 180000, status: "REQUESTED", pay: "AUTHORIZED", asked: `${TODAY}T09:02:00Z`, notes: { dietary: "Two vegetarian, one nut allergy", occasionAndNotes: "Is the long table free? We’ll bring a cake." } });
 add(M, "HM-2099", "Dele Hart", { ...seat, on: "2027-01-08", people: 12, total: 540000, status: "REQUESTED", pay: "AUTHORIZED", asked: "2026-12-27T15:30:00Z", trip: "Dele’s birthday in Lagos", notes: { occasionAndNotes: "Birthday group. Can we sit together by the rail?" } });
 /* Booked and still to come */
-add(M, "HM-2091", "Simone A.", { kind: "stay", what: "suite", on: "2027-01-09", until: "2027-01-11", people: 3, total: 1020000, status: "CONFIRMED", pay: "AUTHORIZED", asked: "2026-12-19T13:00:00Z" });
+add(M, "HM-2091", "Simone A.", { kind: "stay", what: "suite", on: "2027-01-09", until: "2027-01-11", people: 3, total: 1020000, fee: 92000, status: "CONFIRMED", hold: "2027-01-13", asked: "2026-12-19T13:00:00Z" });
 add(M, "HM-2083", "Joel Baptiste", { kind: "stay", what: "lagoon", on: "2026-12-30", until: "2027-01-03", people: 2, total: 1320000, fee: 119000, status: "CONFIRMED", hold: "2027-01-05" });
 add(M, "HM-2088", "Leah Marchand", { kind: "stay", what: "classic", on: TODAY, until: "2026-12-30", people: 2, total: 495000, fee: 46500, status: "CONFIRMED", hold: "2027-01-01", notes: { occasionAndNotes: "Flight is 40 minutes late." } });
 add(M, "HM-2090", "Priya Nair", { kind: "stay", what: "suite", on: TODAY, until: "2026-12-31", time: "15:00", people: 3, total: 1530000, fee: 138000, status: "CONFIRMED", hold: "2027-01-02", notes: { accessibility: "Step-free route to the room", occasionAndNotes: "Leaving bags from 8am." } });
@@ -203,7 +204,7 @@ add(B, "BT-0409", "Ada Obi", { kind: "trip", what: "island", on: "2026-12-26", t
 add(B, "BT-0406", "Jerome Paul", { kind: "trip", what: "sunset", on: "2026-12-24", time: "17:00", people: 4, total: 180000, fee: 12900, payout: "PO-0312" });
 add(B, "BT-0398", "Keisha Brown", { kind: "trip", what: "island", on: "2026-12-18", time: "09:30", minutes: 360, people: 11, total: 660000, fee: 50000, payout: "PO-0303" });
 add(R, "MR-0088", "Ngozi Aneke", { kind: "stay", what: "flat", on: "2026-12-29", until: "2027-01-02", people: 2, total: 560, status: "REQUESTED", pay: "AUTHORIZED", asked: `${TODAY}T06:30:00Z`, notes: { occasionAndNotes: "Landing at 6am. Is an early check-in possible?" } });
-add(R, "MR-0091", "Lena Wolfe", { kind: "stay", what: "flat", on: "2027-01-10", until: "2027-01-16", people: 3, total: 840, status: "CONFIRMED", pay: "AUTHORIZED", asked: "2026-12-12T10:00:00Z" });
+add(R, "MR-0091", "Lena Wolfe", { kind: "stay", what: "flat", on: "2027-01-10", until: "2027-01-16", people: 3, total: 840, fee: 0, status: "CONFIRMED", hold: "2027-01-18", asked: "2026-12-12T10:00:00Z" });
 add(R, "MR-0083", "Callum Reid", { kind: "stay", what: "flat", on: "2026-12-10", until: "2026-12-18", people: 2, total: 1120, fee: 0, payout: "PO-0304" });
 
 const newest = (a, b) => b.on.localeCompare(a.on) || b.ref.localeCompare(a.ref);
@@ -211,7 +212,7 @@ const soonest = (a, b) => a.on.localeCompare(b.on) || a.startTime.localeCompare(
 const find = (v, id) => v.bookings.find((b) => b.id === id || b.ref === id);
 const LABEL = { REQUESTED: "Requested", CONFIRMED: "Confirmed", DECLINED: "Declined", CANCELLED: "Cancelled", COMPLETED: "Completed", NO_SHOW: "No-show" };
 const stayOf = (b) => b.kind !== "stay" ? null : { checkInDate: b.on, checkOutDate: b.until, nights: b.nights, roomOfferingId: b.what, roomType: b.item.name, rooms: 1 };
-const listed = (b) => ({ id: b.id, reference: b.ref, type: b.type, status: b.status, statusLabel: b.status === "REQUESTED" && b.type === "GROUP" ? "Group request" : LABEL[b.status], actionLabel: b.status === "REQUESTED" ? (b.type === "GROUP" ? "Review group" : "Review request") : "View booking", guestName: b.guest, date: b.on, startTime: b.startTime, endTime: b.endTime, partySize: b.people, branch: b.branch, groupTripId: b.trip ? `trip-${b.id}` : null, stay: stayOf(b), hasSpecialRequests: Object.values(b.notes).some(Boolean) });
+const listed = (b) => ({ id: b.id, reference: b.ref, type: b.type, status: b.status, statusLabel: b.status === "REQUESTED" && b.type === "GROUP" ? "Group request" : LABEL[b.status], actionLabel: b.status === "REQUESTED" ? (b.type === "GROUP" ? "Review group" : "Review request") : "View booking", guestName: b.guest, date: b.on, startTime: b.startTime, endTime: b.endTime, partySize: b.people, branch: b.branch, groupTripId: b.trip ? `trip-${b.id}` : null, stay: stayOf(b), imageUrl: b.item?.imageUrl ?? { table: "/media/supper.jpg", seat: "/media/rooftop-bar.jpg" }[b.kind] ?? null, offeredAnotherTime: !!b.proposal, hasSpecialRequests: Object.values(b.notes).some(Boolean) });
 
 /* Rooms free on a night: what's booked here, plus what came in from other calendars. */
 const elsewhere = { classic: 3, lagoon: 2, suite: 0 };
@@ -250,7 +251,7 @@ function detail(v, b) {
     reservation: { date: b.on, dateLabel: longDay(b.on), startTime: b.startTime, endTime: b.endTime, timezone: v.timezone, partySize: b.people, branch: b.branch, tableLabels: b.tables, reservedSeats: b.seats, assignedArea: b.area },
     specialRequests: { dietary: null, accessibility: null, occasionAndNotes: null, kitchenNote: null, ...b.notes },
     items: b.items, totalAmount: b.total, currency: b.currency,
-    decision: { availability: b.status === "REQUESTED" ? check(v, b) : null, allowedActions: b.status === "REQUESTED" ? ["ACCEPT", "RESCHEDULE", "DECLINE"] : b.status === "CONFIRMED" ? ["RESCHEDULE"] : [], note: "Accepting takes the payment and tells the guest straight away. Declining releases the hold.", declineReason: b.declineReason, decidedAt: b.decidedAt },
+    decision: { availability: b.status === "REQUESTED" ? check(v, b) : null, allowedActions: b.status === "REQUESTED" ? ["ACCEPT", "RESCHEDULE", "DECLINE"] : b.status === "CONFIRMED" ? (b.on >= TODAY ? ["RESCHEDULE", "CANCEL"] : []) : [], note: "Accepting takes the payment and tells the guest straight away. Declining releases the hold.", declineReason: b.declineReason, decidedAt: b.decidedAt },
     pendingReschedule: p, customerNotifications: { requestReceivedAt: b.asked, email: "Email delivered", confirmation: b.status === "REQUESTED" ? "Waiting for your answer" : ["DECLINED", "CANCELLED"].includes(b.status) ? LABEL[b.status] : "Sent", reminder: v.policy.reminderEnabled ? `${many(v.policy.reminderHoursBefore, "hour")} before arrival` : "Off" },
     payment: { status: b.pay, reference: b.pay ? `TX-${b.ref.slice(3)}` : null, amount: b.total, currency: b.currency, note: payNote[b.pay] ?? null },
     group: group ? {
@@ -261,6 +262,8 @@ function detail(v, b) {
 }
 
 /* ---------- Payments ---------- */
+/** "Lagoon room, 2 nights", "Table for 4", "12 Sunset seats", "Sunset cruise for 6" */
+const whatOf = (b) => (b.kind === "stay" ? `${b.item.name}, ${many(b.nights, "night")}` : b.kind === "table" ? `Table for ${b.people}` : b.kind === "seat" ? `${b.people} ${b.items[0].name}${b.people === 1 ? "" : "s"}` : `${b.item?.name ?? "Trip"} for ${b.people}`);
 const yours = (b) => b.total - (b.fee ?? 0) - b.back;
 const payDate = (b) => (b.pay === "AUTHORIZED" || b.pay === "VOIDED" ? b.asked.slice(0, 10) : b.on > TODAY ? b.asked.slice(0, 10) : b.on);
 const paid = (v) => v.bookings.filter((b) => b.pay);
@@ -274,11 +277,14 @@ function payoutsOf(v) {
     const key = b.payout ?? thursday(b.on);
     groups.set(key, [...(groups.get(key) ?? []), b]);
   }
+  // Once the account is fixed, the money that came back goes out again inside the next payout.
+  const cameBack = v.fixed ? groups.get("2026-12-24") : null;
+  if (cameBack) groups.set("2026-12-31", [...(groups.get("2026-12-31") ?? []), ...cameBack]);
   const fixed = { "PO-0312": ["2027-01-04", "PENDING"], "PO-0303": ["2026-12-21", "COMPLETED"], "PO-0304": ["2026-12-18", "COMPLETED"] };
   return [...groups].map(([key, list]) => {
-    const when = fixed[key]?.[0] ?? key, status = fixed[key]?.[1] ?? (v === M && key === "2026-12-24" && !v.fixed ? "FAILED" : key > TODAY ? "PENDING" : "COMPLETED");
+    const when = fixed[key]?.[0] ?? key, status = fixed[key]?.[1] ?? (v === M && key === "2026-12-24" ? "FAILED" : key > TODAY ? "PENDING" : "COMPLETED");
     const reference = fixed[key] ? key : `PO-${1033 - nightsIn(key, "2026-12-31") / 7}`;
-    return { id: reference.toLowerCase(), reference, when, status, list: list.sort(newest), from: plus(when, -9), to: plus(when, -3), net: total(list, yours) };
+    return { id: reference.toLowerCase(), reference, when, status, sentAgainIn: cameBack && status === "FAILED" ? "PO-1033" : null, list: [...list].sort(newest), from: plus(when, -9), to: plus(when, -3), net: total(list, yours) };
   }).sort((a, b) => b.when.localeCompare(a.when));
 }
 const accountLine = (v) => { const a = v.accounts[0]; return a ? `${a.bankName ?? a.mobileProvider} · ${a.accountHolder} · ending ${(a.accountNumberMasked ?? a.walletPhone).slice(-4)} · ${a.currency}` : null; };
@@ -307,16 +313,17 @@ M.cases = [
 ];
 const CASE_LABEL = { REQUESTED: "Refund requested", REFUNDED: "Refunded", DECLINED: "Refund declined", RESPONSE_DUE: "Needs your answer", UNDER_REVIEW: "With BRDRS", ACCEPTED: "Accepted", WON: "You won", LOST: "Refunded to the guest" };
 const isOpen = (c) => ["REQUESTED", "RESPONSE_DUE", "UNDER_REVIEW"].includes(c.status);
-const caseRow = (v, c) => { const b = find(v, c.ref); return { id: c.id, reference: c.reference, kind: c.kind, bookingId: b.id, bookingReference: b.ref, guestName: b.guest, amount: c.amount, currency: b.currency, reason: c.reason, status: c.status, statusLabel: CASE_LABEL[c.status], isOpen: isOpen(c), respondBy: c.respondBy }; };
+const caseRow = (v, c) => { const b = find(v, c.ref); return { id: c.id, reference: c.reference, kind: c.kind, bookingId: b.id, bookingReference: b.ref, guestName: b.guest, amount: c.amount, currency: b.currency, reason: c.reason, status: c.status, statusLabel: CASE_LABEL[c.status], isOpen: isOpen(c), respondBy: c.respondBy, openedAt: `${c.on}T10:00:00Z` }; };
 const caseDetail = (v, c) => {
   const b = find(v, c.ref), t = txn(b);
-  return { ...caseRow(v, c), booking: { id: b.id, reference: b.ref, date: b.on }, transaction: { id: t.id, reference: t.reference, gross: t.gross, refunded: t.refunded, status: t.status }, customerNote: c.customerNote, decidedAt: c.decidedAt,
+  return { ...caseRow(v, c), booking: { id: b.id, reference: b.ref, date: b.on, what: whatOf(b) }, transaction: { id: t.id, reference: t.reference, gross: t.gross, refunded: t.refunded, status: t.status }, customerNote: c.customerNote, decidedAt: c.decidedAt,
     ...(c.kind === "REFUND" ? { refund: { requestedAmount: c.amount, reasonOptions: REASONS, remainingBookingValue: b.total - b.back - (isOpen(c) ? c.amount : 0), declineReason: c.declineReason, note: "A refund comes out of your next payout. It can’t be undone." } }
       : { dispute: { respondBy: c.respondBy, heldAmount: t.held, banner: t.held ? `${money(t.held, b.currency)} is on hold while this is open.` : "Nothing is on hold for this one.", response: c.response, evidence: c.evidence, canRespond: c.status === "RESPONSE_DUE" } }) };
 };
 const findCase = (v, id) => v.cases.find((c) => c.id === id || c.reference === id);
 const onCase = (change) => ({ params, body, headers }) => { const v = of(headers), c = findCase(v, params.id); change(c, body, find(v, c.ref)); return caseDetail(v, c); };
-const NOW = () => new Date().toISOString();
+/* The sample day never moves, so anything done "now" happens on it, after everything already in the data. */
+const NOW = () => { const time = new Date().toISOString().slice(11); return `${TODAY}T${time < "11" ? `11${time.slice(2)}` : time}`; };
 
 const settingsOf = (v) => {
   const { schedule, payoutDay } = v.schedule, day = (new Date(`${TODAY}T00:00:00Z`).getUTCDay() + 6) % 7 + 1;
@@ -348,14 +355,17 @@ M.trends = {
   bookingVolume: { total: 48, weeks: [["2026-11-30", 8], ["2026-12-07", 10], ["2026-12-14", 13], ["2026-12-21", 17]].map(([weekStart, count]) => ({ weekStart, count })), caption: "Counted on the day they were booked, including visits still to come." },
   revenue: { total: 16260000, currency: "NGN", weeks: [["2026-11-30", 2640000], ["2026-12-07", 3310000], ["2026-12-14", 4420000], ["2026-12-21", 5890000]].map(([weekStart, amount]) => ({ weekStart, amount })), caption: "Booked in these weeks, before fees and refunds." },
   peakDemand: { days: DAYS, times: ["12:00", "14:00", "15:00", "17:00", "19:00", "20:30"], cells: [[0, 0, 1, 1, 1, 2, 3], [1, 1, 0, 1, 4, 2, 0], [0, 1, 1, 1, 3, 2, 1], [0, 0, 0, 1, 3, 2, 0], [0, 0, 1, 1, 3, 3, 0], [0, 0, 0, 1, 3, 4, 0]], max: 4, footnote: "By the time each visit starts.", insight: { title: "Fridays are your busiest day", body: "17 of these 48 bookings start on a Friday, most of them between 14:00 and 20:30.", suggestion: "Make sure someone is free to greet people from 14:00." } },
+  /* Not in the real API yet. */
+  reach: { looked: 3120, checked: 410, from: [["United Kingdom", 17], ["United States", 12], ["Nigeria", 9], ["Canada", 6], ["Everywhere else", 4]].map(([place, bookings]) => ({ place, bookings })) },
 };
 B.trends = {
   range: { from: "2026-11-30", to: "2026-12-27" }, timezone: "Africa/Lagos", currency: "NGN",
   bookingVolume: { total: 11, weeks: [["2026-11-30", 1], ["2026-12-07", 2], ["2026-12-14", 3], ["2026-12-21", 5]].map(([weekStart, count]) => ({ weekStart, count })), caption: "Counted on the day they were booked, including trips still to come." },
   revenue: { total: 1870000, currency: "NGN", weeks: [["2026-11-30", 120000], ["2026-12-07", 360000], ["2026-12-14", 660000], ["2026-12-21", 730000]].map(([weekStart, amount]) => ({ weekStart, amount })), caption: "Booked in these weeks, before fees and refunds." },
   peakDemand: { days: DAYS, times: ["09:30", "17:00"], cells: [[0, 0, 1, 0, 1, 2, 1], [0, 0, 0, 1, 2, 2, 1]], max: 2, footnote: "By the time each trip leaves.", insight: { title: "Saturdays fill first", body: "4 of these 11 bookings leave on a Saturday.", suggestion: "A second sunset departure on Saturdays may be worth a try." } },
+  reach: { looked: 640, checked: 96, from: [["United Kingdom", 4], ["Nigeria", 3], ["United States", 3], ["Ghana", 1]].map(([place, bookings]) => ({ place, bookings })) },
 };
-const quiet = (v) => ({ range: { from: "2026-11-30", to: "2026-12-27" }, timezone: v.timezone, currency: "NGN", bookingVolume: { total: 0, weeks: ["2026-11-30", "2026-12-07", "2026-12-14", "2026-12-21"].map((weekStart) => ({ weekStart, count: 0 })), caption: "No bookings in these weeks." }, revenue: { total: 0, currency: "NGN", weeks: ["2026-11-30", "2026-12-07", "2026-12-14", "2026-12-21"].map((weekStart) => ({ weekStart, amount: 0 })), caption: "" }, peakDemand: { days: DAYS, times: [], cells: [], max: 0, footnote: "", insight: null } });
+const quiet = (v) => ({ range: { from: "2026-11-30", to: "2026-12-27" }, timezone: v.timezone, currency: v.currency, bookingVolume: { total: 0, weeks: ["2026-11-30", "2026-12-07", "2026-12-14", "2026-12-21"].map((weekStart) => ({ weekStart, count: 0 })), caption: "No bookings in these weeks." }, revenue: { total: 0, currency: v.currency, weeks: ["2026-11-30", "2026-12-07", "2026-12-14", "2026-12-21"].map((weekStart) => ({ weekStart, amount: 0 })), caption: "" }, peakDemand: { days: DAYS, times: [], cells: [], max: 0, footnote: "", insight: null } });
 
 const review = (id, authorName, rating, comment, on, bookingReference, reply) => ({ id, authorName, rating, comment, createdAt: `${on}T12:00:00Z`, bookingReference, status: reply ? "REPLIED" : "NEEDS_RESPONSE", response: reply ? { text: reply, respondedBy: "Tomi Bello", respondedAt: `${plus(on, 1)}T09:00:00Z`, editedAt: null } : null });
 M.reviews = [
@@ -384,9 +394,14 @@ const NOTICES = [
   bell("n-5", "Group request from Dele Hart", "12 Sunset seats, Fri 8 Jan 2027.", "/bookings/bk-2099", "GROUP_BOOKING_REQUESTS", "2026-12-27T15:30:00Z", true),
   bell("n-6", "Zuri Daniels opened a dispute", "Corner suite, 2 nights. Answer by Mon 4 Jan 2027.", "/payments/cases/ds-0031", "REFUNDS_DISPUTES", "2026-12-20T10:00:00Z", true),
   bell("n-7", "Nadia Grant asked for a refund", "₦110,000 for HM-2047.", "/payments/cases/rf-0044", "REFUNDS_DISPUTES", "2026-12-27T10:00:00Z", true),
+  bell("n-9", "Leah Marchand sent a message", "Perfect. My flight is 40 minutes late, just so he knows.", "/messages", "MESSAGES", `${TODAY}T08:55:00Z`, true),
+  bell("n-10", "3 guests arrive tomorrow", "Tunde Cole, Leah Marchand and Priya Nair.", "/bookings", "ARRIVALS", "2026-12-27T17:00:00Z", true),
+  bell("n-11", "Your November statement is ready", "36 bookings.", "/payments/statements", "PAYOUTS", "2026-12-01T08:00:00Z", true),
+  bell("n-12", "A Day at the Bay needs changes", "3 things to change before it can go live.", "/listings", "LISTINGS", "2026-12-21T15:00:00Z", true),
   bell("n-8", "Support replied to VS-320", "It is. The bank said the account name doesn’t match.", "/settings/support/sr-320", "SUPPORT", "2026-12-26T15:02:00Z", true),
 ];
-const unread = () => NOTICES.filter((n) => !n.isRead).length;
+const noticesFor = (headers) => NOTICES.filter((n) => rankOf(headers) < 3 || !["PAYOUTS", "REFUNDS_DISPUTES"].includes(n.metadata.event)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+const unread = (headers) => noticesFor(headers).filter((n) => !n.isRead).length;
 
 const CATEGORIES = { DETTY: [["c-stay", "Places to stay"], ["c-eat", "Food and drink", [["sc-rest", "Restaurants"], ["sc-bar", "Bars"]]], ["c-do", "Things to do"]], MASH_UP: [["c-fete", "Fetes"], ["c-mas", "Mas bands"], ["c-stay-2", "Places to stay"]], EVENTS: [["c-party", "Parties"], ["c-live", "Live music"]] };
 const COUNTRIES = { DETTY: [["ng", "Nigeria"], ["gh", "Ghana"], ["ke", "Kenya"]], MASH_UP: [["tt", "Trinidad and Tobago"], ["bb", "Barbados"], ["jm", "Jamaica"]], EVENTS: [["ng", "Nigeria"], ["gh", "Ghana"], ["gb", "United Kingdom"]] };
@@ -429,12 +444,13 @@ const LEVELS = { BOOKINGS: ["Bookings and availability", "FULL", "FULL", "EDIT"]
 const LEVEL_NAMES = { FULL: "Full access", EDIT: "Can edit", VIEW: "Can view", NONE: "No access" };
 const level = (code) => ({ level: code, label: LEVEL_NAMES[code] });
 const onStaff = (change) => ({ params, body, headers }) => { const v = of(headers), s = v.staff.find((x) => x.id === params.id); Object.assign(s, change(s, body, v)); return { ...memberView(v)(s), emailSent: true }; };
+const invited = (id) => Object.values(V).flatMap((v) => v.staff.filter((s) => s.id === id && s.status === "INVITED").map((s) => [v, s]))[0] ?? [];
 const ROLE_LABEL = { MANAGER: "Manager", FRONT_DESK: "Front desk" };
 const availabilityOf = (v, query) => {
   const b = branchOf(v, query.branchId), date = query.date ?? TODAY, base = { branchId: b.id, branchName: b.name, date, blocks: v.blocks.filter((x) => x.branchId === b.id).sort((a, c) => a.fromDate.localeCompare(c.fromDate)) };
   if (query.type === "HOTEL") return { ...base, type: "HOTEL", day: { date, label: longDay(date) }, rooms: nightOf(v, date) };
   if (query.type === "TOUR") return { ...base, type: "TOUR", packages: v.offerings.filter((o) => o.kind === "TOUR_PACKAGE").map((o) => ({ offeringId: o.id, name: o.name, guestsPerSlot: o.capacity, departureTimes: o.details.departureTimes ?? [] })) };
-  const blocked = base.blocks.some((x) => x.fromDate <= date && date <= x.toDate), open = b.status === "LIVE";
+  const shut = !b.openingHours.some((h) => h.days.includes(new Date(`${date}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", timeZone: "UTC" }).toUpperCase())), blocked = shut || base.blocks.some((x) => x.fromDate <= date && date <= x.toDate), open = b.status === "LIVE";
   return { ...base, type: "RESTAURANT", settings: { guestsPerSlot: b.guestsPerSlot, reservationDurationMinutes: v.settings.duration, lunchSlots: v.settings.lunch, dinnerSlots: v.settings.dinner }, tableTypes: v.tables.map((t) => ({ ...t, totalSeats: t.tableCount * t.seatsEach })), day: { date, label: longDay(date), slots: [...v.settings.lunch, ...v.settings.dinner].map((time) => { const booked = open ? b.guestsPerSlot - seatsAt(v, date, time) : 0; return { time, capacity: b.guestsPerSlot, booked, available: blocked ? 0 : b.guestsPerSlot - booked, blocked }; }) }, note: "Confirmed bookings only. A request holds no seats until you accept it." };
 };
 
@@ -449,11 +465,11 @@ export default {
       user: { id: "u-vendor", firstName: "Tomi", lastName: "Bello", email: "tomi@example.com", photoUrl: null },
       vendor: { id: v.id, name: v.name, type: v.type, logoUrl: v.logo ?? null, timezone: v.timezone, status: v.status }, staff: { id: `s-${rank}`, role },
       permissions: AREAS.map(([area, label]) => ({ area, label, level: rank === 1 ? FULL[area] : LEVELS[area][rank] })), branches: v.branches.map(({ id, name, status, isMain, city }) => ({ id, name, status, isMain, city })), defaultBranchId: v.branches[0].id, today: TODAY,
-      memberships: Object.values(V).map((x) => ({ vendorId: x.id, vendorName: x.name, role })), unreadNotifications: unread(),
+      memberships: Object.values(V).map((x) => ({ vendorId: x.id, vendorName: x.name, role })), unreadNotifications: unread(headers),
     };
   },
   "GET /vendor/overview": ({ headers, query }) => {
-    const v = of(headers), b = branchOf(v, query.branchId), here = v.bookings.filter((x) => x.branch.id === b.id), today = here.filter((x) => x.on === TODAY && ["CONFIRMED", "COMPLETED", "NO_SHOW"].includes(x.status)).sort(soonest), asks = here.filter((x) => x.status === "REQUESTED").sort(soonest), next = payoutsOf(v).filter((p) => p.status === "PENDING").at(-1);
+    const v = of(headers), b = branchOf(v, query.branchId), here = v.bookings.filter((x) => x.branch.id === b.id), today = here.filter((x) => x.on === TODAY && ["CONFIRMED", "COMPLETED", "NO_SHOW"].includes(x.status)).sort(soonest), asks = here.filter((x) => x.status === "REQUESTED" && !x.proposal).sort(soonest), next = payoutsOf(v).filter((p) => p.status === "PENDING").at(-1);
     const payout = next && rankOf(headers) < 3 ? { id: next.id, reference: next.reference, amount: next.net, currency: v.currency, status: next.status, periodStart: next.from, periodEnd: next.to, date: next.when, destination: accountLine(v) } : null;
     return {
       vendorName: v.name, branchName: b.name, today: TODAY, todayLabel: longDay(TODAY), bookingsToday: { count: today.filter((x) => x.status !== "NO_SHOW").length, guestsExpected: total(today.filter((x) => x.status !== "NO_SHOW"), (x) => x.people) }, requestsToReview: { count: asks.length, individual: asks.filter((x) => x.type !== "GROUP").length, group: asks.filter((x) => x.type === "GROUP").length }, nextPayout: payout, payoutInProgress: payout,
@@ -492,11 +508,20 @@ export default {
   },
   "POST /vendor/bookings/:id/decline": ({ headers, params, body }) => { const v = of(headers), b = find(v, params.id); Object.assign(b, { status: "DECLINED", pay: "VOIDED", decidedAt: NOW(), declineReason: body.reason ?? null, proposal: null }); return detail(v, b); },
   "POST /vendor/bookings/:id/reschedule": ({ headers, params, body }) => { const v = of(headers), b = find(v, params.id), minutes = body.durationMinutes ?? 120; b.proposal = { id: newId("rs"), proposedDate: `${body.date}T00:00:00Z`, proposedCheckOutDate: body.checkOutDate ? `${body.checkOutDate}T00:00:00Z` : null, startTime: body.startTime, endTime: plusMinutes(body.startTime, minutes), durationMinutes: minutes, tableLabels: body.tableLabels ?? [], reason: body.reason ?? null, message: body.message ?? null, notifyGuest: body.notifyGuest, createdAt: NOW() }; return b.proposal; },
+  /* Not in the real API yet: the vendor calls off a confirmed booking and the guest gets everything back. */
+  "POST /vendor/bookings/:id/cancel": ({ headers, params, body }) => { const v = of(headers), b = find(v, params.id), taken = b.pay !== "AUTHORIZED"; Object.assign(b, { status: "CANCELLED", pay: taken ? "REFUNDED" : "VOIDED", back: taken ? b.total : 0, fee: 0, hold: null, proposal: null, decidedAt: NOW(), declineReason: body.reason ?? null }); return detail(v, b); },
   "PATCH /vendor/bookings/:id/status": ({ headers, params, body }) => { const v = of(headers), b = find(v, params.id); b.status = body.status; b.proposal = null; return detail(v, b); },
   "PATCH /vendor/bookings/:id/allocation": ({ headers, params, body }) => { const v = of(headers), b = find(v, params.id); Object.assign(b, { tables: body.tableLabels ?? b.tables, seats: body.reservedSeats ?? null, area: body.assignedArea ?? null }); b.notes = { ...b.notes, kitchenNote: body.kitchenNote ?? null }; return detail(v, b); },
 
   /* Availability */
   "GET /vendor/availability/check": ({ headers, query: q }) => { const v = of(headers), seats = seatsAt(v, q.date, q.time), ok = seats >= Number(q.guests); return { available: ok, closed: false, seatsAvailable: seats, suggestedTables: [], headline: ok ? "There is room" : "No room at that time", message: ok ? `${many(seats, "seat")} free at ${q.time}` : "Guests are offered the closest free time instead" }; },
+  /* Not in the real API yet: how much of each listing is booked on each day, for a year. Rooms for a stay, people for a trip. */
+  "GET /vendor/listings/booked": ({ headers }) => {
+    const v = of(headers), days = Array.from({ length: 365 }, (_, i) => plus(TODAY, i)), each = (n) => Object.fromEntries(days.map((d) => [d, n(d)]));
+    const stay = v === M ? "marbella" : v === V["v-3"] ? "flat" : null;
+    if (stay) return { [stay]: each((d) => total(nightOf(v, d), (r) => r.booked)) };
+    return Object.fromEntries(v.offerings.filter((o) => o.kind === "TOUR_PACKAGE" && o.status === "ACTIVE").map((o) => [o.id, each((d) => total(v.bookings.filter((b) => b.what === o.id && b.on === d && b.status === "CONFIRMED"), (b) => b.people))]));
+  },
   "GET /vendor/availability": ({ headers, query }) => availabilityOf(of(headers), query),
   "PUT /vendor/availability/tables": ({ headers, body }) => { const v = of(headers); v.tables = body.tableTypes.map((t) => ({ ...t, id: t.id ?? newId("t") })); return availabilityOf(v, { type: "RESTAURANT" }); },
   "PUT /vendor/availability": ({ headers, body }) => {
@@ -519,14 +544,24 @@ export default {
     return { ...t, timezone: v.timezone, guest: { name: b.guest, email: b.email }, items: itemsOf(b), feeRatePercent: 0, paymentMethod: "Card", authorizedAt: b.asked, capturedAt: taken ? `${t.date}T10:30:00Z` : null, voidedAt: b.pay === "VOIDED" ? b.decidedAt ?? b.asked : null, payout: p ? { id: p.id, reference: p.reference, status: p.status } : null, remainingGross: taken ? b.total - b.back : null, feeNote: FEE_NOTE };
   },
   "GET /vendor/payments/transactions/:id/receipt": ({ headers, params }) => { const v = of(headers), b = paid(v).find((x) => `tx-${x.ref.slice(3)}` === params.id); return { receiptNumber: `RC-${b.ref.slice(3)}`, vendorName: v.name, bookingReference: b.ref, guest: { name: b.guest, email: b.email }, capturedAt: `${payDate(b)}T10:30:00Z`, paymentMethod: "Card", currency: b.currency, items: itemsOf(b), gross: b.total, refunded: b.back, fee: b.fee, net: yours(b) }; },
-  "GET /vendor/payments/payouts": ({ headers, query }) => { const v = of(headers), list = payoutsOf(v), { rows, pagination } = pageOf(list, query); return { currency: v.currency === "GHS" ? "NGN" : v.currency, summary: { pending: payoutSummary(v, list.filter((p) => p.status === "PENDING").at(-1)) ?? null, processing: null, lastCompleted: payoutSummary(v, list.find((p) => p.status === "COMPLETED")) ?? null }, note: "Money is added to a payout once each booking has been and gone.", payouts: rows.map((p) => ({ id: p.id, reference: p.reference, periodStart: p.from, periodEnd: p.to, netAmount: p.net, currency: v.currency, status: p.status })), pagination }; },
+  "GET /vendor/payments/payouts": ({ headers, query }) => { const v = of(headers), list = payoutsOf(v), { rows, pagination } = pageOf(list, query); return { currency: v.currency === "GHS" ? "NGN" : v.currency, summary: { pending: payoutSummary(v, list.filter((p) => p.status === "PENDING").at(-1)) ?? null, processing: null, lastCompleted: payoutSummary(v, list.find((p) => p.status === "COMPLETED")) ?? null }, note: "Money is added to a payout once each booking has been and gone.", payouts: rows.map((p) => ({ id: p.id, reference: p.reference, periodStart: p.from, periodEnd: p.to, netAmount: p.net, currency: v.currency, status: p.status, sentAgainIn: p.sentAgainIn })), pagination }; },
   "GET /vendor/payments/payouts/:id": ({ headers, params }) => { const v = of(headers), p = payoutsOf(v).find((x) => x.id === params.id), sent = p.status !== "PENDING"; return { id: p.id, reference: p.reference, status: p.status, currency: v.currency, periodStart: p.from, periodEnd: p.to, grossAmount: total(p.list, (b) => b.total), feeAmount: total(p.list, (b) => b.fee), netAmount: p.net, feeRatePercent: 0, destination: accountLine(v), transferProgress: { scheduledFor: p.when, queuedAt: sent ? `${p.when}T06:00:00Z` : null, processingAt: sent ? `${p.when}T07:15:00Z` : null, expectedAt: null, completedAt: p.status === "COMPLETED" ? `${p.when}T10:30:00Z` : null }, transactions: p.list.map(txn), feeNote: FEE_NOTE }; },
   "GET /vendor/payments/payouts/:id/statement": ({ headers, params }) => { const p = payoutsOf(of(headers)).find((x) => x.id === params.id); return csv([["Payout", "Booking", "Guest", "Date", "Total", "BRDRS fee", "Refunded", "You receive"], ...p.list.map((b) => [p.reference, b.ref, b.guest, b.on, b.total, b.fee, b.back, yours(b)])]); },
+  /* Not in the real API yet: every booking's money, with the day it's released. Covers the last 30 days and what's to come. */
+  "GET /vendor/payments/earnings": ({ headers }) => {
+    const v = of(headers), payouts = payoutsOf(v), from = plus(TODAY, -30);
+    const rows = v.bookings.filter((b) => ["CAPTURED", "PARTIALLY_REFUNDED", "DISPUTED"].includes(b.pay) && b.on >= from).map((b) => {
+      const p = payouts.find((x) => x.list.includes(b)), state = b.held ? "DISPUTED" : b.hold ? "HELD" : p?.status === "COMPLETED" ? "PAID" : p?.status === "FAILED" ? "FAILED" : "SCHEDULED";
+      return { bookingId: b.id, bookingReference: b.ref, guestName: b.guest, what: whatOf(b), date: b.on, gross: b.total, fee: b.fee, refunded: b.back, net: yours(b), state, releaseDate: b.held ? null : b.hold ?? p?.when ?? null, payoutReference: b.held || b.hold ? null : p?.reference ?? null };
+    });
+    const order = ["HELD", "SCHEDULED", "DISPUTED", "FAILED", "PAID"];
+    return { currency: v.currency, feeNote: FEE_NOTE, earnings: rows.sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state) || b.date.localeCompare(a.date)) };
+  },
   "GET /vendor/payments/payout-settings": ({ headers }) => settingsOf(of(headers)),
   "PUT /vendor/payments/payout-settings": ({ headers, body }) => { const v = of(headers); v.schedule = { schedule: body.schedule, payoutDay: body.payoutDay }; v.settle = body.settlementCurrency; return settingsOf(v); },
   "GET /vendor/payments/banks": [{ name: "Example Trust Bank", code: "002" }, { name: "Placeholder Bank", code: "003" }, { name: "Sample Bank", code: "001" }],
   "POST /vendor/payments/payout-accounts/verify": ({ body }) => ({ accountName: "Marbella Group Ltd", bankCode: body.bankCode, accountNumber: body.accountNumber }),
-  "PUT /vendor/payments/payout-accounts/:currency": ({ headers, params, body }) => { const v = of(headers); v.accounts = [...v.accounts.filter((a) => a.currency !== params.currency), { currency: params.currency, method: body.method, bankName: body.bankName ?? null, bankCode: body.bankCode ?? null, accountHolder: body.bankCode ? "Marbella Group Ltd" : body.accountHolder, accountNumberMasked: body.accountNumber ? `••••${body.accountNumber.slice(-4)}` : null, mobileProvider: body.mobileProvider ?? null, walletPhone: body.walletPhone ?? null, isVerified: false, verifiedAt: null }]; return settingsOf(v); },
+  "PUT /vendor/payments/payout-accounts/:currency": ({ headers, params, body }) => { const v = of(headers); v.accounts = [...v.accounts.filter((a) => a.currency !== params.currency), { currency: params.currency, method: body.method, bankName: body.bankName ?? null, bankCode: body.bankCode ?? null, accountHolder: body.bankCode ? "Marbella Group Ltd" : body.accountHolder, accountNumberMasked: body.accountNumber ? `••••${body.accountNumber.slice(-4)}` : null, mobileProvider: body.mobileProvider ?? null, walletPhone: body.walletPhone ?? null, isVerified: false, verifiedAt: null }]; if (params.currency === "NGN") v.fixed = true; return settingsOf(v); },
   "DELETE /vendor/payments/payout-accounts/:currency": ({ headers, params }) => { const v = of(headers); v.accounts = v.accounts.filter((a) => a.currency !== params.currency); return settingsOf(v); },
   "GET /vendor/payments/cases": ({ headers, query: q }) => { const v = of(headers), list = v.cases.filter((c) => q.filter === "open" ? isOpen(c) : q.filter === "closed" ? !isOpen(c) : true).sort((a, b) => b.on.localeCompare(a.on)), { rows, pagination } = pageOf(list, q); return { cases: rows.map((c) => caseRow(v, c)), pagination }; },
   "GET /vendor/payments/cases/:id": ({ headers, params }) => { const v = of(headers); return caseDetail(v, findCase(v, params.id)); },
@@ -595,6 +630,9 @@ export default {
   "GET /vendor/staff/role-permissions": { roles: [{ role: "OWNER", label: "Owner" }, { role: "MANAGER", label: "Manager" }, { role: "FRONT_DESK", label: "Front desk" }], permissions: Object.entries(LEVELS).map(([area, [label, o, m, f]]) => ({ area, label, levels: { OWNER: level(o), MANAGER: level(m), FRONT_DESK: level(f) } })) },
   "GET /vendor/staff": ({ headers }) => { const v = of(headers); return { staff: v.staff.map(memberView(v)) }; },
   "POST /vendor/staff/invite": ({ headers, body }) => { const v = of(headers), old = v.staff.find((s) => s.email === body.email), s = person(old?.id ?? newId("s"), body.email.split("@")[0], body.email, body.role, { status: "INVITED", lastActiveAt: null, invitedAt: NOW() }); v.staff = [...v.staff.filter((x) => x !== old), s]; return { ...s, emailSent: true }; },
+  /* The page behind an invitation email. In practice the token is the invited person's id: /vendor/accept-invite?token=s-4 */
+  "GET /vendor/invitations/:token": ({ params }) => { const [v, s] = invited(params.token); if (!s) throw new Error("No such invitation"); return { vendorName: v.name, email: s.email, name: s.name, role: s.role, roleLabel: s.roleLabel, hasAccount: false }; },
+  "POST /vendor/invitations/accept": ({ body }) => { const [v, s] = invited(body.token); if (!s) throw new Error("No such invitation"); Object.assign(s, { status: "ACTIVE", name: [body.firstName, body.lastName].filter(Boolean).join(" ") || s.name, lastActiveAt: NOW() }); return { email: s.email, existingAccount: false, vendorName: v.name }; },
   "POST /vendor/staff/:id/resend-invite": onStaff(() => ({ invitedAt: NOW(), inviteExpired: false })),
   "POST /vendor/staff/:id/deactivate": onStaff(() => ({ status: "DEACTIVATED" })),
   "POST /vendor/staff/:id/reactivate": onStaff(() => ({ status: "ACTIVE" })),
@@ -606,7 +644,8 @@ export default {
   "GET /vendor/support/requests/:id": ({ headers, params }) => of(headers).support.find((r) => r.id === params.id),
   "POST /vendor/support/requests": ({ headers, body }) => { const v = of(headers), r = ask(newId("sr"), `VS-${321 + made}`, body.subject, body.topic, body.relatedRef ?? null, "OPEN", [note("VENDOR", "Tomi Bello", body.message, NOW(), (body.attachments ?? []).map((f) => ({ name: f.name, url: null, isPrivate: true, expiresIn: null })))]); v.support.unshift(r); return r; },
   "POST /vendor/support/requests/:id/messages": ({ headers, params, body }) => { const r = of(headers).support.find((x) => x.id === params.id); r.messages = [...r.messages, note("VENDOR", "Tomi Bello", body.body, NOW())]; Object.assign(r, { status: r.status === "RESOLVED" ? "OPEN" : r.status, updatedAt: NOW(), resolvedAt: null }); return r; },
-  "GET /vendor/notifications": { notifications: NOTICES, total: NOTICES.length, page: 1, limit: 20, pages: 1 },
+  /* Front desk can't see money, so they aren't told about it. */
+  "GET /vendor/notifications": ({ headers }) => { const list = noticesFor(headers); return { notifications: list, total: list.length, page: 1, limit: 20, pages: 1 }; },
   "PATCH /vendor/notifications/read/all": () => { NOTICES.forEach((n) => (n.isRead = true)); return { updated: true }; },
   "PATCH /vendor/notifications/:id/read": ({ params }) => { const n = NOTICES.find((x) => x.recipientId === params.id); if (n) n.isRead = true; return { updated: true }; },
 };

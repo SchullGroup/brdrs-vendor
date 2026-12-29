@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Building, Building2, House, KeyRound, TreePalm } from "lucide-react";
 import { Btn, Field, Lines, Notice, PickOne, Pills, Select, TextArea, Toggle } from "@/kit/kit";
 import { KitLink } from "@/kit/link";
+import { usePayoutSettings } from "@/lib/api/payments";
 import { countryOf, dates, money, plural, sign } from "../../lib";
 import { ItemList, MoneyField, NumberField, Stepper } from "../../ui";
 import { CalendarFeeds } from "../CalendarFeeds";
@@ -19,7 +20,7 @@ const TYPES = [
 ];
 
 export function StayStep(props: StepProps) {
-  const { l, set, step } = props, code = codeOf(l);
+  const { l, set, step } = props, code = codeOf(l), accounts = usePayoutSettings().data?.accounts, account = accounts?.find((a) => a.currency === code) ?? accounts?.[0];
   switch (step) {
     case "type": return <><Ask title="What kind of place is it?">Travellers use this to filter, so pick the one they’d call it.</Ask><PickOne label="Property type" items={TYPES} value={l.sub || null} onPick={(sub) => set({ sub })} /></>;
     case "place": return <><Ask title="What’s it called, and where is it?">Travellers see the area before they book, and the exact address after.</Ask><Field label="Property name" value={l.name} maxLength={60} onChange={(e) => set({ name: e.target.value })} /><About l={l} set={set} /><PlaceFields l={l} set={set} /></>;
@@ -46,7 +47,7 @@ export function StayStep(props: StepProps) {
     );
     case "money": return (
       <><Ask title="Where should the money go?">Guests pay BRDRS. We pay you in {sign(code)} after each stay.</Ask>
-        <PickOne label="Payout account" value={l.payout || null} onPick={(payout) => set({ payout })} items={[{ id: "main", title: "The account you already use", note: "Sample Bank, ending 0000. From your payout settings." }, { id: "new", title: "A different account for this listing", note: "You’ll add it in payout settings after this." }]} />
+        <PickOne label="Payout account" value={l.payout || null} onPick={(payout) => set({ payout })} items={[{ id: "main", title: "The account you already use", note: account ? `${account.label}. From your payout settings.` : "You haven’t added one yet. You can do it in payout settings." }, { id: "new", title: "A different account for this listing", note: "You’ll add it in payout settings after this." }]} />
         {l.payout === "new" && <Notice title="Add the account in payout settings">We check new accounts before the first payout. <KitLink to="/payments/payout-settings" className="k-link">Open payout settings</KitLink></Notice>}
         <Part title="Tax" note="We put this on your statements. It’s never shown to guests."><div className="k-two items-start"><Field label="Name on your tax record" value={l.taxName} onChange={(e) => set({ taxName: e.target.value })} /><Field label="Tax number" hint="Leave it out if you don’t have one yet." value={l.taxId} onChange={(e) => set({ taxId: e.target.value })} /></div></Part>
         <Part title="Invoices"><Field label="Send invoices and statements to" type="email" autoComplete="email" value={l.invoiceEmail} onChange={(e) => set({ invoiceEmail: e.target.value })} /></Part></>

@@ -8,6 +8,7 @@ import { Bell, Check, ChevronDown, ChevronsUpDown, LayoutGrid, Plus } from "luci
 import { at } from "@/components/bookings/status";
 import { isOpen, LOOK, SAMPLES, useBusinesses } from "@/features/joining/businesses";
 import { Avatar } from "@/kit/kit";
+import { toast } from "@/kit/toast";
 import { signOut } from "@/lib/api/auth";
 import { errorMessage } from "@/lib/api/client";
 import { useCurrentBranch, useMe } from "@/lib/api/me";
@@ -18,6 +19,7 @@ import {
   type VendorNotification,
 } from "@/lib/api/notifications";
 import { setWorkspace, useWorkspace } from "@/lib/api/workspace";
+import { formatLongDate } from "@/lib/format";
 
 const branchStatusLabel = { DRAFT: "Draft", LIVE: null, PAUSED: "Paused" } as const;
 
@@ -184,18 +186,27 @@ function hrefFor(n: VendorNotification) {
       : `/bookings/details?id=${booking[1]}`;
   }
   const paymentCase = link.match(/^\/payments\/cases(?:\/([\w-]+))?$/);
-  if (paymentCase) return /dispute/i.test(n.title) ? "/payments/disputes" : `/payments/refunds${paymentCase[1] ? `?id=${paymentCase[1]}` : ""}`;
+  if (paymentCase) {
+    const id = paymentCase[1] ? `?id=${paymentCase[1]}` : "";
+    return /dispute/i.test(n.title) ? (id ? `/payments/dispute${id}` : "/payments/disputes") : `/payments/refunds${id}`;
+  }
   if (link.startsWith("/payments/payouts")) return "/payments/payouts";
   if (link.startsWith("/settings/support")) return "/settings/support";
   if (link === "/insights/reviews") return "/reputation";
-  if (["/listing/verification", "/payments/payout-settings"].includes(link)) return link;
+  if (["/listing/verification", "/payments/payout-settings", "/payments/statements", "/messages", "/bookings", "/listings", "/grow/marketing"].includes(link)) return link;
   return null;
+}
+
+// The business's own date, the same one every page counts from.
+export function Today() {
+  return formatLongDate(useMe().today);
 }
 
 // The bell opens the newest notifications. The unread count comes from /vendor/me.
 export function NotificationsBell() {
   const me = useMe();
   const router = useRouter();
+  const queryClient = useQueryClient();
   const panel = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const list = useNotifications(open);
@@ -205,13 +216,16 @@ export function NotificationsBell() {
 
   function choose(n: VendorNotification) {
     if (!n.isRead) markRead.mutate(n.recipientId);
-    // Another business's notification would open this business's pages, so it shows that business's
-    // name instead of a link.
-    const href = !n.metadata?.vendorId || n.metadata.vendorId === me.vendor.id ? hrefFor(n) : null;
-    if (href) {
-      panel.current?.hidePopover();
-      router.push(href);
+    const href = hrefFor(n), other = me.memberships.find((m) => m.vendorId === n.metadata?.vendorId && m.vendorId !== me.vendor.id);
+    if (!href) return;
+    panel.current?.hidePopover();
+    // Another of their businesses: go there first, or this business's pages would open instead.
+    if (other) {
+      setWorkspace({ vendorId: other.vendorId, branchId: null });
+      void queryClient.resetQueries();
+      toast(`You’re in ${other.vendorName} now`);
     }
+    router.push(href);
   }
 
   const businessName = (vendorId: string | undefined) =>
@@ -333,7 +347,7 @@ export function UserMenu() {
         type="button"
         popoverTarget="user-menu"
         aria-label={`Account menu for ${name}`}
-        className="flex min-h-11 cursor-pointer items-center gap-3 rounded-full"
+        className="flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-3 rounded-full"
       >
         {user.photoUrl ? (
           // eslint-disable-next-line @next/next/no-img-element -- a user's photo on the upload service, any host

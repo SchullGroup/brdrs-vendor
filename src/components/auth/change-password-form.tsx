@@ -76,7 +76,7 @@ export function ChangePasswordForm() {
           signOut();
           queryClient.clear();
         }}
-        className="mt-6 w-fit text-[15px] font-semibold text-brand hover:underline"
+        className="mt-3 w-fit py-3 text-[15px] font-semibold text-brand hover:underline"
       >
         Sign out
       </button>

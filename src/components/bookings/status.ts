@@ -1,9 +1,9 @@
 import type { Tone } from "@/kit/kit";
 import type { BookingListItem, BookingStatus, PaymentStatus, Stay } from "@/lib/api/bookings";
 
-// Group Trip bookings have their own page (screen 14).
-export const bookingHref = (b: Pick<BookingListItem, "id" | "type">) =>
-  b.type === "GROUP" ? `/bookings/group?id=${b.id}` : `/bookings/details?id=${b.id}`;
+// Group Trip bookings have their own page (screen 14). So does a request from one guest, until it's answered.
+export const bookingHref = (b: Pick<BookingListItem, "id" | "type"> & { status?: BookingStatus }) =>
+  `/bookings/${b.type === "GROUP" ? "group" : b.status === "REQUESTED" ? "request" : "details"}?id=${b.id}`;
 
 export const bookingTone: Record<BookingStatus, Tone> = {
   REQUESTED: "warn",

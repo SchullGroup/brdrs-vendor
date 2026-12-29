@@ -14,6 +14,7 @@ import { Editable, ViewOnlyNote } from "@/components/shell/access";
 import { weekdays, type Branch as WeekHours, type OpeningHours } from "@/store/vendor-store";
 import { Field, Select } from "./form-controls";
 import { toWeekHours } from "./hours-editor";
+import { tooSoon } from "@/lib/tooSoon";
 
 // "2026-10-09" + 3 → "2026-10-12"
 function addDays(iso: string, days: number) {
@@ -49,7 +50,7 @@ export function Preview() {
       // The design's Save draft is left out: every tab saves as it goes, so there's no draft to save.
       actions={
         <Editable area="LISTING" min="EDIT">
-          <Btn disabled={!data?.publish.canPublish} busy={publish.isPending} onClick={() => data && publish.mutate(data.branch.id, { onSuccess: () => toast("Your changes are live") })}>
+          <Btn disabled={!data?.publish.canPublish} busy={publish.isPending} onClick={() => data && !tooSoon() && publish.mutate(data.branch.id, { onSuccess: () => toast("Your changes are live") })}>
             Publish changes
           </Btn>
         </Editable>

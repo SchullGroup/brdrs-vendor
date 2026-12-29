@@ -71,7 +71,7 @@ export function TimeList({
             aria-label={`${label} ${i + 1}`}
             aria-invalid={invalid && !time ? true : undefined}
             aria-describedby={describedBy}
-            className={`${inputClass} w-34! rounded-r-none!`}
+            className={`${inputClass} w-40! rounded-r-none!`}
             value={time}
             onChange={(e) => onChange(times.map((t, j) => (j === i ? e.target.value : t)))}
           />

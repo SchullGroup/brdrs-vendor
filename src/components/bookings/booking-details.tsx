@@ -4,18 +4,17 @@ import { useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useBusinessWords } from "@/components/business-words";
 import { Failed, Group, Loaded, Split } from "@/components/parts";
-import { useNewChat } from "@/features/selling/messages/store";
-import { Btn, Card, Confirm, Empty, Lines, Notice, Page, Status, Timeline } from "@/kit/kit";
+import { DeclineSheet } from "@/features/selling/bookings/Requests";
+import { Btn, Card, Empty, Lines, Notice, Page, Status, Timeline } from "@/kit/kit";
 import {
   useAcceptBooking,
   useBooking,
-  useDeclineBooking,
   type BookingDetail,
   type PendingReschedule,
 } from "@/lib/api/bookings";
 import { ApiError } from "@/lib/api/client";
 import { formatList, formatLongDate, formatMoney } from "@/lib/format";
-import { AllocationEditor, MarkOutcome } from "./booking-actions";
+import { AllocationEditor, CancelBooking, MarkOutcome } from "./booking-actions";
 import { at, bookingTone, firstName, guests, nights, paymentStatusLabel, paymentTone, rooms, zoneLabel } from "./status";
 
 // /bookings/details?id=<booking UUID>
@@ -50,9 +49,7 @@ export const contactName = (b: BookingDetail) => b.group?.organizer?.name ?? b.g
 /** The guest's name, the booking in one line, and ways to reach them. Shared with group bookings. */
 export function BookingHead({ booking, children }: { booking: BookingDetail; children: React.ReactNode }) {
   const { reservation, stay } = booking;
-  const chat = useNewChat(booking.reference);
   const contact = contactName(booking);
-  const email = booking.group?.organizer?.email ?? booking.guest.email;
   return (
     <Page
       back={{ to: "/bookings", label: "Bookings" }}
@@ -65,8 +62,8 @@ export function BookingHead({ booking, children }: { booking: BookingDetail; chi
       }
       actions={
         <>
-          {chat ? <Btn kind="soft" to={`/messages?with=${booking.reference}`}>Message {firstName(contact)}</Btn> : email && <Btn kind="soft" href={`mailto:${email}`}>Email {firstName(contact)}</Btn>}
-          {booking.status !== "REQUESTED" && <Btn kind="ghost" to="/bookings/report">Report a problem</Btn>}
+          <Btn kind="soft" to={`/messages?with=${booking.reference}&booking=${booking.id}`}>Message {firstName(contact)}</Btn>
+          {booking.status !== "REQUESTED" && <Btn kind="ghost" to={`/bookings/report?ref=${booking.reference}`}>Report a problem</Btn>}
         </>
       }
     >
@@ -176,24 +173,22 @@ function BookingItems({ booking }: { booking: BookingDetail }) {
 
 function Decision({ booking }: { booking: BookingDetail }) {
   const accept = useAcceptBooking(booking.id);
-  const decline = useDeclineBooking(booking.id);
-  const [confirmingDecline, setConfirmingDecline] = useState(false);
-  const { availability, allowedActions, note } = booking.decision;
-  const decided = accept.isSuccess || decline.isSuccess;
+  const [declining, setDeclining] = useState(false);
+  const { availability, allowedActions, note, declineReason } = booking.decision;
   const isRequest = booking.status === "REQUESTED";
-  const busy = accept.isPending || decline.isPending;
   const name = firstName(booking.guestName);
 
-  if (allowedActions.length === 0 && !decided) return null;
-  if (decided) {
+  if (booking.status === "CANCELLED" || booking.status === "DECLINED") {
     return (
       <div role="status">
-        <Notice tone={accept.isSuccess ? "good" : "info"} title={accept.isSuccess ? `${name} is booked in` : "Request declined"}>
-          We’ve told them by email and in the app.
+        <Notice title={booking.status === "CANCELLED" ? "This booking was cancelled" : "You declined this request"}>
+          {declineReason && `${declineReason}. `}
+          {booking.payment.status === "REFUNDED" ? `${name} gets everything back.` : `${name} wasn’t charged.`}
         </Notice>
       </div>
     );
   }
+  if (allowedActions.length === 0) return <MarkOutcome booking={booking} />;
 
   return (
     // A confirmed booking can still be moved, but there's nothing left to decide.
@@ -206,29 +201,20 @@ function Decision({ booking }: { booking: BookingDetail }) {
       {booking.pendingReschedule && <ProposalSummary booking={booking} proposal={booking.pendingReschedule} />}
 
       <div className="grid gap-2.5">
-        {allowedActions.includes("ACCEPT") && <Btn wide busy={accept.isPending} disabled={busy} onClick={() => accept.mutate({})}>Accept request</Btn>}
+        {allowedActions.includes("ACCEPT") && <Btn wide busy={accept.isPending} onClick={() => accept.mutate({})}>Accept request</Btn>}
         {allowedActions.includes("RESCHEDULE") && (
           <Btn wide kind="soft" to={`/bookings/reschedule?id=${booking.id}`}>
             {booking.pendingReschedule ? `Change the ${booking.stay ? "dates" : "time"} you offered` : `Offer ${booking.stay ? "other dates" : "another time"}`}
           </Btn>
         )}
-        {allowedActions.includes("DECLINE") && <Btn wide kind="ghost" disabled={busy} onClick={() => setConfirmingDecline(true)}>Decline</Btn>}
+        {allowedActions.includes("DECLINE") && <Btn wide kind="ghost" onClick={() => setDeclining(true)}>Decline</Btn>}
+        {allowedActions.includes("CANCEL") && <CancelBooking booking={booking} />}
       </div>
-      <div className="mt-4 empty:hidden"><Failed error={accept.error ?? decline.error} fallback="We couldn’t save your decision. Try again." /></div>
+      <div className="mt-4 empty:hidden"><Failed error={accept.error} fallback="We couldn’t save your decision. Try again." /></div>
       {isRequest && <p className="mt-5 text-[15px] leading-relaxed text-(--soft)">{note}</p>}
       <MarkOutcome booking={booking} />
 
-      <Confirm
-        open={confirmingDecline}
-        onClose={() => setConfirmingDecline(false)}
-        title={`Decline ${name}’s request?`}
-        action="Decline request"
-        danger
-        busy={decline.isPending}
-        onConfirm={() => decline.mutate({}, { onSettled: () => setConfirmingDecline(false) })}
-      >
-        We release the hold on their payment and tell them. If the date is the problem, offer another one instead.
-      </Confirm>
+      <DeclineSheet booking={booking} open={declining} onClose={() => setDeclining(false)} />
     </Card>
   );
 }

@@ -64,7 +64,7 @@ export function DocList({ ids, docs, onDoc }: { ids: DocId[]; docs: Partial<Reco
   return (
     <div>
       <ul className="j-docs">{ids.map((id) => <DocRow key={id} name={PAPERS[id].name} ask={PAPERS[id].ask} doc={docs[id]} onDoc={(doc) => onDoc(id, doc)} />)}</ul>
-      {ids.some((id) => !docs[id]) && <p className="j-cap">Only looking around? <button type="button" className="k-link cursor-pointer" onClick={practise}>Use practice files</button></p>}
+      {ids.some((id) => !docs[id]) && <p className="j-cap">Only looking around? <button type="button" className="k-link -my-3 cursor-pointer py-3" onClick={practise}>Use practice files</button></p>}
     </div>
   );
 }

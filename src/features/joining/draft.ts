@@ -7,7 +7,7 @@ export interface Doc { state: DocState; name: string }
 export type PartnerState = "none" | "id" | "bank" | "done" | "more";
 export interface Draft {
   type: TypeId | ""; country: string;
-  name: string; line: string; address: string; city: string; link: string;
+  name: string; line: string; address: string; city: string; /** Other towns they work in, as typed. */ also: string; link: string;
   person: string; role: "" | "owner" | "director" | "manager"; phone: string; email: string;
   method: "bank" | "mobile"; bank: string; holder: string; /** Only the last four digits are ever kept. */ last4: string;
   partner: PartnerState;
@@ -16,7 +16,7 @@ export interface Draft {
   /** Set once the first real question is answered, so the welcome page knows there is something to come back to. */
   begun: boolean;
 }
-export const EMPTY: Draft = { type: "", country: "", name: "", line: "", address: "", city: "", link: "", person: "", role: "", phone: "", email: "", method: "bank", bank: "", holder: "", last4: "", partner: "none", docs: {}, signed: "", agreed: false, begun: false };
+export const EMPTY: Draft = { type: "", country: "", name: "", line: "", address: "", city: "", also: "", link: "", person: "", role: "", phone: "", email: "", method: "bank", bank: "", holder: "", last4: "", partner: "none", docs: {}, signed: "", agreed: false, begun: false };
 /** A half-finished application, for `/join?show=resume` and the preview addresses. */
 export const SAMPLE: Draft = { ...EMPTY, begun: true, type: "restaurant", country: "NG", name: "Yaba Long Table", line: "Long tables, loud music and party jollof", address: "14 Sample Street, Yaba", city: "Lagos", person: "Tomi Bello", role: "owner", phone: "801 555 0142", email: "tomi@example.com", bank: "Sample Bank", holder: "Yaba Long Table Ltd", last4: "4821" };
 
@@ -41,6 +41,7 @@ export function problems(step: StepId, d: Draft): Problems {
     if (d.line.trim().length < 10) p.line = "Write one short sentence about what you do.";
     if (!d.address.trim()) p.address = "Add the street and area.";
     if (!d.city.trim()) p.city = "Add the town or city.";
+    if (d.link.trim() && !/^\S+\.\S{2,}$/.test(d.link.trim())) p.link = "That doesn't look like a web address. Try something like example.com, or leave it out.";
   }
   if (step === "you") {
     if (!/\S+\s+\S+/.test(d.person.trim())) p.person = "Write your first and last name, as they appear on your ID.";

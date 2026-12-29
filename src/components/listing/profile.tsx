@@ -135,6 +135,7 @@ function validate(v: Values): Errors {
   if (v.name.trim().length < 2) errors.name = "Add your business name.";
   if (!v.description.trim()) errors.description = "Say a little about your place.";
   if (!v.phone.trim()) errors.phone = "Add a phone number.";
+  else if (/[^\d\s()+.-]/.test(v.phone) || v.phone.replace(/\D/g, "").length < 7) errors.phone = "Enter the whole number, with its country code.";
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.email.trim())) errors.email = "Enter an email address, like hello@example.com.";
   if (!v.street.trim()) errors.street = "Add the street.";
   if (!v.city.trim()) errors.city = "Add the city.";
@@ -262,7 +263,7 @@ function ProfileForm({
                 {movingPin && <p className="text-[15px] text-(--soft)">Drag it, or press the map where you are.</p>}
               </div>
               <details open={errors.lat || errors.lng ? true : undefined}>
-                <summary className="k-link w-fit cursor-pointer text-[15px]">Type the exact position</summary>
+                <summary className="k-link -my-2.5 w-fit cursor-pointer py-3 text-[15px]">Type the exact position</summary>
                 <div className="mt-3 grid grid-cols-2 gap-4">
                   <Field id="profile-lat" label="Latitude" error={errors.lat}>{input("lat", { inputMode: "decimal" })}</Field>
                   <Field id="profile-lng" label="Longitude" error={errors.lng}>{input("lng", { inputMode: "decimal" })}</Field>

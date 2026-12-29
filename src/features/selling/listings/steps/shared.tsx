@@ -5,27 +5,36 @@ import { AddressMap } from "@/components/listing/address-map";
 import { useKitGo } from "@/kit/go";
 import { Btn, Field, Notice, PickOne, Pills, Select, TextArea } from "@/kit/kit";
 import { toast } from "@/kit/toast";
-import { COUNTRIES, countryOf, TODAY, uid } from "../../lib";
+import { COUNTRIES, countryOf, sign, TODAY, uid } from "../../lib";
 import { shrink } from "../../photos";
 import { Photo } from "../../ui";
-import { DOCS, KINDS, kindName, placeOf, POLICIES, policyOf, problems, quality, type Listing, type PolicyId } from "../model";
+import { DOCS, fromPrice, KINDS, kindName, placeOf, POLICIES, policyOf, problems, quality, type Listing, type PolicyId } from "../model";
 import { saveListing } from "../store";
 import { TravellerView } from "../Traveller";
 
 export interface StepProps { l: Listing; set: (change: Partial<Listing>) => void; step: string; open: (step: string) => void }
 
 export const Ask = ({ title, children }: { title: string; children?: ReactNode }) => <header className="sell-ask"><h1 tabIndex={-1}>{title}</h1>{children && <p>{children}</p>}</header>;
-export const Part = ({ title, note, children }: { title: string; note?: string; children: ReactNode }) => <fieldset className="sell-part"><legend>{title}</legend>{note && <p>{note}</p>}{children}</fieldset>;
+export const Part = ({ title, note, children }: { title: string; note?: ReactNode; children: ReactNode }) => <fieldset className="sell-part"><legend>{title}</legend>{note && <p>{note}</p>}{children}</fieldset>;
 
 /* ---------- Where it is ---------- */
-export function PlaceFields({ l, set, addressLabel = "Street address", addressHint }: Pick<StepProps, "l" | "set"> & { addressLabel?: string; addressHint?: string }) {
-  const country = countryOf(l.country);
+/** The country also sets the currency, so changing it after the prices are in says so. */
+export function CountryCity({ l, set }: Pick<StepProps, "l" | "set">) {
+  const country = countryOf(l.country), [was] = useState(country.code), priced = fromPrice(l) !== null;
   return (
     <>
       <div className="k-two items-start">
-        <Select label="Country" value={l.country} onChange={(e) => { const c = countryOf(e.target.value); set({ country: c.name, city: c.cities[0].name, at: null, seasons: [] }); }}>{COUNTRIES.map((c) => <option key={c.name}>{c.name}</option>)}</Select>
+        <Select label="Country" value={l.country} onChange={(e) => { const c = countryOf(e.target.value); set({ country: c.name, city: c.cities[0].name, at: null, zones: [], seasons: [] }); }}>{COUNTRIES.map((c) => <option key={c.name}>{c.name}</option>)}</Select>
         <Select label="City" value={l.city} onChange={(e) => set({ city: e.target.value, at: null })}>{country.cities.map((c) => <option key={c.name}>{c.name}</option>)}</Select>
       </div>
+      {priced && was !== country.code && <Notice tone="warn" title={`Your prices are now in ${sign(country.code)}`}>The numbers haven’t changed, only the currency. Check each price before you send this.</Notice>}
+    </>
+  );
+}
+export function PlaceFields({ l, set, addressLabel = "Street address", addressHint }: Pick<StepProps, "l" | "set"> & { addressLabel?: string; addressHint?: string }) {
+  return (
+    <>
+      <CountryCity l={l} set={set} />
       <div className="k-two items-start">
         <Field label="Area" value={l.area} placeholder="Ikoyi" onChange={(e) => set({ area: e.target.value })} />
         <Field label={addressLabel} value={l.address} hint={addressHint} autoComplete="street-address" onChange={(e) => set({ address: e.target.value })} />
@@ -50,12 +59,12 @@ export function MapPin({ l, set }: Pick<StepProps, "l" | "set">) {
 }
 
 /* ---------- Cancellation ---------- */
-export function PolicyPicker({ value, onPick }: { value: PolicyId | ""; onPick: (id: PolicyId) => void }) {
+export function PolicyPicker({ value, onPick, shop }: { value: PolicyId | ""; onPick: (id: PolicyId) => void; /** Orders are collected, not booked. */ shop?: boolean }) {
   const picked = policyOf(value);
   return (
     <div className="k-form">
-      <PickOne label="Cancellation policy" value={value || null} onPick={onPick} items={POLICIES.map((p) => ({ id: p.id, title: p.name, note: p.line }))} />
-      {picked && <div className="sell-refund" aria-live="polite"><b>If a guest cancels</b><ol>{picked.steps.map((s) => <li key={s.when}><b>{s.back}</b><span>{s.when}</span></li>)}</ol></div>}
+      <PickOne label="Cancellation policy" value={value || null} onPick={onPick} items={POLICIES.map((p) => ({ id: p.id, title: p.name, note: shop && p.id === "none" ? "Every sale is final." : p.line }))} />
+      {picked && <div className="sell-refund" aria-live="polite"><b>{shop ? "If someone changes their mind" : "If a guest cancels"}</b><ol>{picked.steps.map((s) => <li key={s.when}><b>{s.back}</b><span>{shop ? s.when.replace("before", "before they collect it").replace("booking", "buying") : s.when}</span></li>)}</ol></div>}
     </div>
   );
 }

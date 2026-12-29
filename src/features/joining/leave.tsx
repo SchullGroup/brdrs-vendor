@@ -2,14 +2,18 @@
 /* Handing a business to someone else, or closing it. */
 import { useState, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Btn, Field, Lines, Notice, Outcome, Page, RowLink } from "@/kit/kit";
+import { Btn, Field, Lines, Loading, Notice, Outcome, Page, RowLink } from "@/kit/kit";
 import { toast } from "@/kit/toast";
+import { bookingHref } from "@/components/bookings/status";
+import { addDays, day } from "@/features/selling/lib";
+import { useAcrossBookings, useAcrossPayouts } from "@/lib/api/across";
 import { useMe } from "@/lib/api/me";
-import { dropBusiness, SAMPLES, setMoving, type Business } from "./businesses";
-import { countryOf, day, money, typeOf } from "./data";
+import { formatMoney } from "@/lib/format";
+import { useOpenBusiness } from "./all";
+import { dropBusiness, isOpen, SAMPLES, setMoving, type Business } from "./businesses";
+import { countryOf, typeOf } from "./data";
 import { OwnerOnly, WithBusiness } from "./owner-only";
 import { Photo, Tick } from "./parts";
-import { BOOKINGS, PAYOUTS } from "./together";
 
 /* ---------- Transfer ---------- */
 export function Transfer() {
@@ -64,13 +68,16 @@ export function Remove() {
 }
 
 function Close({ b, clear, onGone }: { b: Business; clear: boolean; onGone: () => void }) {
-  const router = useRouter(), [typed, setTyped] = useState(""), [busy, setBusy] = useState(false), code = countryOf(b.country).money;
-  const bookings = clear ? [] : BOOKINGS.filter((x) => x.business === b.id), owed = clear ? [] : PAYOUTS.filter((x) => x.business === b.id && x.state !== "Paid");
+  const router = useRouter(), [typed, setTyped] = useState(""), [busy, setBusy] = useState(false), open = useOpenBusiness(), { today, memberships } = useMe();
+  const ids = !clear && isOpen(b.standing) && memberships.some((m) => m.vendorId === b.id) ? [b.id] : [], coming = useAcrossBookings(ids, today, addDays(today, 365)), money = useAcrossPayouts(ids);
+  const bookings = coming.bookings, owed = money.each.flatMap((e) => e.data.payouts.filter((p) => p.status !== "COMPLETED" && !p.sentAgainIn));
   const back = { to: `/businesses/manage?id=${b.id}`, label: b.name };
+  if (coming.isPending || money.isPending) return <Loading>Checking bookings and money…</Loading>;
+  if (coming.isError || money.isError) return <Page back={back} title={`We can’t check ${b.name} right now`} narrow><Notice tone="bad" title="Something didn’t load" actions={<Btn small kind="white" onClick={() => { coming.refetch(); money.refetch(); }}>Try again</Btn>}>We need to see its bookings and money before you can close it.</Notice></Page>;
   if (bookings.length || owed.length) return (
     <Page back={back} title={`${b.name} can't close yet`} intro="People are counting on it. Sort these first, then come back here." narrow>
-      {bookings.length > 0 && <section><h2 className="k-h2 mb-1">{bookings.length === 1 ? "1 booking to honour or cancel" : `${bookings.length} bookings to honour or cancel`}</h2><div className="j-links">{bookings.map((x) => <RowLink key={x.ref} to="/bookings" title={x.guest} note={x.what} end={<span className="k-soft">{day(x.when)}</span>} />)}</div></section>}
-      {owed.length > 0 && <section><h2 className="k-h2 mb-1">Money still on its way to you</h2><div className="j-links">{owed.map((x) => <RowLink key={x.ref} to="/businesses?view=payouts" title={money(x.amount, code)} note={`Due ${day(x.when)}`} />)}</div></section>}
+      {bookings.length > 0 && <section><h2 className="k-h2 mb-1">{bookings.length === 1 ? "1 booking to honour or cancel" : `${bookings.length} bookings to honour or cancel`}</h2><div className="j-links">{bookings.map((x) => <RowLink key={x.id} onClick={() => open(b.id, bookingHref(x))} title={x.guestName} note={x.reference} end={<span className="k-soft">{day(x.date)}</span>} />)}</div></section>}
+      {owed.length > 0 && <section><h2 className="k-h2 mb-1">Money still on its way to you</h2><div className="j-links">{owed.map((x) => <RowLink key={x.id} onClick={() => open(b.id, x.status === "FAILED" ? "/payments/fix" : `/payments/payouts?id=${x.id}`)} title={formatMoney(x.netAmount, x.currency)} note={x.status === "FAILED" ? "It came back. Check the bank details" : `For ${day(x.periodStart)} to ${day(x.periodEnd)}`} />)}</div></section>}
       <Notice title="Only need a break?">Close your dates for as long as you like. Your page and reviews will be waiting.</Notice>
       <div className="k-acts"><Btn kind="soft" to="/bookings/availability">Close my dates</Btn><Btn kind="soft" to={`/businesses/transfer?id=${b.id}`}>Transfer it instead</Btn></div>
     </Page>

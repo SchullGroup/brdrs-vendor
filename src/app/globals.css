@@ -31,3 +31,13 @@
 html:has(dialog[open]) {
   overflow: hidden;
 }
+
+/* Printing (and "Save as PDF") keeps only what's marked data-print: a statement or a report. */
+@page { margin: 16mm; }
+@media print {
+  html:has([data-print]) body *:not([data-print], [data-print] *, :has([data-print])) { display: none !important; }
+  html:has([data-print]) body, html:has([data-print]) body *:has([data-print]) { display: block !important; position: static !important; inset: auto !important; width: auto !important; max-width: none !important; height: auto !important; max-height: none !important; margin: 0 !important; padding: 0 !important; overflow: visible !important; background: none !important; box-shadow: none !important; transform: none !important; }
+  [data-print] .k-btn, [data-print] .k-acts, [data-print] .sell-icon { display: none !important; }
+  [data-print] tr { break-inside: avoid; }
+  dialog::backdrop { display: none !important; }
+}

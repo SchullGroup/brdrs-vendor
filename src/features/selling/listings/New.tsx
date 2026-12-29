@@ -2,6 +2,8 @@
 import { Btn, Page } from "@/kit/kit";
 import { useKitGo } from "@/kit/go";
 import { Photo, Ready } from "../ui";
+import { useCurrentBranch, useMe } from "@/lib/api/me";
+import { COUNTRIES } from "../lib";
 import type { Kind } from "./model";
 import { saveListing, startListing, useListings } from "./store";
 import { DraftRows } from "./DraftRows";
@@ -11,15 +13,18 @@ const TILES: { kind: Kind; sub?: string; name: string; note: string; pic: string
   { kind: "experience", name: "An experience", note: "Tours, classes and day trips", pic: "pic:beachDrums", size: "w5" },
   { kind: "experience", sub: "Event", name: "An event", note: "Parties, fetes, concerts and suppers", pic: "pic:blockParty", size: "w5" },
   { kind: "restaurant", name: "A restaurant", note: "Your menu, tables and sittings", pic: "pic:supper", size: "w7" },
-  { kind: "transport", name: "Rides", note: "Airport pickup, cars, drivers and boats", pic: "pic:roadDay", size: "w6" },
-  { kind: "shop", name: "A shop", note: "Fashion, art, Carnival wear and things to take home", pic: "pic:goldCarnival", size: "w6" },
+  { kind: "transport", name: "Rides", note: "Airport pickup, cars, drivers and boats", pic: "pic:roadDay", size: "w4" },
+  { kind: "shop", name: "A shop", note: "Fashion, art, Carnival wear and things to take home", pic: "pic:carnivalRoad", size: "w4" },
+  { kind: "experience", sub: "Beauty and wellness", name: "Beauty and wellness", note: "Hair, make-up, massage and spa days", pic: "pic:goldCarnival", size: "w4" },
 ];
 
 export function NewListingPage() {
-  const go = useKitGo(), drafts = useListings().filter((l) => l.status === "draft");
+  const go = useKitGo(), vendor = useMe().vendor.id, drafts = useListings().filter((l) => l.status === "draft");
+  // Start where the business is, so most people never have to change it.
+  const city = useCurrentBranch()?.city, home = COUNTRIES.find((c) => c.cities.some((x) => x.name === city));
   const start = (kind: Kind, sub?: string) => {
-    const id = startListing(kind);
-    if (sub) saveListing(id, { sub });
+    const id = startListing(kind, vendor);
+    saveListing(id, { ...(sub && { sub }), ...(home && city && { country: home.name, city }) });
     go(`/listings/setup?id=${id}`);
   };
   return (

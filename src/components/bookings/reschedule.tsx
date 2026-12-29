@@ -276,7 +276,7 @@ function lasting(minutes: number) {
 }
 
 /** What they have now, and what they're being offered. */
-function Compare({ value, rows }: { value: BookingDetail; rows: { label: string; now: string; next: string }[] }) {
+function Compare({ value, rows, extraNights = 0 }: { value: BookingDetail; rows: { label: string; now: string; next: string }[]; /** How many more nights than they paid for. Fewer is negative. */ extraNights?: number }) {
   return (
     <>
       <Card title="What you’re offering">
@@ -284,7 +284,9 @@ function Compare({ value, rows }: { value: BookingDetail; rows: { label: string;
           <Lines rows={rows.map((r) => ({ label: r.label, value: <span className={r.now === r.next ? "" : "text-(--ink)"}>{r.next}</span> }))} />
         </div>
         {/* The booking's items carry over unchanged, so the price doesn't move. */}
-        <p className="mt-4 text-[15px] text-(--soft)">The price stays at {formatMoney(value.totalAmount, value.currency)}.</p>
+        {extraNights === 0
+          ? <p className="mt-4 text-[15px] text-(--soft)">The price stays at {formatMoney(value.totalAmount, value.currency)}.</p>
+          : <div className="mt-4"><Notice tone="warn" title={`The price stays at ${formatMoney(value.totalAmount, value.currency)}`}>{extraNights < 0 ? `That’s ${nights(-extraNights)} fewer for the same money. To give some back, refund part of it once they accept.` : `That’s ${nights(extraNights)} more for the same money. To charge for them, ask the guest to book the extra nights.`}</Notice></div>}
       </Card>
       <Group title="What they have now">
         <Lines rows={rows.map((r) => ({ label: r.label, value: r.now }))} />
@@ -372,7 +374,7 @@ function StayRescheduleForm({ booking, stay }: { booking: BookingDetail; stay: S
   const name = firstName(contactName(booking));
   const message =
     editedMessage ??
-    `Hi ${name}, we can host you from ${formatLongDate(checkIn)} to ${formatLongDate(checkOut)} (${nights(length)}). Do those dates work for you?`;
+    `Hi ${name}, we can host you from ${formatLongDate(checkIn)} to ${formatLongDate(checkOut)} (${nights(length)}).${length === stay.nights ? "" : ` The price stays at ${formatMoney(booking.totalAmount, booking.currency)}.`} Do those dates work for you?`;
 
   const checkInDays = [...new Set([...Array.from({ length: bookableDays }, (_, i) => addDays(me.today, i)), checkIn])].sort();
   const checkOutDays = [
@@ -411,6 +413,7 @@ function StayRescheduleForm({ booking, stay }: { booking: BookingDetail; stay: S
           aside={
             <Compare
               value={booking}
+              extraNights={length - stay.nights}
               rows={[
                 { label: "Check-in", now: formatLongDate(stay.checkInDate), next: formatLongDate(checkIn) },
                 { label: "Check-out", now: formatLongDate(stay.checkOutDate), next: formatLongDate(checkOut) },

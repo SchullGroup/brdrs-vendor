@@ -13,6 +13,7 @@ import {
   useDayCapacity,
   useRoomNight,
   useInventory,
+  useBookedDays,
   useRemoveDateBlock,
   useSaveAvailability,
   useSaveInventory,
@@ -93,7 +94,7 @@ function Fill({ name, booked, of, left, blocked }: { name: string; booked: numbe
   return (
     <li className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 gap-y-2.5 py-4">
       <span className="font-semibold">{name}</span>
-      <span className={`text-[15px] tabular-nums ${blocked ? "font-semibold text-(--warn)" : "text-(--soft)"}`}>{blocked ? "Blocked" : left}</span>
+      <span className={`text-[15px] tabular-nums ${blocked ? "font-semibold text-(--warn)" : "text-(--soft)"}`}>{blocked ? "Closed" : left}</span>
       <span className="col-span-2 h-2 overflow-hidden rounded-full bg-(--line)" role="img" aria-label={`${booked} of ${of} booked`}>
         <i className={`block h-full origin-left rounded-full transition-transform duration-300 ease-out ${blocked ? "bg-(--warn)" : "bg-(--ink)"}`} style={{ transform: `scaleX(${blocked ? 1 : of ? Math.min(1, booked / of) : 0})` }} />
       </span>
@@ -102,11 +103,11 @@ function Fill({ name, booked, of, left, blocked }: { name: string; booked: numbe
 }
 
 /** The free places as one big number, with the parts under it. */
-const DayBoard = ({ free, of, what, note, faded, children }: { free: number; of: number; what: string; note: string; faded: boolean; children: React.ReactNode }) => (
+const DayBoard = ({ free, of, what, note, closed, faded, children }: { free: number; of: number; closed: boolean; what: string; note: string; faded: boolean; children: React.ReactNode }) => (
   <Card className={faded ? "opacity-60" : ""}>
     <p className="flex flex-wrap items-end gap-x-3 gap-y-1">
-      <b className="font-display text-[clamp(56px,7vw,84px)] leading-[0.85] font-extrabold tracking-[-0.055em] tabular-nums">{free}</b>
-      <span className="font-display text-xl leading-tight font-bold tracking-[-0.02em]">of {of} {of === 1 ? what.replace(/s$/, "") : what} free</span>
+      <b className="font-display text-[clamp(56px,7vw,84px)] leading-[0.85] font-extrabold tracking-[-0.055em] tabular-nums">{closed ? "Closed" : free}</b>
+      {!closed && <span className="font-display text-xl leading-tight font-bold tracking-[-0.02em]">of {of} {of === 1 ? what.replace(/s$/, "") : what} free</span>}
     </p>
     <ul className="mt-5 divide-y divide-(--line)">{children}</ul>
     <p className="mt-3 text-[15px] text-(--soft)">{note}</p>
@@ -515,7 +516,7 @@ function DayCapacity({ branchId, note }: { branchId: string | undefined; note: s
           if (slots.length === 0) return <Empty title="No times set up yet">Add your lunch and dinner times below and this shows how full each one is.</Empty>;
           const of = slots.reduce((n, s) => n + s.capacity, 0);
           return (
-            <DayBoard free={slots.reduce((n, s) => n + s.available, 0)} of={of} what="seats" note={note} faded={day.isPlaceholderData}>
+            <DayBoard free={slots.reduce((n, s) => n + s.available, 0)} of={of} what="seats" note={note} closed={slots.every((s) => s.blocked)} faded={day.isPlaceholderData}>
               {slots.map((s) => <Fill key={s.time} name={s.time} booked={s.booked} of={s.capacity} left={`${s.available} seats left`} blocked={s.blocked} />)}
             </DayBoard>
           );
@@ -548,6 +549,7 @@ function RoomNight({ branchId }: { branchId: string | undefined }) {
               of={rooms.reduce((n, r) => n + (r.roomsAvailable ?? 0), 0)}
               what="rooms"
               note="Confirmed stays only. A request holds no room until you accept it."
+              closed={rooms.every((r) => r.blocked)}
               faded={night.isPlaceholderData}
             >
               {rooms.map((r) => <Fill key={r.offeringId} name={r.name} booked={r.booked} of={r.roomsAvailable ?? 0} left={`${r.available} of ${r.roomsAvailable ?? 0} left`} blocked={r.blocked} />)}
@@ -561,7 +563,7 @@ function RoomNight({ branchId }: { branchId: string | undefined }) {
 
 // One room type or tour package being edited. Hotels: rooms available and guests per room (second).
 // Tours: guests per departure and departure times (times, "HH:mm", "" for one not picked yet).
-type InventoryRow = { offeringId: string; name: string; count: string; second: string; times: string[] };
+type InventoryRow = { offeringId: string; name: string; count: string; second: string; times: string[]; taken: number };
 
 const maxDepartures = 12; // the backend's limit per package
 
@@ -584,7 +586,7 @@ const inventoryCopy = {
   },
 } as const;
 
-function toInventoryRows(data: HotelAvailability | TourAvailability): InventoryRow[] {
+function toInventoryRows(data: HotelAvailability | TourAvailability, booked?: Record<string, Record<string, number>>): InventoryRow[] {
   return data.type === "HOTEL"
     ? data.rooms.map((r) => ({
         offeringId: r.offeringId,
@@ -592,6 +594,7 @@ function toInventoryRows(data: HotelAvailability | TourAvailability): InventoryR
         count: r.roomsAvailable == null ? "" : String(r.roomsAvailable),
         second: r.maxGuests == null ? "" : String(r.maxGuests),
         times: [],
+        taken: r.booked,
       }))
     : data.packages.map((p) => ({
         offeringId: p.offeringId,
@@ -599,6 +602,7 @@ function toInventoryRows(data: HotelAvailability | TourAvailability): InventoryR
         count: p.guestsPerSlot == null ? "" : String(p.guestsPerSlot),
         second: "",
         times: p.departureTimes,
+        taken: Math.max(0, ...Object.values(booked?.[p.offeringId] ?? {})),
       }));
 }
 
@@ -630,13 +634,14 @@ function InventoryPage({ type }: { type: "HOTEL" | "TOUR" }) {
   const branchId = useCurrentBranch()?.id;
   const inventory = useInventory(type, branchId);
   const save = useSaveInventory();
+  const booked = useBookedDays().data;
   // Bumped on Save, so the form remounts with the saved values.
   const [resets, setResets] = useState(0);
   const [saved, setSaved] = useState(false);
   // Next keeps this page alive while hidden (docs: guides/preserving-ui-state); a "saved" from before would be stale.
   useLayoutEffect(() => () => setSaved(false), []);
   const words = inventoryCopy[type];
-  const rows = inventory.data ? toInventoryRows(inventory.data) : [];
+  const rows = inventory.data ? toInventoryRows(inventory.data, booked) : [];
 
   return (
     <Page title="Availability" intro={words.intro}>
@@ -759,6 +764,11 @@ function InventoryForm({
                     />
                   </div>
                 )}
+                {/* A saved number under what's already booked would leave someone without a room or a seat. */}
+                <p role="status" className={`text-[15px] text-(--warn) empty:hidden ${type === "HOTEL" ? "col-span-2 md:col-span-3" : "md:col-span-3"}`}>
+                  {row.count !== "" && isWhole(row.count, 0, 10000) && Number(row.count) < row.taken &&
+                    `${row.taken} ${row.taken === 1 ? "is" : "are"} already booked ${type === "HOTEL" ? "tonight" : "on one trip"}. Those bookings stay, so message the guests first if you can’t keep them.`}
+                </p>
               </li>
             );
           })}

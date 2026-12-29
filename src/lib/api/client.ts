@@ -60,6 +60,7 @@ export type RequestOptions = {
   body?: unknown;
   auth?: boolean; // send the access token; default true, sign-in calls turn it off
   signal?: AbortSignal;
+  vendorId?: string; // ask about this business instead of the one picked in the sidebar
 };
 
 function buildUrl(path: string, query?: RequestOptions["query"]) {
@@ -100,7 +101,7 @@ async function send(method: string, path: string, options: RequestOptions, token
   if (options.body !== undefined) headers["Content-Type"] = "application/json";
   if (token) headers.Authorization = `Bearer ${token}`;
   // A user in several vendors picks one in the sidebar; without it the backend uses their first.
-  const vendorId = getWorkspace().vendorId;
+  const vendorId = options.vendorId ?? getWorkspace().vendorId;
   if (vendorId && path.startsWith("/vendor/")) headers["x-vendor-id"] = vendorId;
   try {
     return await fetch(buildUrl(path, options.query), {

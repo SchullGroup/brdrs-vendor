@@ -11,7 +11,7 @@ import { partnerSignupUrl } from "./account-picker";
 
 export const fieldClass =
   "flex h-12 items-center gap-2.5 rounded-md border border-line bg-white px-3.5 focus-within:outline-2 focus-within:outline-brand";
-export const inputClass = "min-w-0 flex-1 bg-transparent text-[15px] outline-none";
+export const inputClass = "min-w-0 flex-1 self-stretch bg-transparent text-base outline-none";
 
 export function LoginForm() {
   const router = useRouter();
@@ -75,18 +75,18 @@ export function LoginForm() {
             aria-label={showPassword ? "Hide password" : "Show password"}
             aria-pressed={showPassword}
             onClick={() => setShowPassword((shown) => !shown)}
-            className="shrink-0 rounded text-muted hover:text-ink"
+            className="-my-3 -mr-3 grid size-11 shrink-0 place-items-center rounded-full text-muted hover:text-ink"
           >
             {showPassword ? <EyeOff className="size-5" /> : <Eye className="size-5" />}
           </button>
         </div>
 
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
-          <label className="flex items-center gap-2.5 text-[15px]">
+          <label className="-my-3 flex min-h-11 items-center gap-2.5 text-[15px]">
             <input type="checkbox" name="remember" defaultChecked className="size-4 shrink-0 accent-brand" />
             Keep me signed in for 30 days
           </label>
-          <Link href="/forgot-password" className="text-[15px] font-semibold text-brand hover:underline">
+          <Link href="/forgot-password" className="-my-3 py-3 text-[15px] font-semibold text-brand hover:underline">
             Forgot password?
           </Link>
         </div>

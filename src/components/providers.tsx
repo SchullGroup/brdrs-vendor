@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ApiError } from "@/lib/api/client";
+import "@/kit/strayPress";
+import "@/kit/sideways";
 
 // 4xx answers won't change on a retry; network and server errors might.
 const retry = (failures: number, error: unknown) =>

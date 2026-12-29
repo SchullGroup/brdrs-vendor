@@ -1,17 +1,8 @@
-import { Suspense } from "react";
-import { io } from "next/cache";
-import { formatLongDate } from "@/lib/format";
 import { ThemeButton } from "@/kit/ThemeButton";
 import { MobileNav } from "./mobile-nav";
 import { SectionTitle } from "./nav";
-import { NotificationsBell, UserMenu } from "./session";
+import { NotificationsBell, Today, UserMenu } from "./session";
 import { SidebarContent } from "./sidebar";
-
-// Request-time value, so it must stay out of the prerendered shell.
-async function Today() {
-  await io();
-  return formatLongDate(new Date().toISOString());
-}
 
 export function TopBar() {
   return (
@@ -25,9 +16,7 @@ export function TopBar() {
 
       <div className="flex items-center gap-5">
         <p className="hidden text-sm text-muted sm:block">
-          <Suspense>
-            <Today />
-          </Suspense>
+          <Today />
         </p>
 
         <ThemeButton />

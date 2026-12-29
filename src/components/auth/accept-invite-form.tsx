@@ -42,7 +42,7 @@ export function AcceptInviteForm() {
             ? "The link is missing its invitation code. Open the link from your email again."
             : errorMessage(invitation.error, "We couldn't load this invitation. Try again.")}
         </p>
-        <Link href="/login" className="mt-6 w-fit text-[15px] font-semibold text-brand hover:underline">
+        <Link href="/login" className="mt-3 w-fit py-3 text-[15px] font-semibold text-brand hover:underline">
           Go to sign in
         </Link>
       </>

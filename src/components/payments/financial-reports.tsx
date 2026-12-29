@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Download } from "lucide-react";
+import { Download, Printer } from "lucide-react";
 import { Field, Select, control, inputClass } from "@/components/listing/form-controls";
 import { Failed, Group, Loaded, Split } from "@/components/parts";
 import { Btn, Card, Empty, Lines, Page, Table } from "@/kit/kit";
@@ -17,6 +17,7 @@ import {
 } from "@/lib/api/payments";
 import { formatDateRange, formatMoney } from "@/lib/format";
 import { payoutStatusLabel } from "@/lib/labels";
+import { printPage } from "@/lib/print";
 
 const currencyName: Record<Currency, string> = {
   NGN: "Nigerian naira",
@@ -70,20 +71,26 @@ export function FinancialReports() {
   }
 
   return (
-    // TODO(backend): a PDF of the same report. Until then there's only the CSV.
+    // TODO(backend): a PDF of the same report. Until then the browser makes one from this page.
     <Page
       back={{ to: "/payments/statements", label: "Statements" }}
       title="Build a report"
       intro="Any dates you like, for your own books or your accountant."
       actions={
-        <Btn kind="soft" disabled={!report.data} busy={exportCsv.isPending} onClick={() => exportCsv.mutate(params)}>
-          <Download aria-hidden />
-          Download CSV
-        </Btn>
+        <>
+          <Btn kind="soft" disabled={!report.data} busy={exportCsv.isPending} onClick={() => exportCsv.mutate(params)}>
+            <Download aria-hidden />
+            Download CSV
+          </Btn>
+          <Btn kind="soft" disabled={!report.data} onClick={printPage}>
+            <Printer aria-hidden />
+            Print or save as PDF
+          </Btn>
+        </>
       }
     >
       <Failed error={exportCsv.error} fallback="We couldn’t download the report. Try again." />
-      <Card>
+      <Card className="print:hidden">
         <form onSubmit={generate} noValidate className="grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-[1fr_1fr_1.1fr_1.2fr_auto]">
           <Field id="report-from" label="From" error={error}>
             <input {...control("report-from", error)} type="date" className={inputClass} value={draft.from} onChange={(e) => setDraft({ ...draft, from: e.target.value })} />
@@ -108,7 +115,8 @@ export function FinancialReports() {
 
       <Loaded query={report} what="your report">
         {(data) => (
-          <div className={`grid gap-11 ${report.isPlaceholderData ? "opacity-60" : ""}`}>
+          <div data-print className={`grid gap-11 ${report.isPlaceholderData ? "opacity-60" : ""}`}>
+            <h1 className="hidden text-3xl font-extrabold print:block">{data.vendorName}: {formatDateRange(data.period.from, data.period.to)}</h1>
             <ReportView report={data} />
           </div>
         )}

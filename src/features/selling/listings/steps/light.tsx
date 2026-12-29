@@ -1,5 +1,6 @@
 "use client";
 import { Field, Notice, Pills, Select, TextArea } from "@/kit/kit";
+import { KitLink } from "@/kit/link";
 import { money, plural } from "../../lib";
 import { ItemList, MoneyField, NumberField, Stepper } from "../../ui";
 import { codeOf, KINDS, type Dish, type Product, type Route, type Sitting, type TableSize, type Vehicle } from "../model";
@@ -46,8 +47,8 @@ export function LightStep(props: StepProps) {
     case "handover": return (
       <><Ask title="How do people get their order?">Pick all that apply. Travellers often want it at their hotel.</Ask>
         <Pills label="Handover" items={asPills(HANDOVER)} value={l.handover} onPick={(id) => set({ handover: l.handover.includes(id) ? l.handover.filter((x) => x !== id) : [...l.handover, id] })} />
-        <Part title="Opening hours" note="The same every day for now. Set different days in the calendar."><div className="k-two items-start"><Field label="Opens" type="time" value={l.opens} onChange={(e) => set({ opens: e.target.value })} /><Field label="Closes" type="time" value={l.closes} onChange={(e) => set({ closes: e.target.value })} /></div></Part>
-        <Part title="Returns" note="What happens if someone changes their mind before they collect it."><PolicyPicker value={l.policy} onPick={(policy) => set({ policy })} /></Part></>
+        <Part title="Opening hours" note={<>The same every day here. For different hours on different days, or days you’re closed, use your <KitLink to="/listing" className="k-link">business details</KitLink>.</>}><div className="k-two items-start"><Field label="Opens" type="time" value={l.opens} onChange={(e) => set({ opens: e.target.value })} /><Field label="Closes" type="time" value={l.closes} onChange={(e) => set({ closes: e.target.value })} /></div></Part>
+        <Part title="Returns" note="What happens if someone changes their mind before they collect it."><PolicyPicker shop value={l.policy} onPick={(policy) => set({ policy })} /></Part></>
     );
     case "vehicles": return (
       <><Ask title="What will they travel in?">Count seats for passengers, not the driver.</Ask>

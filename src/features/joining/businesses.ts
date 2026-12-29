@@ -1,4 +1,5 @@
 "use client";
+import { TODAY } from "@/features/selling/lib";
 import { photoOf, type TypeId } from "./data";
 import { persisted } from "./persist";
 
@@ -15,7 +16,7 @@ export interface Business {
 
 /** TODO(backend): every business this owner holds, with its own review, payouts and documents. */
 export const SAMPLES: Business[] = [
-  { id: "v-1", name: "Hotel Marbella", type: "hotel", country: "NG", city: "Lagos", img: "/media/palm-pool.jpg", standing: "live", paid: "Sample Bank account ending 4821" },
+  { id: "v-1", name: "Hotel Marbella", type: "hotel", country: "NG", city: "Lagos", img: "/media/palm-pool.jpg", standing: "live", paid: "Sample Bank account ending 0000" },
   { id: "v-2", name: "Marbella Boat Trips", type: "tour", country: "NG", city: "Lagos", img: "/media/coconuts.jpg", standing: "live", paid: "Sample Bank account ending 4821" },
   { id: "v-3", name: "Marbella Rooms", type: "short-let", country: "GB", city: "London", img: "/media/traveller.jpg", standing: "live", paid: "Payment partner, account ending 7730" },
   { id: "v-4", name: "Marbella Kitchen", type: "restaurant", country: "GH", city: "Accra", img: "/media/skewers.jpg", standing: "under-review", paid: "Mobile money ending 0917", sent: "2026-12-27" },
@@ -24,13 +25,12 @@ export const SAMPLES: Business[] = [
 const store = persisted<{ list: Business[] }>("brdrs-businesses-1", { list: SAMPLES });
 export const useBusinesses = () => store.use().list;
 export const findBusiness = (list: Business[], id: string | null | undefined) => list.find((b) => b.id === id);
-const today = () => new Date().toISOString().slice(0, 10);
-export const setStanding = (id: string, standing: Standing) => store.set({ list: store.get().list.map((b) => (b.id === id ? { ...b, standing, sent: standing === "resent" ? today() : b.sent } : b)) });
+export const setStanding = (id: string, standing: Standing) => store.set({ list: store.get().list.map((b) => (b.id === id ? { ...b, standing, sent: standing === "resent" ? TODAY : b.sent } : b)) });
 export const setMoving = (id: string, moving: Business["moving"]) => store.set({ list: store.get().list.map((b) => (b.id === id ? { ...b, moving } : b)) });
 export const dropBusiness = (id: string) => store.set({ list: store.get().list.filter((b) => b.id !== id) });
 export function addBusiness(b: Pick<Business, "name" | "type" | "country" | "city" | "paid">): string {
   const id = `new-${Date.now()}`;
-  store.set({ list: [...store.get().list, { ...b, id, img: photoOf(b.type, b.country), standing: "under-review", sent: today(), added: true }] });
+  store.set({ list: [...store.get().list, { ...b, id, img: photoOf(b.type, b.country), standing: "under-review", sent: TODAY, added: true }] });
   return id;
 }
 

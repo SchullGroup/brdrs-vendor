@@ -8,7 +8,7 @@ import { WithListing } from "./Frame";
 import { type Listing } from "./model";
 import { saveListing, titleOf } from "./store";
 
-export const PausePage = () => <WithListing>{(l) => <Pause key={l.id} l={l} />}</WithListing>;
+export const PausePage = () => <WithListing level="EDIT">{(l) => <Pause key={l.id} l={l} />}</WithListing>;
 
 function Pause({ l }: { l: Listing }) {
   const show = useShow(), edits = useDayEdits(l.id), go = useKitGo();

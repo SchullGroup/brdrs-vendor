@@ -26,9 +26,11 @@ export const nightsBetween = (from: string, to: string) => Math.round((at(to).ge
 /** 0 is Monday. */
 export const weekday = (iso: string) => (at(iso).getUTCDay() + 6) % 7;
 
-const SIGNS: Record<string, string> = { NGN: "₦", GHS: "GH₵", KES: "KSh ", RWF: "RF ", ZAR: "R", TTD: "TT$", JMD: "J$", BBD: "Bds$", XCD: "EC$", USD: "$", GBP: "£", EUR: "€" };
+const SIGNS: Record<string, string> = { NGN: "₦", GHS: "GH₵", KES: "KSh ", RWF: "RF ", ZAR: "R", TTD: "TT$", JMD: "J$", BBD: "Bds$", XCD: "EC$", USD: "$", GBP: "£", EUR: "€", CAD: "CA$" };
 export const sign = (code: string) => (SIGNS[code] ?? `${code} `).trim();
 /** "₦247,500" */
+/** A worked-out price, rounded to something people would really charge. Small amounts stay exact: £140 can't become £0. */
+export const tidy = (amount: number) => { const step = amount >= 20_000 ? 500 : amount >= 2_000 ? 10 : 1; return Math.round(amount / step) * step; };
 export const money = (amount: number, code = "NGN") => `${amount < 0 ? "-" : ""}${SIGNS[code] ?? `${code} `}${Math.abs(Math.round(amount)).toLocaleString("en-GB")}`;
 
 export const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-GB")} ${n === 1 ? one : many}`;
@@ -61,5 +63,9 @@ export const COUNTRIES: Country[] = [
   { name: "Jamaica", code: "JMD", cities: [{ name: "Kingston", at: [17.9712, -76.7936] }], seasons: [{ name: "Carnival", from: "2027-04-01", to: "2027-04-06" }] },
   { name: "St Lucia", code: "XCD", cities: [{ name: "Castries", at: [14.0101, -60.9875] }], seasons: [{ name: "Carnival", from: "2027-07-10", to: "2027-07-21" }] },
   { name: "Anguilla", code: "XCD", cities: [{ name: "The Valley", at: [18.2154, -63.0578] }], seasons: [{ name: "Summer Festival", from: "2027-07-30", to: "2027-08-08" }] },
+  // Businesses based here join through the payment partner, so they need somewhere to put their listings.
+  { name: "United Kingdom", code: "GBP", cities: [{ name: "London", at: [51.5074, -0.1278] }, { name: "Birmingham", at: [52.4862, -1.8904] }, { name: "Manchester", at: [53.4808, -2.2426] }], seasons: [{ name: "August bank holiday", from: "2027-08-28", to: "2027-08-30" }] },
+  { name: "United States", code: "USD", cities: [{ name: "Atlanta", at: [33.749, -84.388] }, { name: "Houston", at: [29.7604, -95.3698] }, { name: "Miami", at: [25.7617, -80.1918] }, { name: "New York", at: [40.7128, -74.006] }], seasons: [{ name: "Labor Day weekend", from: "2027-09-03", to: "2027-09-06" }] },
+  { name: "Canada", code: "CAD", cities: [{ name: "Toronto", at: [43.6532, -79.3832] }], seasons: [{ name: "Toronto Carnival", from: "2027-07-29", to: "2027-08-02" }] },
 ];
 export const countryOf = (name: string) => COUNTRIES.find((c) => c.name === name) ?? COUNTRIES[0];

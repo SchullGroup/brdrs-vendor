@@ -1,7 +1,9 @@
 /* What the joining flow asks for, and of whom. Lists and wording are samples.
    TODO(backend): business types, countries and required documents should come from BRDRS settings. */
 
-export type TypeId = "hotel" | "short-let" | "restaurant" | "tour" | "events" | "transport" | "shop";
+import salon from "../selling/media/gold-carnival.jpg";
+
+export type TypeId = "hotel" | "short-let" | "restaurant" | "tour" | "agent" | "events" | "transport" | "beauty" | "shop";
 export type DocId = "id" | "registration" | "right-to-let" | "food" | "insurance" | "vehicle" | "letter";
 
 export interface BusinessType { id: TypeId; name: string; /** Finishes "I run …". */ say: string; note: string; img: string; focus?: string; /** When the business is in the Caribbean, if the usual photo is plainly somewhere else. */ mash?: string; line: string; papers: DocId[] }
@@ -9,9 +11,11 @@ export const TYPES: BusinessType[] = [
   { id: "hotel", name: "Hotel", say: "a hotel", note: "Rooms with a front desk", img: "/media/palm-pool.jpg", focus: "50% 72%", line: "Twelve quiet rooms, five minutes from the water", papers: ["insurance"] },
   { id: "short-let", name: "Short let", say: "a short let", note: "A home, flat or villa guests have to themselves", img: "/media/hammock.jpg", focus: "42% 40%", line: "A two-bed flat with a pool and fast wifi", papers: ["right-to-let"] },
   { id: "restaurant", name: "Restaurant", say: "a restaurant", note: "Restaurants, bars, cafés and supper clubs", img: "/media/supper.jpg", line: "Long tables, loud music and party jollof", papers: ["food"] },
-  { id: "tour", name: "Tour or activity", say: "tours", note: "Tours, day trips, classes and boat rides", img: "/media/beach-drums-poster.jpg", mash: "/media/coconuts.jpg", focus: "50% 30%", line: "A morning walk with drummers on the beach", papers: ["insurance"] },
+  { id: "tour", name: "Tour operator", say: "tours", note: "Tours, day trips, classes and boat rides", img: "/media/beach-drums-poster.jpg", mash: "/media/coconuts.jpg", focus: "50% 30%", line: "A morning walk with drummers on the beach", papers: ["insurance"] },
+  { id: "agent", name: "Travel agent or DMC", say: "a travel agency", note: "Whole trips planned and booked for people, or ground services for other agents", img: "/media/coconuts.jpg", line: "Ten days home, planned from the airport and back", papers: ["insurance"] },
   { id: "events", name: "Events", say: "events", note: "Parties, fetes, shows and festivals", img: "/media/rooftop-bar.jpg", focus: "50% 30%", line: "A rooftop party every Sunday until late", papers: ["insurance"] },
   { id: "transport", name: "Transport", say: "transport", note: "Airport pickups, drivers and car hire", img: "/media/landing-poster.jpg", focus: "50% 40%", line: "Airport pickups with a driver who waits", papers: ["vehicle", "insurance"] },
+  { id: "beauty", name: "Beauty and wellness", say: "a salon or spa", note: "Hair, make-up, nails, massage and spas", img: salon.src, focus: "50% 20%", line: "Braids, make-up and a chair that’s ready when you land", papers: ["insurance"] },
   { id: "shop", name: "Shop", say: "a shop", note: "Fashion, crafts, costumes and gifts", img: "/media/traveller.jpg", focus: "70% 30%", line: "Handmade leather bags and sandals", papers: [] },
 ];
 export const typeOf = (id: string) => TYPES.find((t) => t.id === id) ?? TYPES[0];
@@ -36,8 +40,8 @@ export const countryOf = (code: string) => COUNTRIES.find((c) => c.code === code
 /** The name as it reads after "in": "the United Kingdom". */
 export const said = (code: string) => { const c = countryOf(code); return `${["GB", "US", "NL"].includes(c.code) ? "the " : ""}${c.name}`; };
 const MONEY = new Intl.DisplayNames("en-GB", { type: "currency" });
-/** "Nigerian naira", "Trinidad & Tobago dollar" */
-export const moneyName = (code: string) => (MONEY.of(code) ?? code).replace(/ (\S+)$/, (_, last: string) => ` ${last.toLowerCase()}`);
+/** "Nigerian naira", "Trinidad & Tobago dollars": how it reads after "we pay you in". */
+export const moneyName = (code: string) => (MONEY.of(code) ?? code).replace(/ (\S+)$/, (_, last: string) => ` ${last.toLowerCase().replace(/^(dollar|pound|euro|cedi|shilling|franc)$/, "$1s")}`).replace(/^Euro$/, "euros");
 
 /** TODO(copy): BRDRS hasn't confirmed which documents each kind of business needs. */
 export const PAPERS: Record<DocId, { name: string; ask: string }> = {
@@ -50,8 +54,6 @@ export const PAPERS: Record<DocId, { name: string; ask: string }> = {
   letter: { name: "Letter from the owner", ask: "One line saying you can sign for the business, with their signature." },
 };
 
-const SYMBOL: Record<string, string> = { NGN: "₦", GHS: "GH₵", KES: "KSh", RWF: "FRw", ZAR: "R", TTD: "TT$", JMD: "J$", BBD: "Bds$", XCD: "EC$", GBP: "£", USD: "$", CAD: "CA$", EUR: "€" };
-export const money = (n: number, code: string) => `${SYMBOL[code] ?? `${code} `}${n.toLocaleString("en-GB")}`;
 const DAY = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 /** "2027-01-08" → "Fri 8 Jan 2027" */
 export const day = (iso: string) => DAY.format(new Date(iso)).replaceAll(",", "");

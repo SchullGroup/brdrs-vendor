@@ -14,7 +14,7 @@ import { JoinTop, Photo, useFreshPage } from "./parts";
 /** Claim a page BRDRS already has. TODO(backend): search, proof and the decision (V23) all come from the server. */
 export function Claim() {
   const params = useSearchParams(), show = params.get("show"), step = params.get("step");
-  const place = LISTED.find((l) => l.id === params.get("id")) ?? (show || step ? LISTED[0] : undefined);
+  const place = LISTED.find((l) => l.id === params.get("id")) ?? (!params.get("id") && (show || step) ? LISTED[0] : undefined);
   useFreshPage(`${place?.id} ${show} ${step}`);
   return (
     <>

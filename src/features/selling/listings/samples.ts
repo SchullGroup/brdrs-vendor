@@ -4,7 +4,7 @@ import { blank, type Kind, type Listing } from "./model";
 
 /* TODO(backend): GET the vendor's listings. Names, prices, addresses and dates here are placeholders. */
 const pics = (...names: Pic[]) => names.map((n) => ({ id: n, src: `pic:${n}`, width: 1600 }));
-const made = (id: string, kind: Kind, rest: Partial<Listing>): Listing => ({ ...blank(id, kind, TODAY), ...rest });
+const made = (id: string, kind: Kind, rest: Partial<Listing>): Listing => ({ ...blank(id, kind, TODAY, "v-1"), ...rest });
 const legal = { payout: "main", taxName: "Marbella Group Ltd", taxId: "00000000-0000", invoiceEmail: "accounts@example.com", documents: { registration: "registration.pdf", licence: "hotel-licence.pdf", insurance: "insurance.pdf" }, terms: true };
 
 export const SAMPLES: Listing[] = [
@@ -60,5 +60,38 @@ export const SAMPLES: Listing[] = [
   made("shop", "shop", {
     status: "paused", pausedUntil: "2027-01-11", sub: "Art and craft", name: "The Marbella Shop", area: "Ikoyi", address: "12 Sample Street", photos: pics("traveller", "whiteLiving", "goldLiving"), policy: "flexible", about: "Prints, candles and the robe everyone asks about. Pick it up at reception or have it in your room when you land.",
     products: [{ id: "i1", name: "Lagoon print", note: "A3, unframed", price: 22000, stock: 14 }, { id: "i2", name: "The robe", note: "Cotton, one size", price: 48000, stock: 6 }, { id: "i3", name: "Palm candle", note: "40 hours", price: 15500, stock: 0 }], handover: ["Pick up in store", "Delivered to a guest’s room"], seen: ["basics", "products", "handover", "photos"], step: "review",
+  }),
+
+  /* Marbella Boat Trips */
+  made("sunset", "experience", {
+    vendor: "v-2", status: "live", sub: "Tour", name: "Sunset cruise", area: "Victoria Island", address: "The jetty, Sample Road", at: [6.4281, 3.4219], photos: pics("coconuts", "beachDrums", "hammock"), policy: "flexible",
+    about: "Two hours on the water with a cool box and a speaker. We leave while it’s still bright and come back with the lights of the island on both sides.", highlights: ["Sunset from the water", "Bring your own music", "One drink on us"],
+    stops: [{ id: "a", name: "Meet at the jetty", note: "Life jackets and a drink", minutes: 15 }, { id: "b", name: "Out on the lagoon", note: "Your playlist, or ours", minutes: 105 }],
+    included: ["Boat", "Life jackets", "One drink"], excluded: ["Food"], bring: ["Something warm for the ride back"], prices: [{ id: "p1", name: "Adult", note: "13 and over", price: 45000, count: 0 }], privatePrice: 480000, privateSize: 12,
+    days: [0, 3, 4, 5, 6], times: ["17:00"], capacity: 12, cutoffHours: 2, seen: ["type", "words", "plan", "meet", "included", "prices", "schedule", "policy", "photos"], step: "review",
+  }),
+  made("island", "experience", {
+    vendor: "v-2", status: "live", sub: "Day trip", name: "Island day trip", area: "Victoria Island", address: "The jetty, Sample Road", at: [6.4281, 3.4219], photos: pics("hammock", "coconuts", "beachDrums"), policy: "moderate",
+    about: "Boat across, a hammock with your name on it and grilled fish at two. Back before the evening traffic.", highlights: ["Boat both ways", "Lunch on the sand", "Swim or do nothing"],
+    stops: [{ id: "a", name: "Boat across", note: "Sit at the front if you like spray", minutes: 30 }, { id: "b", name: "Beach time and lunch", note: "Grilled fish or plantain", minutes: 300 }, { id: "c", name: "Boat back", note: "", minutes: 30 }],
+    included: ["Boat both ways", "Lunch", "Life jacket"], excluded: ["Drinks"], bring: ["Swimwear", "Towel"], prices: [{ id: "p1", name: "Adult", note: "13 and over", price: 60000, count: 0 }, { id: "p2", name: "Child", note: "4 to 12", price: 35000, count: 0 }],
+    days: [2, 4, 5, 6], times: ["09:30"], capacity: 12, cutoffHours: 24, seen: ["type", "words", "plan", "meet", "included", "prices", "schedule", "policy", "photos"], step: "review",
+  }),
+  made("sandbar", "experience", {
+    vendor: "v-2", status: "draft", sub: "Tour", name: "Sandbar swim", area: "Victoria Island", address: "The jetty, Sample Road", at: [6.4281, 3.4219], photos: pics("coconuts"), about: "A short ride to the sandbar, an hour in the shallows and back before lunch.", savedOn: addDays(TODAY, -4),
+    stops: [{ id: "a", name: "Out to the sandbar", note: "", minutes: 40 }], included: ["Boat", "Life jackets"], prices: [{ id: "p1", name: "Adult", note: "13 and over", price: 38000, count: 0 }], seen: ["type", "words", "plan", "meet", "included", "prices"], step: "schedule",
+  }),
+  /* Marbella Rooms, London */
+  made("flat", "stay", {
+    ...legal, vendor: "v-3", taxName: "Marbella Rooms Ltd", status: "live", sub: "Short-let", name: "Marbella Rooms", country: "United Kingdom", city: "London", area: "Peckham", address: "8 Sample Mews", at: [51.4699, -0.0693], photos: pics("traveller", "whiteLiving", "goldLiving", "darkLoft", "supper"),
+    about: "A quiet flat for when you’re back in London. Sleeps three, ten minutes from the station and round the corner from good plantain.", rooms: [{ id: "whole", name: "Whole flat", count: 1, bed: "Double", beds: 1, guests: 3, size: 46, bath: "Private", price: 140 }],
+    amenities: ["Wi-Fi", "Hot water", "Kitchen", "Smart TV", "Late check-in"], languages: ["English", "Yoruba"], policy: "moderate", weekly: 12, minNights: 2, seen: ["type", "place", "rooms", "facilities", "rules", "photos", "prices", "calendar", "money", "legal"], step: "review",
+  }),
+  /* Marbella Kitchen, Accra: the business itself is still being checked */
+  made("osu", "restaurant", {
+    vendor: "v-4", status: "checking", sentOn: "2026-12-27", sub: "Pan-African", name: "Marbella Kitchen", country: "Ghana", city: "Accra", area: "Osu", address: "5 Sample Lane", at: [5.556, -0.182], photos: pics("skewers", "supper", "grillPlate"), about: "Charcoal, good bread and a long table on Thursdays. Come hungry and bring people.", policy: "flexible",
+    menu: [{ id: "m1", name: "Pepper soup", section: "To start", note: "Goat, scent leaf, slow heat", price: 95 }, { id: "m2", name: "Suya skewers", section: "From the grill", note: "Beef or chicken, yaji, onion", price: 140 }, { id: "m3", name: "Coconut rice", section: "Mains", note: "Plantain or prawns", price: 110 }],
+    tables: [{ id: "t1", name: "Tables for two", seats: 2, count: 8 }, { id: "t2", name: "Tables for four", seats: 4, count: 6 }, { id: "t3", name: "The long table", seats: 14, count: 1 }],
+    sittings: [{ id: "s1", name: "Lunch", from: "12:00", to: "15:00", minutes: 90 }, { id: "s2", name: "Dinner", from: "18:30", to: "22:30", minutes: 120 }], seen: ["basics", "menu", "tables", "photos"], step: "review",
   }),
 ];

@@ -4,7 +4,7 @@ import { Plus } from "lucide-react";
 import { Btn, Field, Lines, Notice, Toggle } from "@/kit/kit";
 import { KitLink } from "@/kit/link";
 import { toast } from "@/kit/toast";
-import { dates, money, nightsBetween, plural, TODAY, uid, useShow } from "../lib";
+import { tidy, dates, money, nightsBetween, plural, TODAY, uid, useShow } from "../lib";
 import { Group, MoneyField, Sheet, Split, Stepper } from "../ui";
 import { ListingFrame, WithListing } from "./Frame";
 import { codeOf, fromPrice, isEvent, KINDS, type Listing, type SeasonRate } from "./model";
@@ -12,7 +12,6 @@ import { saveListing } from "./store";
 import { seasonIdeas } from "./steps/stay";
 
 export const PricingPage = () => <WithListing>{(l) => <Pricing l={l} />}</WithListing>;
-const round = (n: number) => Math.round(n / 500) * 500;
 
 function Pricing({ l }: { l: Listing }) {
   const code = codeOf(l), base = fromPrice(l) ?? 0, nightly = l.kind === "stay", show = useShow(), ideas = seasonIdeas(l);
@@ -29,8 +28,8 @@ function Pricing({ l }: { l: Listing }) {
     </ListingFrame>
   );
   const rows = [
-    { name: "A usual day", price: base, on: true }, { name: "Friday and Saturday", price: round(base * (1 + l.weekend / 100)), on: l.weekend > 0 },
-    ...l.seasons.filter((s) => s.on).map((s) => ({ name: s.name, price: round(base * (1 + s.change / 100)), on: true })),
+    { name: "A usual day", price: base, on: true }, { name: "Friday and Saturday", price: tidy(base * (1 + l.weekend / 100)), on: l.weekend > 0 },
+    ...l.seasons.filter((s) => s.on).map((s) => ({ name: s.name, price: tidy(base * (1 + s.change / 100)), on: true })),
   ], top = Math.max(...rows.map((r) => r.price));
   return (
     <ListingFrame l={l} page="pricing">
@@ -42,7 +41,7 @@ function Pricing({ l }: { l: Listing }) {
       }>
         <Group title={nightly ? "Usual price a night" : `Usual price a ${each || "booking"}`}><div className="k-two items-start">{usual.map((u) => <MoneyField key={u.id} label={u.name} code={code} value={u.price} onChange={(price) => setUsual(u.id, price)} />)}</div></Group>
         <Group title="Weekends">
-          <Toggle title="Charge more on Fridays and Saturdays" note={l.weekend ? `${l.weekend}% more, so ${money(round(base * (1 + l.weekend / 100)), code)}` : "Same price every day"} on={l.weekend > 0} onChange={(on) => saveListing(l.id, { weekend: on ? 10 : 0 })} />
+          <Toggle title="Charge more on Fridays and Saturdays" note={l.weekend ? `${l.weekend}% more, so ${money(tidy(base * (1 + l.weekend / 100)), code)}` : "Same price every day"} on={l.weekend > 0} onChange={(on) => saveListing(l.id, { weekend: on ? 10 : 0 })} />
           {l.weekend > 0 && <div className="mt-3 px-5"><Stepper label="Percent more" value={l.weekend} min={1} max={100} onChange={(weekend) => saveListing(l.id, { weekend })} say={(n) => `${n}%`} /></div>}
         </Group>
         <Group title="Busy seasons" note="Set these early. People book big weeks months ahead." action={<Btn small kind="soft" onClick={() => setEdit({ id: uid(), name: "", from: "", to: "", change: 20, minNights: nightly ? 2 : 1, on: true })}><Plus aria-hidden className="size-4" />Add dates</Btn>}>
@@ -58,7 +57,7 @@ function Pricing({ l }: { l: Listing }) {
           <Field label="Name" value={edit.name} placeholder="Carnival week" onChange={(e) => setEdit({ ...edit, name: e.target.value })} />
           <div className="k-two items-start"><Field label="First day" type="date" min={TODAY} value={edit.from} onChange={(e) => setEdit({ ...edit, from: e.target.value })} /><Field label="Last day" type="date" min={edit.from || TODAY} value={edit.to} onChange={(e) => setEdit({ ...edit, to: e.target.value })} /></div>
           <div><Stepper label="Percent more" value={edit.change} min={-50} max={300} onChange={(change) => setEdit({ ...edit, change })} say={(n) => `${n}%`} />{nightly && <Stepper label="Shortest stay" value={edit.minNights} min={1} max={14} onChange={(minNights) => setEdit({ ...edit, minNights })} say={(n) => plural(n, "night")} />}</div>
-          {wrong ? <Notice tone="warn" title={wrong} /> : <Lines rows={usual.map((u) => ({ label: u.name, value: money(round(u.price * (1 + edit.change / 100)), code) }))} />}
+          {wrong ? <Notice tone="warn" title={wrong} /> : <Lines rows={usual.map((u) => ({ label: u.name, value: money(tidy(u.price * (1 + edit.change / 100)), code) }))} />}
         </div>}
       </Sheet>
     </ListingFrame>

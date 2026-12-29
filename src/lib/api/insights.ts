@@ -3,7 +3,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Pagination } from "./bookings";
 import { api } from "./client";
-import type { Currency } from "./payments";
+import { useHomeCurrency, type Currency } from "./payments";
 
 // Shapes from BRDRS-BACKEND vendorInsightsService.
 
@@ -30,12 +30,20 @@ export type Trends = {
     footnote: string;
     insight: { title: string; body: string; suggestion: string } | null; // null with no bookings
   };
+  /* TODO(backend): not in the real API yet, so the page leaves this part out until it is. */
+  reach?: {
+    looked: number; // people who opened a listing
+    checked: number; // of those, people who picked dates
+    from: { place: string; bookings: number }[]; // where the people who booked live, biggest first
+  };
 };
 
 export function useTrends(branchId: string | undefined) {
+  const currency = useHomeCurrency();
   return useQuery({
-    queryKey: ["insights", "trends", branchId],
-    queryFn: () => api.get<Trends>("/vendor/insights/trends", { query: { branchId, currency: "NGN" } }),
+    queryKey: ["insights", "trends", branchId, currency],
+    enabled: !!currency,
+    queryFn: () => api.get<Trends>("/vendor/insights/trends", { query: { branchId, currency } }),
   });
 }
 

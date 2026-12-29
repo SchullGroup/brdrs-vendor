@@ -8,12 +8,12 @@ import { ViewOnlyNote } from "@/components/shell/access";
 import { KitLink } from "@/kit/link";
 import { Btn, Confirm, Empty, Lines, Notice, Page, Pills, RowLink, Sheet, Status, type Tone } from "@/kit/kit";
 import { toast } from "@/kit/toast";
+import { ApiError } from "@/lib/api/client";
 import { useCan, useCurrentBranch } from "@/lib/api/me";
 import { useCase, useCaseAction, useCases, type CaseDetail, type CaseStatus } from "@/lib/api/payments";
 import { currencySign, formatLongDate, formatMoney } from "@/lib/format";
 
-// Disputes have their own pages: /payments/disputes. TODO(backend): those pages don't call the API yet;
-// useCaseAction still has "response", "evidence" and "accept-dispute" ready for them.
+// Disputes have their own pages: /payments/disputes.
 
 type Refund = Extract<CaseDetail, { kind: "REFUND" }>;
 
@@ -91,12 +91,19 @@ const back = { to: "/payments/refunds", label: "Refunds" };
 
 function RefundPage({ id }: { id: string }) {
   const detail = useCase(id);
+  if (!detail.data && detail.error instanceof ApiError && [400, 404].includes(detail.error.status)) {
+    return (
+      <Page back={back} title="Refund">
+        <Empty mood="lost" title="We can’t find that refund" actions={<Btn to="/payments/refunds">See all refunds</Btn>}>Check the link in your email, or open it from the list.</Empty>
+      </Page>
+    );
+  }
   if (!detail.data) return <Page back={back} title="Refund"><Loaded query={detail} what="this refund">{() => null}</Loaded></Page>;
   // An old link can point at a dispute, which lives on its own page.
   if (detail.data.kind === "DISPUTE") {
     return (
       <Page back={back} title="This one is a dispute">
-        <Empty title={`${detail.data.guestName} went to their bank`} actions={<Btn to="/payments/disputes">See your disputes</Btn>}>
+        <Empty title={`${detail.data.guestName} went to their bank`} actions={<Btn to={`/payments/dispute?id=${detail.data.id}`}>Open the dispute</Btn>}>
           Disputes are answered on their own page.
         </Empty>
       </Page>

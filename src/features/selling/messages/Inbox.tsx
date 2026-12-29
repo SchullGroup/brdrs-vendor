@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { Archive, ArrowLeft, Flag, ImagePlus, MessageSquareText, SendHorizontal, X } from "lucide-react";
-import { Avatar, Btn, Empty, Notice, Page, Pills, RowLink, SearchBox, Status } from "@/kit/kit";
+import { Avatar, Btn, Empty, Loading, Notice, Page, Pills, RowLink, SearchBox, Status } from "@/kit/kit";
 import { KitLink } from "@/kit/link";
 import { toast } from "@/kit/toast";
 import { useParam, useShow } from "../lib";
@@ -14,11 +14,11 @@ const last = (c: Chat): Chat["messages"][number] | undefined => c.messages[c.mes
 const leaves = (text: string) => /[\w.]+@[\w.]+\.\w|(\+?\d[\s-]?){9,}|bank transfer|whats ?app/i.test(text);
 
 export function MessagesPage() {
-  const show = useShow(), picked = useParam("with"), all = useChats(), fresh = useNewChat(picked);
+  const show = useShow(), picked = useParam("with"), all = useChats(), { chat: fresh, loading } = useNewChat(picked, useParam("booking"));
   const [find, setFind] = useState(""), [which, setWhich] = useState<"all" | "unread" | "archived">("all");
   const chats = (show === "empty" ? [] : all).filter((c) => (which === "archived" ? c.archived : !c.archived && (which === "all" || c.unread > 0)) && `${c.guest} ${c.about} ${c.ref}`.toLowerCase().includes(find.trim().toLowerCase()));
   const open = show === "empty" ? undefined : (all.find((c) => c.ref === picked) ?? fresh), shown = open ?? (picked ? undefined : chats[0]);
-  if (show === "empty") return <Ready what="your messages" area="BOOKINGS"><Page title="Messages"><Empty title="No messages yet" actions={<><Btn to="/messages/replies">Write saved replies</Btn><Btn kind="soft" to="/listings">Check your listings</Btn></>}>When a guest asks something, it lands here. Get a few answers ready so you can reply in one tap.</Empty></Page></Ready>;
+  if (show === "empty" || (!all.length && !picked)) return <Ready what="your messages" area="BOOKINGS"><Page title="Messages"><Empty title="No messages yet" actions={<><Btn to="/messages/replies">Write saved replies</Btn><Btn kind="soft" to="/listings">Check your listings</Btn></>}>When a guest asks something, it lands here. Get a few answers ready so you can reply in one tap.</Empty></Page></Ready>;
   return (
     <Ready what="your messages" area="BOOKINGS">
       <Page title="Messages" actions={<Btn kind="soft" to="/messages/replies">Saved replies</Btn>}>
@@ -34,7 +34,7 @@ export function MessagesPage() {
               </KitLink></li>
             ))}</ul> : <p className="k-soft px-2 py-8 text-center">{which === "archived" ? "Nothing archived." : which === "unread" ? "You’re all caught up." : "No guest matches that."}</p>}
           </div>
-          {shown ? <Thread key={shown.ref} c={shown} failing={show === "failed"} /> : <div className="grid place-items-center"><Empty mood="lost" title="We can’t find that conversation" actions={<Btn to="/messages">See all messages</Btn>}>The guest may have cancelled before writing.</Empty></div>}
+          {shown ? <Thread key={shown.ref} c={shown} failing={show === "failed"} /> : loading ? <Loading>Opening the conversation…</Loading> : <div className="grid place-items-center"><Empty mood="lost" title="We can’t find that conversation" actions={<Btn to="/messages">See all messages</Btn>}>The guest may have cancelled before writing.</Empty></div>}
         </div>
       </Page>
     </Ready>
@@ -46,15 +46,17 @@ function Thread({ c, failing }: { c: Chat; failing: boolean }) {
   const end = useRef<HTMLLIElement>(null), box = useRef<HTMLTextAreaElement>(null), replies = useReplies(), first = c.guest.split(" ")[0];
   useEffect(() => { readChat(c.ref); }, [c.ref]);
   useEffect(() => { const list = end.current?.parentElement; if (list) list.scrollTop = list.scrollHeight; }, [c.messages.length]);
+  const [over, setOver] = useState(false);
+  const attach = async (f?: File) => { if (f) try { setPhoto((await shrink(f)).src); } catch { toast("We couldn’t open that photo. Try a JPG or PNG."); } };
   const send = () => { if (!text.trim() && !photo) return; sendMessage(c, text.trim(), photo ?? undefined, failing); setText(""); setPhoto(null); box.current?.focus(); };
   return (
-    <section className="sell-thread" aria-label={`Conversation with ${c.guest}`}>
+    <section className="sell-thread" aria-label={`Conversation with ${c.guest}`} data-over={over ? "" : undefined} onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setOver(true); } }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false); }} onDrop={(e) => { e.preventDefault(); setOver(false); void attach(e.dataTransfer.files[0]); }}>
       <header>
         <KitLink to="/messages" className="sell-icon back"><ArrowLeft aria-hidden /><span className="sr-only">All messages</span></KitLink>
-        <Photo src={PICS[c.pic]} className="k-thumb" />
+        {c.pic ? <Photo src={PICS[c.pic]} className="k-thumb" /> : <Avatar name={c.guest} />}
         <div className="min-w-0"><h2>{c.guest}</h2><p>{c.about}. {c.when}</p></div>
         <Status tone={c.status === "Request" ? "warn" : c.status === "Finished" ? "plain" : "info"}>{c.status}</Status>
-        <div className="k-acts">{c.status === "Request" ? <Btn small kind="white" to={`/bookings/request?ref=${c.ref}`}>Answer request</Btn> : <Btn small kind="soft" to="/bookings">View booking</Btn>}{c.status !== "Request" && <KitLink to={`/bookings/report?ref=${c.ref}`} className="sell-icon"><Flag aria-hidden /><span className="sr-only">Report {first}</span></KitLink>}<button type="button" className="sell-icon" aria-label={c.archived ? "Move back to inbox" : "Archive"} title={c.archived ? "Move back to inbox" : "Archive"} onClick={() => { archiveChat(c.ref, !c.archived); toast(c.archived ? "Moved back to inbox" : "Archived", { label: "Undo", run: () => archiveChat(c.ref, !!c.archived) }); }}><Archive aria-hidden /></button></div>
+        <div className="k-acts">{c.status === "Request" ? <Btn small kind="white" to={`/bookings/request?id=${c.booking ?? c.ref}`}>Answer request</Btn> : c.booking && <Btn small kind="soft" to={`/bookings/details?id=${c.booking}`}>View booking</Btn>}{c.status !== "Request" && <KitLink to={`/bookings/report?ref=${c.ref}`} className="sell-icon"><Flag aria-hidden /><span className="sr-only">Report {first}</span></KitLink>}<button type="button" className="sell-icon" aria-label={c.archived ? "Move back to inbox" : "Archive"} title={c.archived ? "Move back to inbox" : "Archive"} onClick={() => { archiveChat(c.ref, !c.archived); toast(c.archived ? "Moved back to inbox" : "Archived", { label: "Undo", run: () => archiveChat(c.ref, !!c.archived) }); }}><Archive aria-hidden /></button></div>
       </header>
       <ol tabIndex={0} aria-label="Messages">
         {c.messages.map((m, i) => (
@@ -73,13 +75,13 @@ function Thread({ c, failing }: { c: Chat; failing: boolean }) {
         {photo && <div className="attached"><Photo src={photo} alt="Photo to send" /><button type="button" aria-label="Remove photo" onClick={() => setPhoto(null)}><X aria-hidden /></button></div>}
         <form onSubmit={(e) => { e.preventDefault(); send(); }}>
           <button type="button" className="sell-icon" aria-label="Use a saved reply" title="Saved replies" onClick={() => setPick(true)}><MessageSquareText aria-hidden /></button>
-          <label className="sell-icon" title="Add a photo"><ImagePlus aria-hidden /><span className="sr-only">Add a photo</span><input type="file" accept="image/*" className="sr-only" onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) try { setPhoto((await shrink(f)).src); } catch { toast("We couldn’t open that photo. Try a JPG or PNG."); } }} /></label>
+          <label className="sell-icon" title="Add a photo"><ImagePlus aria-hidden /><span className="sr-only">Add a photo</span><input type="file" accept="image/*" className="sr-only" onChange={(e) => { void attach(e.target.files?.[0]); e.target.value = ""; }} /></label>
           <textarea ref={box} aria-label={`Message ${first}`} placeholder={`Message ${first}`} rows={1} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} />
           <button type="submit" className="send" aria-label="Send" disabled={!text.trim() && !photo}><SendHorizontal aria-hidden /></button>
         </form>
       </footer>
       <Sheet open={pick} onClose={() => setPick(false)} title="Saved replies" actions={<Btn kind="soft" to="/messages/replies">Edit saved replies</Btn>}>
-        {replies.length ? <div className="-mx-6">{replies.map((r) => <RowLink key={r.id} title={r.name} note={fill(r.text, c)} onClick={() => { setText(fill(r.text, c)); setPick(false); setTimeout(() => box.current?.focus(), 50); }} />)}</div> : <p className="k-soft">You haven’t saved any yet. Write the answers you type every week once, then use them in one tap.</p>}
+        {replies.length ? <div className="-mx-5 sm:-mx-6">{replies.map((r) => <RowLink key={r.id} title={r.name} note={fill(r.text, c)} onClick={() => { setText(fill(r.text, c)); setPick(false); setTimeout(() => box.current?.focus(), 50); }} />)}</div> : <p className="k-soft">You haven’t saved any yet. Write the answers you type every week once, then use them in one tap.</p>}
       </Sheet>
     </section>
   );
