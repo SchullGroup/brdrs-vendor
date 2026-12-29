@@ -7,7 +7,7 @@ import { toast } from "@/kit/toast";
 import { useMe } from "@/lib/api/me";
 import { addBusiness, useBusinesses } from "./businesses";
 import { countryOf, moneyName, PAPERS, typeOf, type DocId } from "./data";
-import { DocList } from "./documents";
+import { DocList, IfYouHaveIt } from "./documents";
 import { EMPTY, papersFor, problems, type Draft, type Problems } from "./draft";
 import { OwnerOnly } from "./owner-only";
 import { Sentence, Tick } from "./parts";
@@ -59,7 +59,7 @@ function Form() {
           <section className="grid gap-5"><h2 className="k-h2">Getting paid</h2>
             {shared && <PickOne label="Which account" value={same ? "same" : "new"} onPick={(v) => setSame(v === "same")} items={[{ id: "same", title: `The same account as ${shared.name}`, note: shared.paid }, { id: "new", title: "A different account", note: `One that takes ${moneyName(c.money)}` }]} />}
             {c.route === "partner" ? <><PartnerForm state={d.partner} country={d.country} onState={(partner) => change({ partner: partner === "none" ? "bank" : partner })} />{bad.partner && <Notice tone="bad" title={bad.partner} alert />}</> : !reuse && <DirectPayout key={d.country} pay={d} bad={bad} onChange={change} />}</section>
-          {c.route === "direct" && <section className="grid gap-3"><h2 className="k-h2">Its documents</h2>{bad.docs && <Notice tone="bad" title={bad.docs} alert />}<DocList ids={papers} docs={d.docs} onDoc={(id: DocId, doc) => setD((v) => ({ ...v, docs: { ...v.docs, [id]: doc } }))} /></section>}
+          {c.route === "direct" && <section className="grid gap-3"><h2 className="k-h2">Its documents</h2>{bad.docs && <Notice tone="bad" title={bad.docs} alert />}<DocList ids={papers} docs={d.docs} onDoc={(id: DocId, doc) => setD((v) => ({ ...v, docs: { ...v.docs, [id]: doc } }))} /><div className="mt-4"><IfYouHaveIt docs={d.docs} onDoc={(id: DocId, doc) => setD((v) => ({ ...v, docs: { ...v.docs, [id]: doc } }))} /></div></section>}
           <section className="k-form"><Tick id="agree-again" on={d.agreed} onChange={(agreed) => change({ agreed })} error={bad.agreed}>The vendor agreement I signed covers {d.name.trim() || "this business"} too.</Tick><div className="k-acts"><Btn type="submit" busy={busy}>{busy ? "Sending" : "Send for review"}</Btn><Btn kind="soft" to="/businesses">Not now</Btn></div></section>
         </form>
         <aside className="self-start rounded-(--r-lg) bg-(--surface) p-7 lg:sticky lg:top-7"><h2 className="k-h2 mb-4">Already sorted</h2><ul className="grid grid-cols-1 gap-4 leading-snug">{[[PAPERS.id.name, "Accepted with your first business"], [`${user.firstName} ${user.lastName}`.trim(), user.email], ["The vendor agreement", "Signed"]].map(([name, note]) => <li key={name} className="flex gap-3"><Check aria-hidden className="mt-0.5 size-5 shrink-0 text-(--good)" /><span className="min-w-0"><b className="font-semibold">{name}</b><small className="k-soft block truncate text-[14.5px]">{note}</small></span></li>)}</ul></aside>

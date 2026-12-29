@@ -15,7 +15,7 @@ const TYPES = [
   { id: "Day trip", title: "Day trip", note: "Out in the morning, back by night", icon: <Sailboat aria-hidden /> },
   { id: "Beauty and wellness", title: "Beauty and wellness", note: "Hair, make-up, massage and spa days", icon: <Flower2 aria-hidden /> },
   { id: "Event", title: "Event", note: "One date, with tickets and a door", icon: <CalendarHeart aria-hidden /> },
-  { id: "Transport", title: "Transport", note: "Airport pickup, a driver, a hire car", icon: <Car aria-hidden /> },
+  { id: "Transport", title: "Transport", note: "Airport pickup, a car and driver, a boat", icon: <Car aria-hidden /> },
 ];
 
 export function ExperienceStep(props: StepProps) {

@@ -188,10 +188,10 @@ function Paused({ b, move }: Props) {
   return (
     <div className="grid max-w-4xl gap-11">
       <Title b={b} standing="paused" title={`${b.name} is paused`}>New bookings are off for now. This is why, what it changes, and what sorts it out.</Title>
-      <Notice tone="bad" title="Your public liability insurance ran out on Sat 12 Dec 2026">BRDRS can&apos;t send guests to a place without cover. Send the new certificate and we can open you again.</Notice>
+      <Notice tone="bad" title="Your business registration ran out on Sat 12 Dec 2026">BRDRS can only send guests to a registered business. Send the renewed certificate and we can open you again.</Notice>
       {/* TODO(copy): confirm with BRDRS what a pause does to bookings, guests and payouts. */}
       <section><h2 className="k-h2 mb-2">What this changes</h2><Effects rows={[["Your page", "Hidden. Nobody can find it or book it."], ["Bookings you have", "They still stand. Guests haven't been told anything yet."], ["Your money", "Payouts wait until this is sorted. Nothing is lost."], ["Your other businesses", "Not affected."]]} /></section>
-      <section className="grid gap-4"><h2 className="k-h2">What sorts it out</h2><ul className="j-docs"><DocRow name={PAPERS.insurance.name} ask="Your new certificate, showing both dates." doc={doc} onDoc={setDoc} /></ul><div className="k-acts"><Btn disabled={!readable(doc)} busy={busy} onClick={() => { setBusy(true); setTimeout(() => move("paused-sent"), 900); }}>{busy ? "Sending" : "Send it to BRDRS"}</Btn><Btn kind="soft" href={CONTACT}>This is a mistake</Btn></div></section>
+      <section className="grid gap-4"><h2 className="k-h2">What sorts it out</h2><ul className="j-docs"><DocRow name={PAPERS.registration.name} ask="Your renewed certificate, showing both dates." doc={doc} onDoc={setDoc} /></ul><div className="k-acts"><Btn disabled={!readable(doc)} busy={busy} onClick={() => { setBusy(true); setTimeout(() => move("paused-sent"), 900); }}>{busy ? "Sending" : "Send it to BRDRS"}</Btn><Btn kind="soft" href={CONTACT}>This is a mistake</Btn></div></section>
       {coming.length > 0 && <section><h2 className="k-h2 mb-3">Bookings still to come</h2><div className="j-flat"><Table label="Bookings still to come" rows={coming} keyOf={(r) => r.id} columns={[{ head: "Guest", cell: (r) => <b>{r.guestName}</b> }, { head: "Arrives", cell: (r) => day(r.date) }, { head: "Booking", cell: (r) => r.reference }, { head: "Contact", end: true, cell: (r) => <Btn kind="soft" small onClick={() => open(b.id, `/messages?with=${r.reference}&booking=${r.id}`)}>Message<span className="sr-only"> {r.guestName}</span></Btn> }]} /></div></section>}
     </div>
   );
@@ -200,14 +200,14 @@ function Paused({ b, move }: Props) {
 const PausedSent = ({ b }: Props) => (
   <div className="grid max-w-3xl gap-9">
     <Title b={b} standing="paused-sent" title="We have your certificate">{b.name} stays paused while we check it. The moment it&apos;s accepted, your page and your payouts switch back on by themselves.</Title>
-    <Timeline items={[{ state: "done", title: "Paused", note: "Your insurance ran out" }, { state: "done", title: "You sent the new certificate" }, { state: "now", title: "We check the dates and the cover" }, { title: "You're open again" }]} />
+    <Timeline items={[{ state: "done", title: "Paused", note: "Your registration ran out" }, { state: "done", title: "You sent the new certificate" }, { state: "now", title: "We check it against the registry" }, { title: "You're open again" }]} />
     <div><Btn kind="soft" to="/bookings">See my bookings</Btn></div>
   </div>
 );
 const Reinstated = ({ b }: Props) => (
   <div className="grid max-w-3xl gap-9">
     <Title b={b} standing="reinstated" title={`${b.name} is open again`}>We&apos;ve accepted your new certificate. Travellers can find and book you, and payouts carry on as before.</Title>
-    <Notice tone="good" title="Your cover runs until Thu 30 Sep 2027">We&apos;ll remind you before then, so this doesn&apos;t happen twice.</Notice>
+    <Notice tone="good" title="Your registration runs until Thu 30 Sep 2027">We&apos;ll remind you before then, so this doesn&apos;t happen twice.</Notice>
     <div className="k-acts"><Btn to="/bookings/availability">Check my dates</Btn><Btn kind="soft" to="/listing/preview">View my listing</Btn></div>
   </div>
 );

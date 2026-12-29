@@ -135,7 +135,7 @@ export const KINDS: Record<Kind, KindWords> = {
   experience: { name: "Experience or event", a: "an experience or event", subs: ["Tour", "Class", "Day trip", "Beauty and wellness", "Event"], subLabel: "Category", choose: "Choose your ticket", per: "a person", book: "Get tickets", unit: ["place", "places"], guest: ["guest", "guests"], minPhotos: 3 },
   restaurant: { name: "Restaurant", a: "a restaurant", subs: ["Nigerian", "Pan-African", "Caribbean", "Seafood", "Grill", "Café"], subLabel: "Food", choose: "On the menu", per: "", book: "Book a table", unit: ["table", "tables"], guest: ["diner", "diners"], minPhotos: 3 },
   shop: { name: "Shop", a: "a shop", subs: ["Fashion", "Art and craft", "Food and drink", "Carnival wear", "Beauty"], subLabel: "What you sell", choose: "In the shop", per: "", book: "Add to basket", unit: ["order", "orders"], guest: ["customer", "customers"], minPhotos: 3 },
-  transport: { name: "Transport", a: "a transport service", subs: ["Airport pickup", "Car and driver", "Car hire", "Boat"], subLabel: "Kind of ride", choose: "Choose your ride", per: "a ride", book: "Book a ride", unit: ["vehicle", "vehicles"], guest: ["passenger", "passengers"], minPhotos: 2 },
+  transport: { name: "Transport", a: "a transport service", subs: ["Airport pickup", "Car and driver", "Boat"], subLabel: "Kind of ride", choose: "Choose your ride", per: "a ride", book: "Book a ride", unit: ["vehicle", "vehicles"], guest: ["passenger", "passengers"], minPhotos: 2 },
 };
 /** Hair, make-up, massage and spas: people pick a treatment, not an age group. */
 export const isTreat = (l: Listing) => l.kind === "experience" && l.sub === "Beauty and wellness";

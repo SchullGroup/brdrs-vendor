@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useBusinessWords } from "@/components/business-words";
 import { control, Field, inputClass, Select } from "@/components/listing/form-controls";
 import { Failed, Group, Loaded, Split, Tick } from "@/components/parts";
-import { Btn, Card, Empty, Lines, Notice, Page } from "@/kit/kit";
+import { Btn, Card, Empty, Lines, Notice, Page, PickOne } from "@/kit/kit";
 import {
   useProposeReschedule,
   useRescheduleOptions,
@@ -275,25 +275,57 @@ function lasting(minutes: number) {
   return [hours && `${hours} ${hours === 1 ? "hour" : "hours"}`, rest && `${rest} minutes`].filter(Boolean).join(" ");
 }
 
-/** What they have now, and what they're being offered. */
-function Compare({ value, rows, extraNights = 0 }: { value: BookingDetail; rows: { label: string; now: string; next: string }[]; /** How many more nights than they paid for. Fewer is negative. */ extraNights?: number }) {
+/** What they have now, and what they're being offered. `total` is the new price, for a stay that gets longer or shorter. */
+function Compare({ value, rows, total = value.totalAmount, typing }: { value: BookingDetail; rows: { label: string; now: string; next: string }[]; total?: number; /** They chose to set a price and haven't yet. */ typing?: boolean }) {
+  const cash = (n: number) => formatMoney(n, value.currency), more = total - value.totalAmount, name = firstName(contactName(value));
   return (
     <>
       <Card title="What you’re offering">
         <div aria-live="polite">
-          <Lines rows={rows.map((r) => ({ label: r.label, value: <span className={r.now === r.next ? "" : "text-(--ink)"}>{r.next}</span> }))} />
+          <Lines
+            rows={rows.map((r) => ({ label: r.label, value: <span className={r.now === r.next ? "" : "text-(--ink)"}>{r.next}</span> }))}
+            total={{ label: "Price", value: typing ? "Not set yet" : cash(total) }}
+          />
+          <p className="mt-4 text-[15px] text-(--soft)">
+            {typing ? "Enter your price for the whole stay." : !more ? "The same as they paid." : more > 0 ? `${name} pays ${cash(more)} more when they accept.` : `${cash(-more)} goes back to ${name} when they accept.`}
+          </p>
         </div>
-        {/* The booking's items carry over unchanged, so the price doesn't move. */}
-        {extraNights === 0
-          ? <p className="mt-4 text-[15px] text-(--soft)">The price stays at {formatMoney(value.totalAmount, value.currency)}.</p>
-          : <div className="mt-4"><Notice tone="warn" title={`The price stays at ${formatMoney(value.totalAmount, value.currency)}`}>{extraNights < 0 ? `That’s ${nights(-extraNights)} fewer for the same money. To give some back, refund part of it once they accept.` : `That’s ${nights(extraNights)} more for the same money. To charge for them, ask the guest to book the extra nights.`}</Notice></div>}
       </Card>
       <Group title="What they have now">
-        <Lines rows={rows.map((r) => ({ label: r.label, value: r.now }))} />
+        <Lines rows={rows.map((r) => ({ label: r.label, value: r.now }))} total={{ label: "Price", value: cash(value.totalAmount) }} />
       </Group>
     </>
   );
 }
+
+/** A longer or shorter stay: the vendor decides what it costs, and the guest sees it before they say yes. */
+type Pricing = "keep" | "nights" | "own";
+function NewPrice({ booking, stay, length, way, onWay, own, onOwn, error }: { booking: BookingDetail; stay: Stay; length: number; way: Pricing; onWay: (way: Pricing) => void; own: string; onOwn: (own: string) => void; error?: string }) {
+  const cash = (n: number) => formatMoney(n, booking.currency), more = length > stay.nights, count = Math.abs(length - stay.nights);
+  return (
+    <Group title="Does the price change?" note={`That’s ${nights(count)} ${more ? "more" : "fewer"}. It’s up to you, and ${firstName(contactName(booking))} sees the price before they accept.`}>
+      <PickOne
+        label="What the new dates cost"
+        value={way}
+        onPick={onWay}
+        items={[
+          { id: "nights", title: "Change it with the nights", note: `${nights(length)} at ${Number.isInteger(perNight(booking, stay)) ? "" : "about "}${cash(Math.round(perNight(booking, stay)))} a night`, end: cash(byNight(booking, stay, length)) },
+          { id: "keep", title: "Keep it the same", note: more ? "The extra time is on you" : "Nothing goes back to them", end: cash(booking.totalAmount) },
+          { id: "own", title: "Set a price", note: "For the whole stay" },
+        ]}
+      />
+      {way === "own" && (
+        <div className="mt-4 max-w-sm">
+          <Field id="own-price" label={`Price for ${nights(length)}, in ${booking.currency}`} error={error}>
+            <input {...control("own-price", error)} inputMode="numeric" className={inputClass} value={own ? Number(own).toLocaleString("en-GB") : ""} onChange={(e) => onOwn(e.target.value.replace(/\D/g, "").slice(0, 10))} />
+          </Field>
+        </div>
+      )}
+    </Group>
+  );
+}
+const perNight = (b: BookingDetail, stay: Stay) => b.totalAmount / Math.max(1, stay.nights);
+const byNight = (b: BookingDetail, stay: Stay, length: number) => Math.round(perNight(b, stay) * length);
 
 const Reason = ({ value, onChange }: { value: string; onChange: (value: string) => void }) => (
   <Field id="reason" label="Reason (optional)" hint="For your own records.">
@@ -365,16 +397,21 @@ function StayRescheduleForm({ booking, stay }: { booking: BookingDetail; stay: S
   const [notify, setNotify] = useState(() => proposal?.notifyGuest ?? true);
   // null = follow the chosen dates; set once the vendor edits the message.
   const [editedMessage, setEditedMessage] = useState<string | null>(() => proposal?.message ?? null);
-  const [errors, setErrors] = useState<Errors & { dates?: string }>({});
+  const [errors, setErrors] = useState<Errors & { dates?: string; price?: string }>({});
+  // An offer already sent keeps the price it was sent with.
+  const [way, setWay] = useState<Pricing>(() => (!proposal?.proposedCheckOutDate ? "nights" : proposal.proposedTotal == null ? "keep" : proposal.proposedTotal === byNight(booking, stay, nightsBetween(proposal.proposedDate.slice(0, 10), proposal.proposedCheckOutDate.slice(0, 10))) ? "nights" : "own"));
+  const [own, setOwn] = useState(() => (proposal?.proposedTotal ? String(proposal.proposedTotal) : ""));
 
   const options = useStayRescheduleOptions(booking.id, checkIn, checkOut);
   // While other dates load, the last answer stays up but can't be acted on.
   const current = options.data && !options.isPlaceholderData ? options.data : null;
   const length = nightsBetween(checkIn, checkOut);
   const name = firstName(contactName(booking));
+  const total = length === stay.nights || way === "keep" ? booking.totalAmount : way === "nights" ? byNight(booking, stay, length) : Number(own) || booking.totalAmount;
+  const typing = length !== stay.nights && way === "own" && !Number(own);
   const message =
     editedMessage ??
-    `Hi ${name}, we can host you from ${formatLongDate(checkIn)} to ${formatLongDate(checkOut)} (${nights(length)}).${length === stay.nights ? "" : ` The price stays at ${formatMoney(booking.totalAmount, booking.currency)}.`} Do those dates work for you?`;
+    `Hi ${name}, we can host you from ${formatLongDate(checkIn)} to ${formatLongDate(checkOut)} (${nights(length)}).${length === stay.nights || typing ? "" : total === booking.totalAmount ? ` The price stays at ${formatMoney(total, booking.currency)}.` : ` That comes to ${formatMoney(total, booking.currency)}.`} Do those dates work for you?`;
 
   const checkInDays = [...new Set([...Array.from({ length: bookableDays }, (_, i) => addDays(me.today, i)), checkIn])].sort();
   const checkOutDays = [
@@ -386,6 +423,7 @@ function StayRescheduleForm({ booking, stay }: { booking: BookingDetail; stay: S
     e.preventDefault();
     const found: typeof errors = {};
     if (unchanged) found.dates = "Choose new dates.";
+    if (typing) found.price = "Enter the price for the whole stay.";
     if (notify && !message.trim()) found.message = `Enter a message to ${name}.`;
     // Render the errors now, so focus can move to the first one.
     flushSync(() => setErrors(found));
@@ -397,6 +435,7 @@ function StayRescheduleForm({ booking, stay }: { booking: BookingDetail; stay: S
       {
         date: checkIn,
         checkOutDate: checkOut,
+        totalAmount: total === booking.totalAmount ? undefined : total,
         startTime: booking.reservation.startTime,
         reason: reason.trim() || undefined,
         notifyGuest: notify,
@@ -413,7 +452,8 @@ function StayRescheduleForm({ booking, stay }: { booking: BookingDetail; stay: S
           aside={
             <Compare
               value={booking}
-              extraNights={length - stay.nights}
+              total={total}
+              typing={typing}
               rows={[
                 { label: "Check-in", now: formatLongDate(stay.checkInDate), next: formatLongDate(checkIn) },
                 { label: "Check-out", now: formatLongDate(stay.checkOutDate), next: formatLongDate(checkOut) },
@@ -479,6 +519,10 @@ function StayRescheduleForm({ booking, stay }: { booking: BookingDetail; stay: S
               <Reason value={reason} onChange={setReason} />
             </div>
           </Group>
+
+          {length !== stay.nights && (
+            <NewPrice booking={booking} stay={stay} length={length} way={way} onWay={(x) => { setWay(x); setErrors((e) => ({ ...e, price: undefined })); }} own={own} onOwn={(x) => { setOwn(x); setErrors((e) => ({ ...e, price: undefined })); }} error={errors.price} />
+          )}
 
           <NotifyGuest name={name} notify={notify} onNotify={setNotify} message={message} onMessage={setEditedMessage} error={errors.message} />
           <SendRow booking={booking} error={propose.error} busy={propose.isPending} disabled={!current?.availability.available} />

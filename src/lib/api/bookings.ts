@@ -85,6 +85,7 @@ export type PendingReschedule = {
   id: string;
   proposedDate: string; // ISO date-time at UTC midnight
   proposedCheckOutDate: string | null; // stays only, the same form
+  proposedTotal?: number | null; // TODO(backend): what the stay would cost, when the vendor changed the price with the nights
   startTime: string;
   endTime: string;
   durationMinutes: number;
@@ -287,6 +288,7 @@ export function useCancelBooking(id: string) {
 export type RescheduleInput = {
   date: string; // a stay's new check-in
   checkOutDate?: string; // stays only
+  totalAmount?: number; // TODO(backend): stays only, left out when the price stays the same
   startTime: string; // a stay keeps its own
   durationMinutes?: number;
   tableLabels?: string[]; // left out: the tables the backend suggests

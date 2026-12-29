@@ -235,6 +235,7 @@ export function ProposalSummary({ booking, proposal }: { booking: BookingDetail;
         }
       >
         {proposal.tableLabels.length > 0 && `${formatList(proposal.tableLabels)}. `}
+        {proposal.proposedTotal != null && `The price would be ${formatMoney(proposal.proposedTotal, booking.currency)}, instead of ${formatMoney(booking.totalAmount, booking.currency)}. `}
         {proposal.notifyGuest
           ? `Sent ${at(proposal.createdAt, timeZone)}. The booking stays as it is until ${name} accepts.`
           : `Saved ${at(proposal.createdAt, timeZone)}. ${name} hasn’t been told.`}

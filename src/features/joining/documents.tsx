@@ -4,7 +4,7 @@
 /* eslint-disable @next/next/no-img-element -- previews are files on this device */
 import { Check, FileText, IdCard } from "lucide-react";
 import { Status } from "@/kit/kit";
-import { PAPERS, type DocId } from "./data";
+import { EXTRAS, PAPERS, type DocId } from "./data";
 import type { Doc, DocState } from "./draft";
 
 const WRONG: Partial<Record<DocState, { title: string; fix: string }>> = {
@@ -55,7 +55,7 @@ export function DocRow({ name, ask, doc, onDoc, note }: { name: string; ask: str
   );
 }
 
-export function DocList({ ids, docs, onDoc }: { ids: DocId[]; docs: Partial<Record<DocId, Doc>>; onDoc: (id: DocId, doc: Doc) => void }) {
+export function DocList({ ids, docs, onDoc, extra }: { /** For papers nobody has to send: the practice link would only get in the way. */ extra?: boolean; ids: DocId[]; docs: Partial<Record<DocId, Doc>>; onDoc: (id: DocId, doc: Doc) => void }) {
   // For looking around without a real document to hand.
   const practise = () => ids.filter((id) => !readable(docs[id])).forEach((id, i) => {
     setTimeout(() => onDoc(id, { state: "uploading", name: `practice-${id}.jpg` }), i * 260);
@@ -64,10 +64,19 @@ export function DocList({ ids, docs, onDoc }: { ids: DocId[]; docs: Partial<Reco
   return (
     <div>
       <ul className="j-docs">{ids.map((id) => <DocRow key={id} name={PAPERS[id].name} ask={PAPERS[id].ask} doc={docs[id]} onDoc={(doc) => onDoc(id, doc)} />)}</ul>
-      {ids.some((id) => !docs[id]) && <p className="j-cap">Only looking around? <button type="button" className="k-link -my-3 cursor-pointer py-3" onClick={practise}>Use practice files</button></p>}
+      {!extra && ids.some((id) => !docs[id]) && <p className="j-cap">Only looking around? <button type="button" className="k-link -my-3 cursor-pointer py-3" onClick={practise}>Use practice files</button></p>}
     </div>
   );
 }
+
+/** Insurance: worth sending if they have it, and never in the way if they don't. */
+export const IfYouHaveIt = ({ docs, onDoc }: { docs: Partial<Record<DocId, Doc>>; onDoc: (id: DocId, doc: Doc) => void }) => (
+  <section className="grid gap-3">
+    <h3 className="font-display text-[22px] font-extrabold tracking-[-0.03em]">If you have it</h3>
+    <p className="text-(--soft)">You don&apos;t need insurance to join. Businesses that have it get priority.</p>
+    <DocList ids={EXTRAS} docs={docs} onDoc={onDoc} extra />
+  </section>
+);
 
 /** How to take a photo that gets through the first time. */
 export const PhotoTip = () => (

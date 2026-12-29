@@ -17,7 +17,7 @@ const SAYS: Partial<Record<Standing, { tone: Tone; title: string; text: string; 
   "appeal-sent": { tone: "info", title: "Your appeal for {name} is with us", text: "We'll email you when it's decided.", go: "See where it is" },
   "appeal-approved": { tone: "good", title: "Your appeal worked: {name} is live", text: "Open your dates so people can book.", go: "See the decision" },
   "appeal-declined": { tone: "bad", title: "Our answer on {name} is still no", text: "See the reason, and what would change it.", go: "See the decision" },
-  paused: { tone: "bad", title: "{name} is paused", text: "New bookings and payouts are off until you send your new insurance certificate.", go: "Sort it out" },
+  paused: { tone: "bad", title: "{name} is paused", text: "New bookings and payouts are off until you send your new business registration.", go: "Sort it out" },
   "paused-sent": { tone: "warn", title: "{name} is still paused", text: "We're checking the certificate you sent.", go: "See where it is" },
   reinstated: { tone: "good", title: "{name} is open again", text: "Bookings and payouts are back on.", go: "See the details" },
   "payout-rejected": { tone: "bad", title: "We can't pay {name}", text: "Your bank turned the payment away. Guests can still book.", go: "Fix payout details" },

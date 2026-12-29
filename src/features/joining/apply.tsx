@@ -6,8 +6,8 @@ import { KitLink } from "@/kit/link";
 import { toast } from "@/kit/toast";
 import { addBusiness } from "./businesses";
 import { listed } from "./claims";
-import { CONTACT, countryOf, moneyName, PAPERS, photoOf, said, typeOf, type DocId } from "./data";
-import { DocList, PhotoTip } from "./documents";
+import { EXTRAS, CONTACT, countryOf, moneyName, PAPERS, photoOf, said, typeOf, type DocId } from "./data";
+import { DocList, PhotoTip, IfYouHaveIt } from "./documents";
 import { clearDraft, finished, papersFor, problems, readDraft, SAMPLE, setDraft, stepsFor, useDraft, type Draft, type PartnerState, type Problems, type StepId } from "./draft";
 import { JoinTop, ListingPreview, Photo, Progress, Tick, useFreshPage } from "./parts";
 import { DirectPayout, PartnerForm } from "./payouts";
@@ -138,6 +138,7 @@ function Part({ step, draft, bad, change, missing, goTo, live }: { step: StepId;
       {bad.docs && <Notice tone="bad" title={bad.docs} alert>Add what&apos;s missing, or save and come back when you have it.</Notice>}
       {/* A document finishes checking after a moment, so read the draft as it is by then. */}
       <DocList ids={papersFor(draft)} docs={draft.docs} onDoc={(id: DocId, doc) => change({ docs: { ...(live ? readDraft() : draft).docs, [id]: doc } })} />
+      <IfYouHaveIt docs={draft.docs} onDoc={(id: DocId, doc) => change({ docs: { ...(live ? readDraft() : draft).docs, [id]: doc } })} />
     </>
   );
   if (step === "agreement") return <Agreement draft={draft} bad={bad} change={change} />;
@@ -159,7 +160,7 @@ function Agreement({ draft, bad, change }: { draft: Draft; bad: Problems; change
     <>
       <Head title="What we're agreeing to">The short version. The full agreement is the one that counts, so read that too.</Head>
       <div className="j-deal">
-        <section><h2>You</h2><ul><li>Keep your prices, photos and open dates true.</li><li>Honour the bookings you accept.</li><li>Tell guests and BRDRS quickly if something goes wrong.</li><li>Keep your licences and insurance up to date.</li></ul></section>
+        <section><h2>You</h2><ul><li>Keep your prices, photos and open dates true.</li><li>Honour the bookings you accept.</li><li>Tell guests and BRDRS quickly if something goes wrong.</li><li>Keep your licences up to date, and your insurance if you have it.</li></ul></section>
         <section><h2>BRDRS</h2><ul><li>Puts your business in front of travellers.</li><li>Takes payment from guests and pays you.</li><li>Keeps a service fee from each booking, set out in the agreement.</li><li>Helps when you and a guest can&apos;t agree.</li></ul></section>
       </div>
       <div><Btn kind="ghost" onClick={() => setOpen(true)}>Read the full agreement</Btn></div>
@@ -187,7 +188,7 @@ function Review({ draft, missing, goTo }: { draft: Draft; missing: StepId[]; goT
     { step: "business", name: "Your business", text: <>{draft.line}<br />{[draft.address, draft.city, c.name].filter(Boolean).join(", ")}{draft.also.trim() && <><br />Also in {draft.also.trim()}</>}{draft.link && <><br />{draft.link}</>}</> },
     { step: "you", name: "You", text: <>{draft.person}<br />{draft.email}, {c.dial} {draft.phone}</> },
     { step: "payouts", name: "Getting paid", text: partner ? "Set up with our payment partner" : <>{draft.bank}, ending {draft.last4}<br />{draft.holder}</> },
-    ...(partner ? [] : [{ step: "documents" as const, name: "Documents", text: papersFor(draft).map((id) => PAPERS[id].name).join(", ") }]),
+    ...(partner ? [] : [{ step: "documents" as const, name: "Documents", text: [...papersFor(draft), ...EXTRAS.filter((id) => draft.docs[id]?.state === "ok")].map((id) => PAPERS[id].name).join(", ") }]),
     { step: "agreement", name: "The agreement", text: `Signed by ${draft.signed || draft.person}` },
   ];
   return (

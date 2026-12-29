@@ -71,7 +71,7 @@ function Nearby({ type, country }: { type: TypeId; country: string }) {
   const c = countryOf(country);
   const items = c.route === "partner"
     ? [{ icon: IdCard, name: "Your ID", ask: "Our payment partner asks to see it." }, { icon: Landmark, name: "Your bank details", ask: `An account that takes ${moneyName(c.money)}. They go to the payment partner too.` }, { icon: FileText, name: "Your business address", ask: "The one guests will come to, or the one it's registered at." }]
-    : [...papersFor({ type, role: "" }).map((id) => ({ icon: id === "id" ? IdCard : id === "registration" ? BadgeCheck : FileText, ...PAPERS[id] })), { icon: Wallet, name: c.mobile ? "Your bank or mobile money details" : "Your bank details", ask: "So we know where to send your money." }];
+    : [...papersFor({ type, role: "" }).map((id) => ({ icon: id === "id" ? IdCard : id === "registration" ? BadgeCheck : FileText, ...PAPERS[id] })), { icon: FileText, name: "Insurance, if you have it", ask: "You don't need it to join. Businesses that have it get priority." }, { icon: Wallet, name: c.mobile ? "Your bank or mobile money details" : "Your bank details", ask: "So we know where to send your money." }];
   return <ul className="j-need">{items.map(({ icon: Glyph, name, ask }) => <li key={name}><Glyph aria-hidden /><b>{name}</b><p>{ask}</p></li>)}</ul>;
 }
 

@@ -8,14 +8,14 @@ export type DocId = "id" | "registration" | "right-to-let" | "food" | "insurance
 
 export interface BusinessType { id: TypeId; name: string; /** Finishes "I run …". */ say: string; note: string; img: string; focus?: string; /** When the business is in the Caribbean, if the usual photo is plainly somewhere else. */ mash?: string; line: string; papers: DocId[] }
 export const TYPES: BusinessType[] = [
-  { id: "hotel", name: "Hotel", say: "a hotel", note: "Rooms with a front desk", img: "/media/palm-pool.jpg", focus: "50% 72%", line: "Twelve quiet rooms, five minutes from the water", papers: ["insurance"] },
+  { id: "hotel", name: "Hotel", say: "a hotel", note: "Rooms with a front desk", img: "/media/palm-pool.jpg", focus: "50% 72%", line: "Twelve quiet rooms, five minutes from the water", papers: [] },
   { id: "short-let", name: "Short let", say: "a short let", note: "A home, flat or villa guests have to themselves", img: "/media/hammock.jpg", focus: "42% 40%", line: "A two-bed flat with a pool and fast wifi", papers: ["right-to-let"] },
   { id: "restaurant", name: "Restaurant", say: "a restaurant", note: "Restaurants, bars, cafés and supper clubs", img: "/media/supper.jpg", line: "Long tables, loud music and party jollof", papers: ["food"] },
-  { id: "tour", name: "Tour operator", say: "tours", note: "Tours, day trips, classes and boat rides", img: "/media/beach-drums-poster.jpg", mash: "/media/coconuts.jpg", focus: "50% 30%", line: "A morning walk with drummers on the beach", papers: ["insurance"] },
-  { id: "agent", name: "Travel agent or DMC", say: "a travel agency", note: "Whole trips planned and booked for people, or ground services for other agents", img: "/media/coconuts.jpg", line: "Ten days home, planned from the airport and back", papers: ["insurance"] },
-  { id: "events", name: "Events", say: "events", note: "Parties, fetes, shows and festivals", img: "/media/rooftop-bar.jpg", focus: "50% 30%", line: "A rooftop party every Sunday until late", papers: ["insurance"] },
-  { id: "transport", name: "Transport", say: "transport", note: "Airport pickups, drivers and car hire", img: "/media/landing-poster.jpg", focus: "50% 40%", line: "Airport pickups with a driver who waits", papers: ["vehicle", "insurance"] },
-  { id: "beauty", name: "Beauty and wellness", say: "a salon or spa", note: "Hair, make-up, nails, massage and spas", img: salon.src, focus: "50% 20%", line: "Braids, make-up and a chair that’s ready when you land", papers: ["insurance"] },
+  { id: "tour", name: "Tour operator", say: "tours", note: "Tours, day trips, classes and boat rides", img: "/media/beach-drums-poster.jpg", mash: "/media/coconuts.jpg", focus: "50% 30%", line: "A morning walk with drummers on the beach", papers: [] },
+  { id: "agent", name: "Travel agent or DMC", say: "a travel agency", note: "Whole trips planned and booked for people, or ground services for other agents", img: "/media/coconuts.jpg", line: "Ten days home, planned from the airport and back", papers: [] },
+  { id: "events", name: "Events", say: "events", note: "Parties, fetes, shows and festivals", img: "/media/rooftop-bar.jpg", focus: "50% 30%", line: "A rooftop party every Sunday until late", papers: [] },
+  { id: "transport", name: "Transport", say: "transport", note: "Airport pickups, drivers and boats", img: "/media/landing-poster.jpg", focus: "50% 40%", line: "Airport pickups with a driver who waits", papers: ["vehicle"] },
+  { id: "beauty", name: "Beauty and wellness", say: "a salon or spa", note: "Hair, make-up, nails, massage and spas", img: salon.src, focus: "50% 20%", line: "Braids, make-up and a chair that’s ready when you land", papers: [] },
   { id: "shop", name: "Shop", say: "a shop", note: "Fashion, crafts, costumes and gifts", img: "/media/traveller.jpg", focus: "70% 30%", line: "Handmade leather bags and sandals", papers: [] },
 ];
 export const typeOf = (id: string) => TYPES.find((t) => t.id === id) ?? TYPES[0];
@@ -43,7 +43,9 @@ const MONEY = new Intl.DisplayNames("en-GB", { type: "currency" });
 /** "Nigerian naira", "Trinidad & Tobago dollars": how it reads after "we pay you in". */
 export const moneyName = (code: string) => (MONEY.of(code) ?? code).replace(/ (\S+)$/, (_, last: string) => ` ${last.toLowerCase().replace(/^(dollar|pound|euro|cedi|shilling|franc)$/, "$1s")}`).replace(/^Euro$/, "euros");
 
-/** TODO(copy): BRDRS hasn't confirmed which documents each kind of business needs. */
+/** Nobody needs these to join, but a business that has one gets priority. TODO(backend): how priority works is BRDRS's to decide. */
+export const EXTRAS: DocId[] = ["insurance"];
+/** TODO(copy): BRDRS hasn't confirmed which other documents each kind of business needs. */
 export const PAPERS: Record<DocId, { name: string; ask: string }> = {
   id: { name: "Your ID", ask: "Passport, national ID or driving licence. Just the page with your photo." },
   registration: { name: "Business registration", ask: "The certificate from your company or business name registry." },
