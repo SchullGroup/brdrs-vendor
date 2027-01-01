@@ -1,13 +1,16 @@
 "use client";
+import { useState } from "react";
 import { CalendarHeart, Car, ChefHat, Flower2, Map as MapIcon, Sailboat } from "lucide-react";
-import { Btn, Field, Notice, PickOne, Pills, Tabs, Toggle } from "@/kit/kit";
+import { Btn, Field, FormAlert, Notice, PickOne, Pills, Tabs, Toggle } from "@/kit/kit";
 import { useKitGo } from "@/kit/go";
+import { LIVE } from "@/lib/live";
+import { useSaving } from "@/lib/saving";
 import { money, plural, TODAY } from "../../lib";
 import { ItemList, MoneyField, NumberField, Stepper, Words } from "../../ui";
-import { codeOf, DAYS, isEvent, isTreat, type Price, type Stop } from "../model";
-import { saveListing, startListing } from "../store";
+import { codeOf, DAYS, isEvent, isOut, isTreat, type Price, type Stop } from "../model";
+import { useStartListing } from "../store";
 import { hours } from "../Traveller";
-import { About, Ask, CountryCity, MapPin, Part, PhotosStep, PolicyPicker, ReviewStep, type StepProps } from "./shared";
+import { About, Ask, CountryCity, MapPin, onLeave, Part, PhotosStep, PolicyPicker, ReviewStep, type StepProps } from "./shared";
 
 const TYPES = [
   { id: "Tour", title: "Tour", note: "You show people around, on foot or on wheels", icon: <MapIcon aria-hidden /> },
@@ -19,12 +22,15 @@ const TYPES = [
 ];
 
 export function ExperienceStep(props: StepProps) {
-  const { l, set, step } = props, code = codeOf(l), event = isEvent(l), treat = isTreat(l), go = useKitGo();
+  const { l, set, step } = props, code = codeOf(l), event = isEvent(l), treat = isTreat(l), go = useKitGo(), start = useStartListing(), { busy, error, run } = useSaving();
+  // An event with a date, tickets and a door can't turn into something else once people can book it.
+  const types = LIVE && isOut(l) ? TYPES.filter((t) => (t.id === "Event") === event && t.id !== "Transport") : TYPES;
+  const ride = () => run(async () => { const id = await start("transport", { name: l.name, about: l.about }); set({ sub: "" }); go(`/listings/setup?id=${id}`); });
   switch (step) {
     case "type": return (
       <><Ask title="What are you inviting people to?">The next questions change to suit it.</Ask>
-        <PickOne label="Category" items={TYPES} value={l.sub || null} onPick={(sub) => set({ sub, ...(sub === "Event" && !l.capacity && { cutoffHours: 0 }) })} />
-        {l.sub === "Transport" && <Notice title="Rides have their own, shorter setup" actions={<Btn small kind="white" onClick={() => { const id = startListing("transport", l.vendor); saveListing(id, { name: l.name, about: l.about }); set({ sub: "" }); go(`/listings/setup?id=${id}`); }}>Set up a ride instead</Btn>}>It asks about vehicles, routes and permits. We’ll bring your title and description with you.</Notice>}</>
+        <PickOne label="Category" items={types} value={l.sub || null} onPick={(sub) => set({ sub, ...(sub === "Event" && !l.capacity && { cutoffHours: 0 }) })} />
+        {l.sub === "Transport" && <Notice title="Rides have their own, shorter setup" actions={<Btn small kind="white" busy={busy} onClick={ride}>Set up a ride instead</Btn>}>It asks about vehicles, routes and permits. We’ll bring your title and description with you.</Notice>}<FormAlert message={error} /></>
     );
     case "words": return (
       <><Ask title={event || treat ? "What’s it called?" : "Give it a title people will remember"}>{treat ? "The name over the door, or the one people book you by." : "Say what happens. “Suya and stories by the lagoon” beats “Cultural food tour”."}</Ask>
@@ -55,7 +61,7 @@ export function ExperienceStep(props: StepProps) {
         <ItemList<Price> items={l.prices} noun={event ? "ticket" : treat ? "treatment" : "price"} onChange={(prices) => set({ prices })} make={() => ({ name: event || treat ? "" : l.prices.length ? "Child" : "Adult", note: event || treat ? "" : l.prices.length ? "4 to 12" : "13 and over", price: 0, count: event ? 50 : 0 })}
           missing={(p) => (!p.name.trim() ? "Give it a name." : !p.price && !p.free ? "Set a price, or make it free." : event && !p.count ? "Say how many you’re selling." : null)} row={(p) => ({ title: p.name, note: [p.note, event ? `${p.count.toLocaleString("en-GB")} for sale` : ""].filter(Boolean).join(". "), end: p.free ? "Free" : money(p.price, code) })}
           fields={(p, put) => <><Field label={event ? "Ticket name" : treat ? "Treatment" : "Who it’s for"} value={p.name} placeholder={event ? "Regular" : treat ? "Knotless braids" : "Adult"} onChange={(e) => put({ name: e.target.value })} /><Field label={event ? "What they get" : treat ? "How long, and what’s in it" : "Ages"} value={p.note} onChange={(e) => put({ note: e.target.value })} />{!p.free && <MoneyField label="Price" code={code} value={p.price} onChange={(price) => put({ price })} />}<Toggle title="Free" note={event ? "They still need a ticket" : "Babies, carers or a first visit"} on={!!p.free} onChange={(free) => put({ free, ...(free && { price: 0 }) })} />{event && <NumberField label="How many you’re selling" value={p.count} onChange={(count) => put({ count })} />}</>} />
-        {!event && <Part title="Private groups"><Toggle title="Let a group book the whole thing" note={l.privatePrice ? "One price, just their people" : "Good for birthdays and group trips"} on={l.privatePrice > 0} onChange={(on) => set({ privatePrice: on ? (l.prices[0]?.price ?? 10000) * l.privateSize : 0 })} />{l.privatePrice > 0 && <div className="k-form mt-4"><MoneyField label="Price for the group" code={code} value={l.privatePrice} onChange={(privatePrice) => set({ privatePrice })} /><Stepper label="Up to" value={l.privateSize} min={2} max={200} onChange={(privateSize) => set({ privateSize })} say={(n) => plural(n, "person", "people")} /></div>}</Part>}</>
+        {!event && <Groups {...props} />}</>
     );
     case "schedule": return event ? (
       <><Ask title="When is it?">One date for now. Open more from its calendar once it’s live.</Ask>
@@ -75,3 +81,13 @@ export function ExperienceStep(props: StepProps) {
   }
 }
 const Cutoff = ({ l, set }: StepProps) => <Part title="Stop taking bookings"><Pills label="Booking cut-off" value={String(l.cutoffHours)} onPick={(n) => set({ cutoffHours: Number(n) })} items={[{ id: "0", name: "When it starts" }, { id: "2", name: "2 hours before" }, { id: "24", name: "The day before" }, { id: "72", name: "3 days before" }]} /></Part>;
+/** Stays open while the price is being cleared and typed again. */
+function Groups({ l, set, saveNow }: StepProps) {
+  const [open, setOpen] = useState(l.privatePrice > 0);
+  return (
+    <Part title="Private groups">
+      <Toggle title="Let a group book the whole thing" note={open ? "One price, just their people" : "Good for birthdays and group trips"} on={open} onChange={(on) => { setOpen(on); set({ privatePrice: on ? (l.prices[0]?.price ?? 10000) * l.privateSize : 0 }); }} />
+      {open && <div className="k-form mt-4"><div {...onLeave(saveNow)}><MoneyField label="Price for the group" code={codeOf(l)} value={l.privatePrice} onChange={(privatePrice) => set({ privatePrice }, true)} /></div><Stepper label="Up to" value={l.privateSize} min={2} max={200} onChange={(privateSize) => set({ privateSize })} say={(n) => plural(n, "person", "people")} /></div>}
+    </Part>
+  );
+}

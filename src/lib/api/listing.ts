@@ -2,13 +2,14 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./client";
+import { LIVE } from "@/lib/live";
 import type { VendorMe } from "./me";
 
 // Shapes from BRDRS-BACKEND vendorListingService. Every listing edit marks the branches as having
 // unpublished changes; guests see them once the branch is published again (Preview).
 
 export type Day = "MON" | "TUE" | "WED" | "THU" | "FRI" | "SAT" | "SUN";
-// A day appears in at most one row; days in no row are closed. Times "HH:mm", closes after opens.
+// A day appears in at most one row; days in no row are closed. Times "HH:mm"; closing before opening means the next morning.
 export type OpeningHoursRow = { days: Day[]; opens: string; closes: string };
 
 export type VendorType = VendorMe["vendor"]["type"];
@@ -59,6 +60,18 @@ export type ProfileInput = {
     openingHours?: OpeningHoursRow[]; // left out: unchanged
   };
 };
+
+// Where a business can be. The country it already has stays a choice.
+export function useCountries(saved: string | null) {
+  const { data } = useQuery({
+    queryKey: ["vendor", "joining"],
+    queryFn: () => api.get<{ countries: { name: string }[] }>("/vendor/joining", { auth: false }),
+    enabled: LIVE,
+    staleTime: Infinity,
+  });
+  const names = data?.countries.map((c) => c.name) ?? ["Nigeria"];
+  return !saved || names.includes(saved) ? names : [saved, ...names];
+}
 
 export function useProfile(branchId: string | undefined) {
   return useQuery({
@@ -197,8 +210,8 @@ export type Preview = {
     description: string | null;
     tags: string[]; // discovery tags, then amenities, as labels
     photos: { id: string; url: string; type: "PHOTO" | "VIDEO"; isCover: boolean }[]; // up to 3, cover first
-    highlights: { id: string; name: string; label: string }[]; // "Jollof rice bowl: NGN 6,500"
-    visit: { address: string | null; today: string; cancellationPolicy: string | null }; // today: "Today · 11:00–22:00"
+    highlights: { id: string; name: string; label: string }[]; // what's on sale, "Sea room: from NGN 50,000 a night"
+    visit: { address: string | null; today: string; cancellationPolicy: string | null }; // today: "Today: 11:00 to 22:00"
   };
   otherBranchNotes: string[]; // one line per other unverified branch
 };

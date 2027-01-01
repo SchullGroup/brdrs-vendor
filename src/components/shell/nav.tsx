@@ -2,8 +2,11 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useQuery } from "@tanstack/react-query";
 import { BarChart3, CalendarCheck, CircleHelp, House, MessageCircle, Rocket, Settings, Star, Store, WalletMinimal } from "lucide-react";
+import { api } from "@/lib/api/client";
 import { useCan } from "@/lib/api/me";
+import { LIVE } from "@/lib/live";
 
 const navItems: { href: string; label: string; icon: typeof House; also?: string[] }[] = [
   { href: "/", label: "Overview", icon: House },
@@ -42,9 +45,21 @@ function activeItem(pathname: string) {
     .sort((a, b) => b.href.length - a.href.length)[0]?.item;
 }
 
+// Conversations with something new in them. Everything the messages page does asks for it again.
+function useUnread() {
+  const can = useCan();
+  return useQuery({
+    queryKey: ["messages", "unread"],
+    enabled: LIVE && can("BOOKINGS"),
+    queryFn: () => api.get<{ conversations: number }>("/vendor/messages/unread"),
+    refetchInterval: 60_000,
+  }).data?.conversations;
+}
+
 export function SidebarNav() {
   const pathname = usePathname();
   const landing = useLanding();
+  const unread = useUnread();
 
   return (
     <nav aria-label="Main" className="k-nav mt-6 flex flex-col gap-0.5">
@@ -60,6 +75,12 @@ export function SidebarNav() {
           >
             <Icon aria-hidden />
             {label}
+            {href === "/messages" && !!unread && (
+              <span className="ml-auto text-[13px] font-semibold tabular-nums">
+                {unread > 99 ? "99+" : unread}
+                <span className="sr-only"> with new messages</span>
+              </span>
+            )}
           </Link>
         );
       })}

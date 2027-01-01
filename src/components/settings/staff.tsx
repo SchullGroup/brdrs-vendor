@@ -13,6 +13,8 @@ import {
   useStaff,
   type StaffMember,
 } from "@/lib/api/staff";
+import { LIVE } from "@/lib/live";
+import { tooSoon } from "@/lib/tooSoon";
 import { InviteForm } from "./invite-form";
 import { StaffForm } from "./staff-form";
 
@@ -32,13 +34,14 @@ export function Staff() {
   const [editing, setEditing] = useState<StaffMember | null>(null);
   const [leaving, setLeaving] = useState<StaffMember | null>(null);
   const deactivate = useDeactivateStaff();
+  const invited = leaving?.status === "INVITED";
 
   return (
     <Page title="Team" intro={`Who can sign in to ${vendorName}, and what they can change.`} actions={<Btn onClick={() => setInviting(true)}>Invite someone</Btn>}>
       <Loaded query={staff} what="your team">
         {(all) => (
           // People who can't sign in any more go last.
-          <StaffTable members={[...all].sort((a, b) => Number(a.status === "DEACTIVATED") - Number(b.status === "DEACTIVATED"))} onOpen={setEditing} />
+          <StaffTable onTakeBack={setLeaving} members={[...all].sort((a, b) => Number(a.status === "DEACTIVATED") - Number(b.status === "DEACTIVATED"))} onOpen={setEditing} />
         )}
       </Loaded>
       <RolePermissions />
@@ -66,43 +69,47 @@ export function Staff() {
           setLeaving(null);
         }}
         danger
-        title={`Turn off ${leaving?.name.split(" ")[0]}’s access?`}
-        action="Turn off access"
+        title={invited ? `Take back the invitation to ${leaving?.email}?` : `Turn off ${leaving?.name.split(" ")[0]}’s access?`}
+        action={invited ? "Take back invitation" : "Turn off access"}
         busy={deactivate.isPending}
         onConfirm={() =>
           leaving &&
           deactivate.mutate(leaving.id, {
             onSuccess: () => {
               setLeaving(null);
-              toast(`${leaving.name} can’t sign in any more`);
+              toast(invited ? "Invitation taken back" : `${leaving.name} can’t sign in any more`);
             },
           })
         }
       >
-        <p>They’re signed out straight away. You can turn it back on from this page.</p>
+        <p>{invited ? "The link in their email stops working. You can invite them again." : "They’re signed out straight away. You can turn it back on from this page."}</p>
         <div className="mt-3 empty:hidden"><Failed error={deactivate.error} fallback="We couldn’t turn off their access. Try again." /></div>
       </Confirm>
     </Page>
   );
 }
 
-function StaffTable({ members, onOpen }: { members: StaffMember[]; onOpen: (m: StaffMember) => void }) {
+function StaffTable({ members, onOpen, onTakeBack }: { members: StaffMember[]; onOpen: (m: StaffMember) => void; onTakeBack: (m: StaffMember) => void }) {
   const resend = useResendInvite();
   const reactivate = useReactivateStaff();
   const [resent, setResent] = useState<string[]>([]);
 
   const action = (m: StaffMember) => {
     if (m.status === "INVITED") {
-      if (resent.includes(m.id)) return <span className="text-(--soft)">Sent again</span>;
       return (
-        <Btn
-          small
-          kind="soft"
-          busy={resend.isPending && resend.variables === m.id}
-          onClick={() => resend.mutate(m.id, { onSuccess: ({ emailSent }) => emailSent && setResent((ids) => [...ids, m.id]) })}
-        >
-          Send again<span className="sr-only"> to {m.email}</span>
-        </Btn>
+        <span className="flex flex-wrap items-center justify-end gap-2">
+          {LIVE && <Btn small kind="ghost" onClick={() => onTakeBack(m)}>Take back<span className="sr-only"> the invitation to {m.email}</span></Btn>}
+          {resent.includes(m.id) ? <span className="text-(--soft)">Sent again</span> : (
+            <Btn
+              small
+              kind="soft"
+              busy={resend.isPending && resend.variables === m.id}
+              onClick={() => !tooSoon() && resend.mutate(m.id, { onSuccess: ({ emailSent }) => emailSent && setResent((ids) => [...ids, m.id]) })}
+            >
+              Send again<span className="sr-only"> to {m.email}</span>
+            </Btn>
+          )}
+        </span>
       );
     }
     if (m.status === "DEACTIVATED") {

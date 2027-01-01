@@ -1,8 +1,11 @@
-/* BRDRS's own list of places, for "claim your listing".
-   TODO(backend): search BRDRS's verified list instead. Names match the sample listings on the website. */
-import type { TypeId } from "./data";
+"use client";
+/* BRDRS's own list of places, for "claim your listing". The demo's names match the sample listings on the website. */
+import { useEffect, useState } from "react";
+import { usePlaces, type ClaimWay, type Place } from "@/lib/api/joining";
+import { LIVE } from "@/lib/live";
+import { photoOf, type TypeId } from "./data";
 
-export interface Listed { id: string; name: string; type: TypeId; area: string; country: string; street: string; img: string; focus?: string; /** Masked, as the owner would recognise it. */ phone: string; site?: string; taken?: boolean }
+export interface Listed { id: string; name: string; type: TypeId; area: string; country: string; street: string; img: string; focus?: string; /** Masked, as the owner would recognise it. */ phone: string; site?: string; taken?: boolean; /** How somebody can prove it's theirs. */ ways?: ClaimWay[]; emailAsks?: string }
 export const LISTED: Listed[] = [
   { id: "cl-1", name: "The Long Table", type: "restaurant", area: "Yaba, Lagos", country: "NG", street: "14 Sample Street, Yaba", img: "/media/supper.jpg", phone: "+234 ••• ••• 0142", site: "example.com" },
   { id: "cl-2", name: "Suya After Hours", type: "restaurant", area: "Lekki, Lagos", country: "NG", street: "3 Sample Close, Lekki", img: "/media/skewers.jpg", phone: "+234 ••• ••• 0177" },
@@ -13,5 +16,17 @@ export const LISTED: Listed[] = [
 ];
 const plain = (s: string) => s.toLowerCase().replace(/^the\s+/, "").replace(/[^a-z0-9 ]/g, "").trim();
 export const search = (q: string) => { const words = plain(q).split(" ").filter(Boolean); return words.length ? LISTED.filter((l) => words.every((w) => plain(`${l.name} ${l.area}`).includes(w))) : []; };
+
+export const listedFrom = (p: Place): Listed => ({ ...p, img: p.img ?? photoOf(p.type, p.country), phone: p.phone ?? "", site: p.site ?? undefined, emailAsks: p.emailAsks ?? undefined });
+/** What somebody has typed, once they pause. */
+export function useSettled(text: string) {
+  const [settled, setSettled] = useState(text);
+  useEffect(() => { const t = setTimeout(() => setSettled(text), 400); return () => clearTimeout(t); }, [text]);
+  return settled;
+}
+function useRealListed(name: string) {
+  const q = useSettled(name.trim()), found = usePlaces(plain(q).length < 5 ? "" : q).data?.places.find((l) => !l.taken && plain(l.name) === plain(name));
+  return found && listedFrom(found);
+}
 /** The place an owner may be typing in from scratch, when it is on the list already. */
-export const listed = (name: string) => (plain(name).length < 5 ? undefined : LISTED.find((l) => plain(l.name) === plain(name)));
+export const useListed: (name: string) => Listed | undefined = LIVE ? useRealListed : (name) => (plain(name).length < 5 ? undefined : LISTED.find((l) => plain(l.name) === plain(name)));

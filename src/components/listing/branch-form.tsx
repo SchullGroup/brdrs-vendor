@@ -1,10 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { useBranchAccess, useSaveBranch, type Branch, type BranchInput } from "@/lib/api/branches";
+import { useBranchAccess, useBranches, useSaveBranch, type Branch, type BranchInput } from "@/lib/api/branches";
+import { useCountries } from "@/lib/api/listing";
 import { Failed } from "@/components/parts";
 import { Btn, Notice } from "@/kit/kit";
 import { weekdays, type Branch as WeekHours } from "@/store/vendor-store";
+import { tooSoon } from "@/lib/tooSoon";
 import {
   fromHoursDraft,
   HoursEditor,
@@ -17,9 +19,6 @@ import {
 } from "./hours-editor";
 import { BranchStatusActions, type BranchQuestion } from "./branch-status";
 import { control, Field, inputClass, Select } from "./form-controls";
-
-// Only Nigeria until BRDRS lists the countries it operates in. A saved country outside it is kept.
-const countries = ["Nigeria"];
 
 type Values = {
   name: string;
@@ -59,12 +58,13 @@ export function BranchForm({
 }) {
   const staff = useBranchAccess();
   const save = useSaveBranch();
+  const main = useBranches().data?.find((b) => b.isMain);
 
   const [values, setValues] = useState<Values>(() => ({
     name: branch?.name ?? "",
     street: branch?.streetAddress ?? "",
     city: branch?.city ?? "",
-    country: branch?.country ?? countries[0],
+    country: (branch ?? main)?.country ?? "Nigeria",
     capacity: branch ? String(branch.guestsPerSlot) : "",
     managerId: branch?.managerStaffId ?? "",
   }));
@@ -78,7 +78,7 @@ export function BranchForm({
   const managers = (staff.data ?? []).filter((m) => m.role === "MANAGER").map(({ id, name }) => ({ id, name }));
   const saved = branch?.manager;
   if (saved && !managers.some((m) => m.id === saved.id)) managers.push(saved);
-  const countryOptions = countries.includes(values.country) ? countries : [values.country, ...countries];
+  const countryOptions = useCountries(values.country);
   // A new branch has no documents yet, so it needs verification too.
   const needsVerification = !branch || branch.verificationStatus !== "APPROVED";
 
@@ -91,7 +91,7 @@ export function BranchForm({
     const foundHours = validateHours(hours);
     setErrors(found);
     setHoursErrors(foundHours);
-    if (Object.keys(found).length > 0 || Object.keys(foundHours).length > 0) return;
+    if (Object.keys(found).length > 0 || Object.keys(foundHours).length > 0 || tooSoon()) return;
 
     const input: BranchInput = {
       name: values.name.trim(),
@@ -140,7 +140,7 @@ export function BranchForm({
         </div>
         <div className="mt-2">
           <h3 id="branch-hours-label" className="mb-1 text-lg font-bold">Opening hours</h3>
-          <HoursEditor id="branch-hours" labelledBy="branch-hours-label" value={hours} errors={hoursErrors} onChange={setHours} />
+          <HoursEditor id="branch-hours" labelledBy="branch-hours-label" value={hours} errors={hoursErrors} onChange={(h) => { setHours(h); setHoursErrors({}); }} />
         </div>
 
         {/* The design's "Use the Lagos menu" checkbox goes here. Left out: the backend stores

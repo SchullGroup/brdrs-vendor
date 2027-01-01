@@ -1,16 +1,21 @@
 "use client";
+import { useState } from "react";
 import { Trash2 } from "lucide-react";
 import { Card } from "@/kit/kit";
 import { KitLink } from "@/kit/link";
 import { toast } from "@/kit/toast";
+import { useListingActions } from "@/lib/api/listings";
+import { LIVE } from "@/lib/live";
+import { useSaving } from "@/lib/saving";
 import { longDay } from "../lib";
-import { Photo } from "../ui";
+import { Confirm, Photo } from "../ui";
 import { KINDS, STEPS, type Listing } from "./model";
 import { removeListing, restoreListing, titleOf } from "./store";
 
 /** Unfinished listings, with the step to come back to. */
 export function DraftRows({ drafts }: { drafts: Listing[] }) {
-  const drop = (l: Listing) => { removeListing(l.id); toast("Draft deleted", { label: "Undo", run: () => restoreListing(l.id) }); };
+  const { remove } = useListingActions(), { busy, error, run, clear } = useSaving(), [asked, setAsked] = useState<Listing | null>(null);
+  const drop = (l: Listing) => { if (LIVE) { clear(); return setAsked(l); } removeListing(l.id); toast("Draft deleted", { label: "Undo", run: () => restoreListing(l.id) }); };
   return (
     <Card title="Carry on with a draft" flush>
       <ul>{drafts.map((l) => {
@@ -25,6 +30,7 @@ export function DraftRows({ drafts }: { drafts: Listing[] }) {
           </li>
         );
       })}</ul>
+      <Confirm open={!!asked} onClose={() => setAsked(null)} title="Delete this draft?" action="Delete draft" danger busy={busy} onConfirm={async () => { if (asked && await run(() => remove(asked.id), "Draft deleted")) setAsked(null); }}>{asked && `${titleOf(asked)} and its photos are deleted for good.`}{error && <b role="alert" className="mt-3 block text-(--bad)">{error}</b>}</Confirm>
     </Card>
   );
 }

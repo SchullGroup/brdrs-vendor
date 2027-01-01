@@ -10,6 +10,7 @@ import { useMedia } from "@/lib/api/listing";
 import type { Overview } from "@/lib/api/overview";
 
 type Arrival = Overview["todaysBookings"][number];
+const SHOWN = 6; // an event can have hundreds
 
 /** The morning's one big thing: who is coming today, and when. */
 export function TodaysBookings({ overview, branchId }: { overview: Overview; branchId: string | undefined }) {
@@ -63,7 +64,7 @@ export function TodaysBookings({ overview, branchId }: { overview: Overview; bra
         </div>
       ) : (
         <ol className="grid content-center divide-y divide-(--line) py-3">
-          {arrivals.map((a) => (
+          {(arrivals.length > SHOWN ? [...due, ...arrivals.filter((a) => a.status !== "CONFIRMED")].slice(0, SHOWN) : arrivals).map((a) => (
             <li key={a.id}>
               <Link href={`/bookings/details?id=${a.id}`} className="group flex items-center gap-5 px-6 py-5 transition-colors outline-offset-[-3px] focus-visible:outline-3 focus-visible:outline-(--ink) sm:gap-8 sm:px-8 [@media(hover:hover)]:hover:bg-(--raise)">
                 <time className={`font-display w-[4.6rem] shrink-0 text-[27px] leading-none font-extrabold tracking-[-0.04em] tabular-nums sm:w-24 sm:text-[34px] ${a.status === "CONFIRMED" ? "" : "text-(--faint)"}`}>{a.startTime}</time>
@@ -77,6 +78,7 @@ export function TodaysBookings({ overview, branchId }: { overview: Overview; bra
               </Link>
             </li>
           ))}
+          {arrivals.length > SHOWN && <li className="px-6 py-5 sm:px-8"><Btn small kind="soft" to="/bookings">See all {arrivals.length}</Btn></li>}
         </ol>
       )}
     </section>

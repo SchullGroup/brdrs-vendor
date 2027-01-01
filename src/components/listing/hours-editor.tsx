@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Btn } from "@/kit/kit";
 import type { Day, OpeningHoursRow } from "@/lib/api/listing";
 import { useMe } from "@/lib/api/me";
+import { LIVE } from "@/lib/live";
 import { weekdayLabel, weekdayShortLabel } from "@/lib/labels";
 import { weekdays, type Branch, type Weekday } from "@/store/vendor-store";
 import { inputClass } from "./form-controls";
@@ -47,7 +48,10 @@ export function toRows(hours: Branch["hours"]): OpeningHoursRow[] {
   return [...rows.values()];
 }
 
-const LATE = "Closing has to be later than opening. If you close after midnight, put 23:59.";
+// Closing earlier than opening means the next morning: a club is open from 22:00 to 03:00.
+export const badClosing = (opens: string, closes: string) => (LIVE ? closes === opens : closes <= opens);
+export const nextMorning = (opens: string, closes: string) => time24.test(opens) && time24.test(closes) && closes < opens;
+export const CLOSING = LIVE ? "Pick a closing time that isn’t the opening time." : "Closing has to be later than opening. If you close after midnight, put 23:59.";
 const time24 = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 export function validateHours(draft: HoursDraft): HoursErrors {
@@ -56,8 +60,7 @@ export function validateHours(draft: HoursDraft): HoursErrors {
     const { open, opensAt, closesAt } = draft[d];
     if (!open) continue;
     if (!time24.test(opensAt) || !time24.test(closesAt)) errors[d] = "Add both times.";
-    // Same-day hours only for now (spec, open question 4). "HH:mm" strings compare in time order.
-    else if (closesAt <= opensAt) errors[d] = LATE;
+    else if (badClosing(opensAt, closesAt)) errors[d] = CLOSING;
   }
   if (weekdays.every((d) => !draft[d].open)) errors.all = "Open on at least one day a week.";
   return errors;
@@ -113,7 +116,11 @@ export function HoursEditor({
                   <span className="text-(--soft)">Closed</span>
                 )}
               </div>
-              {error && <p id={errorId} className="mt-1.5 text-sm font-semibold text-(--bad)">{error}</p>}
+              {error ? (
+                <p id={errorId} className="mt-1.5 text-sm font-semibold text-(--bad)">{error}</p>
+              ) : (
+                LIVE && open && nextMorning(opensAt, closesAt) && <p className="mt-1.5 text-sm text-(--soft)">Closes the next morning.</p>
+              )}
             </li>
           );
         })}
@@ -161,7 +168,7 @@ export function ApplyToDays<D extends string>({
   function apply() {
     if (days.length === 0) return setError("Pick some days first.");
     if (!time24.test(opensAt) || !time24.test(closesAt)) return setError("Add both times.");
-    if (closesAt <= opensAt) return setError(LATE);
+    if (badClosing(opensAt, closesAt)) return setError(CLOSING);
     const picked = allDays.filter((d) => days.includes(d.key)); // in week order
     onApply(
       picked.map((d) => d.key),

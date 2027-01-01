@@ -4,11 +4,12 @@ import { Building, Building2, House, KeyRound, TreePalm } from "lucide-react";
 import { Btn, Field, Lines, Notice, PickOne, Pills, Select, TextArea, Toggle } from "@/kit/kit";
 import { KitLink } from "@/kit/link";
 import { usePayoutSettings } from "@/lib/api/payments";
+import { LIVE } from "@/lib/live";
 import { countryOf, dates, money, plural, sign } from "../../lib";
 import { ItemList, MoneyField, NumberField, Stepper } from "../../ui";
 import { CalendarFeeds } from "../CalendarFeeds";
 import { AMENITIES, BEDS, codeOf, LANGUAGES, problems, STEPS, type Listing, type Room } from "../model";
-import { About, Ask, DocRow, Part, PhotosStep, PlaceFields, PolicyPicker, ReviewStep, type StepProps } from "./shared";
+import { About, Ask, DocRow, onLeave, Part, PhotosStep, PlaceFields, PolicyPicker, ReviewStep, type StepProps } from "./shared";
 
 const toggle = (list: string[], id: string) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
 const TYPES = [
@@ -69,10 +70,10 @@ function Rooms({ l, set }: StepProps) {
     <><Ask title={whole ? "What does a guest get?" : "Which rooms do you have?"}>{whole ? "If you let the whole place, add it once. Add more only if guests can book parts of it." : "Add each type once, then say how many you have. A hotel with 20 identical doubles adds one room type."}</Ask>
       <ItemList<Room> items={l.rooms} noun={whole ? "unit" : "room type"} onChange={(rooms) => set({ rooms })} make={() => ({ name: whole ? `The whole ${l.sub.toLowerCase()}` : "", count: 1, bed: "Queen", beds: 1, guests: 2, size: 0, bath: "Private", price: 0 })}
         missing={(r) => (r.name.trim() ? null : "Give it a name guests will recognise.")}
-        row={(r) => ({ title: r.name, note: `${plural(r.beds, `${r.bed.toLowerCase()} bed`)}, sleeps ${r.guests}${r.size ? `, ${r.size} m²` : ""}`, end: r.count > 1 ? `${r.count} of these` : undefined })}
+        row={(r) => ({ title: r.name, note: `${plural(r.beds, `${r.bed.toLowerCase()} bed`.trim())}, sleeps ${r.guests}${r.size ? `, ${r.size} m²` : ""}`, end: r.count > 1 ? `${r.count} of these` : undefined })}
         fields={(r, put) => <>
           <Field label="Name" value={r.name} placeholder="Lagoon room" onChange={(e) => put({ name: e.target.value })} />
-          <div className="k-two items-start"><Select label="Bed" value={r.bed} onChange={(e) => put({ bed: e.target.value })}>{BEDS.map((b) => <option key={b}>{b}</option>)}</Select><Select label="Bathroom" value={r.bath} onChange={(e) => put({ bath: e.target.value })}>{["Private", "Shared"].map((b) => <option key={b}>{b}</option>)}</Select></div>
+          <div className="k-two items-start"><Select label="Bed" value={r.bed} onChange={(e) => put({ bed: e.target.value })}>{LIVE && !r.bed && <option value="">Not said</option>}{BEDS.map((b) => <option key={b}>{b}</option>)}</Select><Select label="Bathroom" value={r.bath} onChange={(e) => put({ bath: e.target.value })}>{LIVE && !r.bath && <option value="">Not said</option>}{["Private", "Shared"].map((b) => <option key={b}>{b}</option>)}</Select></div>
           <div><Stepper label="Beds" value={r.beds} min={1} max={20} onChange={(beds) => put({ beds })} /><Stepper label="Most guests" value={r.guests} min={1} max={30} onChange={(guests) => put({ guests })} /><Stepper label="How many of these you have" value={r.count} min={1} max={500} onChange={(count) => put({ count })} /></div>
           <NumberField label="Size in square metres" hint="Optional" value={r.size} onChange={(size) => put({ size })} />
         </>} /></>
@@ -82,7 +83,7 @@ function Rooms({ l, set }: StepProps) {
 export function seasonIdeas(l: Listing) {
   return countryOf(l.country).seasons.filter((s) => !l.seasons.some((x) => x.name === s.name)).map((s) => ({ id: s.name, ...s, change: 30, minNights: 3, on: true }));
 }
-function Prices({ l, set, open }: StepProps) {
+function Prices({ l, set, open, saveNow }: StepProps) {
   const code = codeOf(l), base = l.rooms[0]?.price ?? 0, ideas = seasonIdeas(l);
   const [nights, setNights] = useState(3);
   const full = base * nights, week = nights >= 7 && l.weekly ? (full * l.weekly) / 100 : 0;
@@ -90,7 +91,7 @@ function Prices({ l, set, open }: StepProps) {
   return (
     <><Ask title="What does a night cost?">Your price before the BRDRS service fee. Guests see the full amount before they pay.</Ask>
       {problem ? <Notice tone="warn" title="Add a room first" actions={<Btn small kind="white" onClick={() => open("rooms")}>Go to {STEPS.stay[2].name.toLowerCase()}</Btn>}>Prices belong to a room, so we need at least one.</Notice>
-        : <div className="k-form">{l.rooms.map((r) => <MoneyField key={r.id} label={`${r.name} a night`} code={code} value={r.price} onChange={(price) => set({ rooms: l.rooms.map((x) => (x.id === r.id ? { ...x, price } : x)) })} />)}</div>}
+        : <div className="k-form" {...onLeave(saveNow)}>{l.rooms.map((r) => <MoneyField key={r.id} label={`${r.name} a night`} code={code} value={r.price} onChange={(price) => set({ rooms: l.rooms.map((x) => (x.id === r.id ? { ...x, price } : x)) }, true)} />)}</div>}
       <Part title="Extra ways to pay less" note="Only offer what you’d be happy to honour.">
         <div className="k-opts">
           <Toggle title="Cheaper if they can’t cancel" note={l.nonRefundable ? `${l.nonRefundable}% off, no refund if plans change` : "A lower price for guests who are sure"} on={l.nonRefundable > 0} onChange={(on) => set({ nonRefundable: on ? 10 : 0 })} />

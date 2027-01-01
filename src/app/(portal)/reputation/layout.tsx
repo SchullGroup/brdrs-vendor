@@ -1,4 +1,5 @@
 import { SectionTabs } from "@/components/shell/section-tabs";
+import { LIVE } from "@/lib/live";
 
 const tabs = [
   { href: "/reputation", label: "Reviews" },
@@ -8,6 +9,8 @@ const tabs = [
 ];
 
 export default function ReputationLayout({ children }: LayoutProps<"/reputation">) {
+  // BRDRS only has the reviews themselves so far.
+  if (LIVE) return children;
   return (
     <>
       <SectionTabs label="Reviews" tabs={tabs} />

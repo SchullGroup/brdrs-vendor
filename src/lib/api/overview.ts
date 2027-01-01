@@ -14,6 +14,7 @@ export type Overview = {
   requestsToReview: { count: number; individual: number; group: number };
   nextPayout: OverviewPayout | null; // null when there's none or the role can't see payments
   payoutInProgress: OverviewPayout | null; // the same payout as nextPayout
+  nextPayouts?: OverviewPayout[]; // the next one in each currency; not in the demo
   needsDecision: {
     id: string;
     reference: string; // "SK-1048"

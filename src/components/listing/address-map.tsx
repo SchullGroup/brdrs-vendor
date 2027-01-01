@@ -11,6 +11,16 @@ export type LatLng = { lat: number; lng: number };
 const cityCentres: Record<string, LatLng> = {
   lagos: { lat: 6.455, lng: 3.3841 },
   abuja: { lat: 9.0765, lng: 7.3986 },
+  accra: { lat: 5.6037, lng: -0.187 },
+  nairobi: { lat: -1.2864, lng: 36.8172 },
+  kigali: { lat: -1.9441, lng: 30.0619 },
+  johannesburg: { lat: -26.2041, lng: 28.0473 },
+  "cape town": { lat: -33.9249, lng: 18.4241 },
+  "port of spain": { lat: 10.6549, lng: -61.5019 },
+  kingston: { lat: 17.9712, lng: -76.7936 },
+  bridgetown: { lat: 13.0975, lng: -59.6167 },
+  castries: { lat: 14.0101, lng: -60.9875 },
+  "the valley": { lat: 18.2148, lng: -63.0574 },
 };
 
 // Lucide's map-pin, inline because the marker is plain DOM, not React.

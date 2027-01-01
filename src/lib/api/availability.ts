@@ -1,6 +1,7 @@
 "use client";
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { LIVE } from "@/lib/live";
 import { api } from "./client";
 
 // Shapes from BRDRS-BACKEND vendorAvailabilityService. Restaurants set slots and tables for a branch;
@@ -66,10 +67,11 @@ const getAvailability = (branchId: string | undefined, date?: string) =>
   api.get<RestaurantAvailability>("/vendor/availability", { query: { branchId, type: "RESTAURANT", date } });
 
 // Settings, tables and blocks for the branch.
-export function useAvailability(branchId: string | undefined) {
+export function useAvailability(branchId: string | undefined, on = true) {
   return useQuery({
     queryKey: ["availability", branchId],
     queryFn: () => getAvailability(branchId),
+    enabled: on,
   });
 }
 
@@ -94,10 +96,20 @@ export function useRoomNight(branchId: string | undefined, date: string) {
   });
 }
 
-// How much of each listing is booked on each day: rooms for a stay, people for a trip. Keyed by listing, then "YYYY-MM-DD".
-// TODO(backend): not in the real API yet. Without it the calendar still opens, with sample numbers.
+// The demo's: how much of each listing is booked on each day, keyed by listing, then "YYYY-MM-DD".
+// Connected, each listing's calendar says (useListingDays in calendar.ts).
 export function useBookedDays() {
-  return useQuery({ queryKey: ["availability", "booked"], queryFn: () => api.get<Record<string, Record<string, number>>>("/vendor/listings/booked"), retry: false });
+  return useQuery({ queryKey: ["availability", "booked"], queryFn: () => api.get<Record<string, Record<string, number>>>("/vendor/listings/booked"), enabled: !LIVE });
+}
+
+// Dates the business has closed, for the connected Availability page.
+export function useDateBlocks(branchId: string | undefined) {
+  return useQuery({
+    queryKey: ["availability", branchId, "blocks"],
+    queryFn: () => api.get<{ blocks: DateBlock[] }>("/vendor/availability/blocks", { query: { branchId } }),
+    select: (data) => data.blocks,
+    enabled: LIVE,
+  });
 }
 
 // Capacity and blocks also feed the booking decision and reschedule checks.

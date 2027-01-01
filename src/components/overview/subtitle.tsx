@@ -7,5 +7,6 @@ import { formatLongDate } from "@/lib/format";
 export function OverviewSubtitle() {
   const { vendor, today } = useMe();
   const branch = useCurrentBranch()?.name;
-  return `${formatLongDate(today)} at ${vendor.name}${branch ? `, ${branch}` : ""}`;
+  // A business's first branch is often named after it.
+  return `${formatLongDate(today)} at ${vendor.name}${branch && branch !== vendor.name ? `, ${branch}` : ""}`;
 }

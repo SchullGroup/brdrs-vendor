@@ -1,6 +1,8 @@
 "use client";
 
 import { createContext, use } from "react";
+import { setToday } from "@/features/selling/lib";
+import { LIVE } from "@/lib/live";
 import { api } from "./client";
 import { useWorkspace } from "./workspace";
 
@@ -13,10 +15,11 @@ export type VendorMe = {
   vendor: {
     id: string;
     name: string;
-    type: "RESTAURANT" | "HOTEL" | "TOUR";
+    type: "RESTAURANT" | "HOTEL" | "TOUR" | "SHOP" | "TRANSPORT" | "EVENTS";
     logoUrl: string | null;
     timezone: string; // IANA, e.g. "Africa/Lagos"
     status: "PENDING" | "ACTIVE" | "SUSPENDED";
+    break?: { state: "paused" | "closing"; by: "VENDOR" | "BRDRS"; until: string | null } | null; // off sale for now; everybody on the team sees it
   };
   staff: { id: string; role: "OWNER" | "MANAGER" | "FRONT_DESK" };
   permissions: { area: AccessArea; label: string; level: AccessLevelCode }[];
@@ -29,7 +32,11 @@ export type VendorMe = {
 
 export const meQuery = {
   queryKey: ["me"],
-  queryFn: () => api.get<VendorMe>("/vendor/me"),
+  queryFn: async () => {
+    const me = await api.get<VendorMe>("/vendor/me");
+    if (LIVE) setToday(me.today);
+    return me;
+  },
 };
 
 // AuthGate provides it once /vendor/me has loaded, so everything in the portal can rely on it.

@@ -7,6 +7,7 @@ import { Group, Loaded, Tick } from "@/components/parts";
 import { Btn, Card, Page, Toggle } from "@/kit/kit";
 import { ApiError, errorMessage } from "@/lib/api/client";
 import { useMe, type VendorMe } from "@/lib/api/me";
+import { LIVE } from "@/lib/live";
 import { usePolicies, useSavePolicies, type Channel, type Policies, type PoliciesInput } from "@/lib/api/policies";
 import { zoneLabel } from "./status";
 
@@ -66,7 +67,7 @@ export function Policies() {
   return (
     <Page
       title="Policies and messages"
-      intro="What happens when plans change, and what we send your guests."
+      intro={LIVE ? "When to call it a no-show, and the reminder we send." : "What happens when plans change, and what we send your guests."}
       actions={
         <>
           <p role="status" className="self-center font-semibold text-(--good) empty:hidden">
@@ -109,10 +110,11 @@ const errorKeys: ErrorKey[] = [
 
 function validate(v: PoliciesInput): Errors {
   const errors: Errors = {};
-  if (!v.customerPolicyText?.trim()) errors.customerPolicyText = "Write the policy guests see.";
-  if (v.confirmationEnabled && v.confirmationChannels.length === 0)
-    errors.confirmationChannels = "Pick at least one way to send it.";
-  if (v.confirmationEnabled && !v.confirmationMessage.trim()) errors.confirmationMessage = "Write the confirmation message.";
+  if (!LIVE) {
+    if (!v.customerPolicyText?.trim()) errors.customerPolicyText = "Write the policy guests see.";
+    if (v.confirmationEnabled && v.confirmationChannels.length === 0) errors.confirmationChannels = "Pick at least one way to send it.";
+    if (v.confirmationEnabled && !v.confirmationMessage.trim()) errors.confirmationMessage = "Write the confirmation message.";
+  }
   if (v.reminderEnabled && v.reminderChannels.length === 0) errors.reminderChannels = "Pick at least one way to send it.";
   if (v.reminderEnabled && !v.reminderMessage.trim()) errors.reminderMessage = "Write the reminder message.";
   return errors;
@@ -141,7 +143,7 @@ function PoliciesForm({
 }: {
   policies: Policies;
   onEdit: () => void;
-  onSubmit: (input: PoliciesInput) => Promise<void>;
+  onSubmit: (input: Partial<PoliciesInput>) => Promise<void>;
 }) {
   const me = useMe();
   const { options } = policies;
@@ -171,13 +173,15 @@ function PoliciesForm({
     if (Object.keys(found).length > 0) return showErrors(form, found);
     setErrors({});
     try {
-      await onSubmit({ ...values, customerPolicyText: values.customerPolicyText?.trim() ?? null });
+      const { noShowGraceMinutes, reminderEnabled, reminderHoursBefore, reminderChannels, reminderMessage } = values;
+      await onSubmit(LIVE ? { noShowGraceMinutes, reminderEnabled, reminderHoursBefore, reminderChannels, reminderMessage } : { ...values, customerPolicyText: values.customerPolicyText?.trim() ?? null });
     } catch (error) {
       showErrors(form, serverErrors(error));
     }
   }
 
   const v = values;
+  const grace = <Choice id="grace-period" label="Wait before calling it a no-show" value={v.noShowGraceMinutes} options={options.graceMinutes} say={(n) => `${n} minutes`} onChange={(noShowGraceMinutes) => change({ noShowGraceMinutes })} />;
 
   const channelBoxes = (id: "confirmationChannels" | "reminderChannels", legend: string, channels: Channel[]) => (
     <fieldset aria-describedby={errors[id] ? `${id}-error` : undefined}>
@@ -202,6 +206,14 @@ function PoliciesForm({
     <form id="policies-form" noValidate onSubmit={handleSubmit}>
       {errors.form && <p role="alert" className="mb-5 text-(--bad)">{errors.form}</p>}
       <div className="grid items-start gap-9 xl:grid-cols-2 xl:gap-11">
+        {/* TODO(backend): the rest is saved, but bookings follow each listing's own cancellation choice and BRDRS's own confirmation. */}
+        {LIVE ? (
+          <Group title="If someone doesn’t come" note="They don’t get anything back, so you’re paid as usual.">
+            {grace}
+            <p className="mt-6 text-[15px] leading-relaxed text-(--soft)">What guests get back when they cancel is set on each listing.</p>
+            <div className="k-acts mt-3"><Btn small kind="soft" to="/listings">Go to your listings</Btn></div>
+          </Group>
+        ) : (
         <div className="grid min-w-0 gap-9">
           {/* TODO(copy): BRDRS to confirm which wins when a listing also has one of the standard cancellation policies. */}
           <Group title="If someone cancels or doesn’t come" note="For everything you sell, unless a listing has its own cancellation choice.">
@@ -210,7 +222,7 @@ function PoliciesForm({
                 <Choice id="free-cancellation" label="Free to cancel" value={v.freeCancellationHours} options={options.cancellationHours} say={hours} onChange={(freeCancellationHours) => change({ freeCancellationHours })} />
                 <Choice id="late-charge" label="After that, you keep" value={v.lateCancellationChargePct} options={options.chargePercents} say={(n) => charge(n, "the booking")} onChange={(lateCancellationChargePct) => change({ lateCancellationChargePct })} />
                 <Choice id="no-show-charge" label="If they never arrive, you keep" value={v.noShowChargePct} options={options.chargePercents} say={(n) => charge(n, "the booking")} onChange={(noShowChargePct) => change({ noShowChargePct })} />
-                <Choice id="grace-period" label="Wait before calling it a no-show" value={v.noShowGraceMinutes} options={options.graceMinutes} say={(n) => `${n} minutes`} onChange={(noShowGraceMinutes) => change({ noShowGraceMinutes })} />
+                {grace}
               </div>
               <Field id="customerPolicyText" label="What guests read" error={errors.customerPolicyText} hint={policyEdited ? "Your own words, so it no longer changes with the choices above." : "Written from the choices above. Edit it if you like."}>
                 <textarea
@@ -236,9 +248,11 @@ function PoliciesForm({
             </div>
           </Group>
         </div>
+        )}
 
-        <div className="grid min-w-0 gap-5">
-          <Card>
+        {/* A shop's orders have no day to be reminded of. */}
+        {!(LIVE && me.vendor.type === "SHOP") && <div className="grid min-w-0 gap-5">
+          {!LIVE && <Card>
             <Toggle title="Confirmation" note="Sent as soon as you accept a booking" on={v.confirmationEnabled} onChange={(confirmationEnabled) => change({ confirmationEnabled })} />
             {v.confirmationEnabled && (
               <div className="k-form mt-6">
@@ -256,14 +270,14 @@ function PoliciesForm({
                 </Field>
               </div>
             )}
-          </Card>
+          </Card>}
 
           <Card>
             <Toggle title="Reminder" note="Sent before they’re due" on={v.reminderEnabled} onChange={(reminderEnabled) => change({ reminderEnabled })} />
             {v.reminderEnabled && (
               <div className="k-form mt-6">
                 <Choice id="reminder-timing" label="Send it" value={v.reminderHoursBefore} options={options.reminderHours} say={hours} onChange={(reminderHoursBefore) => change({ reminderHoursBefore })} />
-                {channelBoxes("reminderChannels", "Send it by", ["EMAIL", "IN_APP", "SMS"])}
+                {channelBoxes("reminderChannels", "Send it by", LIVE ? options.channels : ["EMAIL", "IN_APP", "SMS"])}
                 <Field id="reminderMessage" label="Message" error={errors.reminderMessage}>
                   <textarea
                     {...control("reminderMessage", errors.reminderMessage)}
@@ -278,9 +292,9 @@ function PoliciesForm({
             )}
           </Card>
           <p className="text-[15px] leading-relaxed text-(--soft)">
-            We fill in {options.placeholders.join(", ")} for you. Messages go out in the guest’s own time, and booking times are shown in {zoneLabel(me.vendor.timezone)}.
+            We fill in {options.placeholders.join(", ")} for you. {LIVE ? "Changes count for bookings made from now on. Booking" : "Messages go out in the guest’s own time, and booking"} times are shown in {zoneLabel(me.vendor.timezone)}.
           </p>
-        </div>
+        </div>}
       </div>
     </form>
   );

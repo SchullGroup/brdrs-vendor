@@ -6,6 +6,7 @@ import { Btn, Empty, Page, Pills, SearchBox, Status, Table } from "@/kit/kit";
 import { useBookingCalendar, useBookingList, type BookingListItem, type BookingStatus, type BookingType } from "@/lib/api/bookings";
 import { useCurrentBranch, useMe } from "@/lib/api/me";
 import { formatDateRange, formatLongDate } from "@/lib/format";
+import { isOrder, useGroup, useOrders } from "./booking-actions";
 import { addDays, bookingHref, bookingTone, guests, nights, rooms } from "./status";
 import { WeekCalendar } from "./week-calendar";
 
@@ -97,7 +98,7 @@ const whenOf = (b: BookingListItem) => (b.stay ? { day: formatLongDate(b.stay.ch
 function BookingsList({ when, range, branchId }: { when: When; range: { from: string; to: string } | null; branchId: string | undefined }) {
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
-  const [statusKey, setStatusKey] = useState("all");
+  const [statusKey, setStatusKey] = useState("all"), group = useGroup(), orders = useOrders();
 
   // Search once typing pauses, not on every key.
   useEffect(() => {
@@ -159,9 +160,9 @@ function BookingsList({ when, range, branchId }: { when: When; range: { from: st
                   to={bookingHref}
                   empty={empty}
                   columns={[
-                    { head: "Customer", cell: (b) => <><b>{b.guestName}</b><small>{b.reference}{b.stay && `. ${rooms(b.stay)}`}</small></> },
-                    { head: "When", cell: (b) => <span>{whenOf(b).day}<small>{whenOf(b).note}</small></span> },
-                    { head: "Guests", cell: (b) => guests(b.partySize) },
+                    { head: "Customer", cell: (b) => <><b>{b.guestName}</b><small>{b.reference}{b.stay ? `. ${rooms(b.stay)}` : b.title && `. ${isOrder(b) ? (b.option ?? b.title) : b.title}`}</small></> },
+                    { head: "When", cell: (b) => <span>{whenOf(b).day}{!isOrder(b) && <small>{whenOf(b).note}</small>}</span> },
+                    ...(orders ? [] : [{ head: group.replace(/^./, (c) => c.toUpperCase()), cell: (b: BookingListItem) => !isOrder(b) && guests(b.partySize, group) }]),
                     { head: "Status", cell: (b) => <Status tone={bookingTone[b.status]}>{b.statusLabel}</Status> },
                     { head: "Next", end: true, cell: (b) => <Btn small kind={b.actionLabel.startsWith("Review") ? "fill" : "soft"} to={bookingHref(b)}>{b.actionLabel}<span className="sr-only"> {b.reference}, {b.guestName}</span></Btn> },
                   ]}

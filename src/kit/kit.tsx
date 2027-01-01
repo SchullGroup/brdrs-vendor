@@ -56,6 +56,8 @@ export function Notice({ tone = "info", title, children, actions, alert }: { ton
   const Glyph = tone === "good" ? Check : tone === "warn" ? Clock : tone === "bad" ? CircleAlert : Info;
   return <div className="k-notice" data-tone={tone} role={alert ? "alert" : undefined}><Glyph aria-hidden /><b>{title}</b>{children && <p>{children}</p>}{actions && <div className="k-acts">{actions}</div>}</div>;
 }
+/** What stopped a form from saving. The last thing in the form, above its button. */
+export const FormAlert = ({ message }: { message: string }) => message ? <Notice tone="bad" title={message} alert /> : null;
 /** Nothing to show yet, and what to do about it. */
 export const Empty = ({ title, children, actions, mood = "looking" }: { title: string; children: ReactNode; actions?: ReactNode; mood?: Mood }) => <div className="k-empty"><Mascot mood={mood} size={140} /><h2>{title}</h2><p>{children}</p>{actions && <div className="k-acts">{actions}</div>}</div>;
 /** One message for a whole page: sent, approved, declined, under review. */

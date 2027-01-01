@@ -7,6 +7,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Eye, EyeOff, Lock, Mail } from "lucide-react";
 import { signIn } from "@/lib/api/auth";
 import { errorMessage } from "@/lib/api/client";
+import { LIVE } from "@/lib/live";
 import { partnerSignupUrl } from "./account-picker";
 
 export const fieldClass =
@@ -106,20 +107,24 @@ export function LoginForm() {
         </button>
       </form>
 
-      <div className="my-6 flex items-center gap-4 text-sm text-muted">
-        <span className="h-px flex-1 bg-line" />
-        or
-        <span className="h-px flex-1 bg-line" />
-      </div>
+      {/* The backend has no Google sign-in for vendors yet, so only the demo shows it. */}
+      {!LIVE && (
+        <>
+          <div className="my-6 flex items-center gap-4 text-sm text-muted">
+            <span className="h-px flex-1 bg-line" />
+            or
+            <span className="h-px flex-1 bg-line" />
+          </div>
 
-      {/* MOCK: the backend has no Google sign-in yet. */}
-      <button
-        type="button"
-        className="flex h-12 w-full items-center justify-center gap-2.5 rounded-md border border-line font-semibold hover:bg-subtle"
-      >
-        <GoogleIcon />
-        Continue with Google
-      </button>
+          <button
+            type="button"
+            className="flex h-12 w-full items-center justify-center gap-2.5 rounded-md border border-line font-semibold hover:bg-subtle"
+          >
+            <GoogleIcon />
+            Continue with Google
+          </button>
+        </>
+      )}
 
       <p className="mt-6 text-center text-[15px] leading-7 text-muted">
         Not a vendor yet?{" "}

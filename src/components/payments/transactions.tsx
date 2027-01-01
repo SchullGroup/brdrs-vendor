@@ -8,9 +8,8 @@ import { Btn, Empty, Lines, Page, SearchBox, Sheet, Stats, Status, Table } from 
 import type { PaymentStatus } from "@/lib/api/bookings";
 import { useCurrentBranch, useMe } from "@/lib/api/me";
 import {
-  currencies,
+  useCurrencyChoice,
   useExportTransactions,
-  useHomeCurrency,
   useReceipt,
   useTransaction,
   useTransactions,
@@ -21,12 +20,13 @@ import {
 } from "@/lib/api/payments";
 import { saveFile } from "@/lib/csv";
 import { formatDateRange, formatLongDate, formatMoney } from "@/lib/format";
+import { LIVE } from "@/lib/live";
 import { FixPayout } from "./fix-payout";
 
 const pageSize = 20;
 const statuses = Object.keys(paymentStatusLabel) as PaymentStatus[];
 // Days back from today, including today. The backend always lists a date range.
-const periods = [7, 30];
+const periods = LIVE ? [7, 30, 90, 365] : [7, 30];
 // A receipt exists once the payment is captured.
 const captured: PaymentStatus[] = ["CAPTURED", "PARTIALLY_REFUNDED", "REFUNDED", "DISPUTED"];
 
@@ -52,7 +52,7 @@ export function Transactions() {
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
   const [period, setPeriod] = useState(7);
-  const [picked, setCurrency] = useState<Currency | null>(null), home = useHomeCurrency(), currency = picked ?? home ?? "NGN";
+  const { currency = "NGN", codes, pick } = useCurrencyChoice();
   const [status, setStatus] = useState<PaymentStatus | "all">("all");
   const [open, setOpen] = useState<Transaction | null>(null);
   const exportCsv = useExportTransactions();
@@ -100,8 +100,8 @@ export function Transactions() {
           <option value="all">Any status</option>
           {statuses.map((s) => <option key={s} value={s}>{paymentStatusLabel[s]}</option>)}
         </PillSelect>
-        <PillSelect label="Currency" value={currency} onChange={(e) => setCurrency(e.target.value as Currency)}>
-          {currencies.map((c) => <option key={c} value={c}>{c}</option>)}
+        <PillSelect label="Currency" value={currency} onChange={(e) => pick(e.target.value as Currency)}>
+          {codes.map((c) => <option key={c} value={c}>{c}</option>)}
         </PillSelect>
       </div>
 
@@ -112,9 +112,9 @@ export function Transactions() {
               <Stats
                 label={`Totals, ${formatDateRange(filters.from, filters.to)}`}
                 items={[
-                  { label: "Guests paid", value: formatMoney(total.gross, currency), note: formatDateRange(filters.from, filters.to) },
+                  { label: "Guests paid", value: formatMoney(total.gross, currency), note: LIVE ? "After refunds" : formatDateRange(filters.from, filters.to) },
                   { label: "BRDRS fee", value: formatMoney(total.fee, currency) },
-                  { label: "You receive", value: formatMoney(total.net, currency), note: "After fees and refunds" },
+                  { label: "You receive", value: formatMoney(total.net, currency), note: LIVE ? "After fees, before anything on hold" : "After fees and refunds" },
                 ]}
               />
             )}
@@ -218,7 +218,7 @@ function TransactionDetails({ t }: { t: TransactionDetail }) {
             Receipt
           </Btn>
         )}
-        {t.payout?.status === "FAILED" && <FixPayout kind="soft" />}
+        {t.payout?.status === "FAILED" && <FixPayout kind="soft" currency={t.currency} />}
       </div>
     </div>
   );

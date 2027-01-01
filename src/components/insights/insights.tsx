@@ -8,6 +8,7 @@ import { Btn, Empty, Page } from "@/kit/kit";
 import { type Day, type Trends, useTrends } from "@/lib/api/insights";
 import { useCurrentBranch } from "@/lib/api/me";
 import { currencySign, formatDateRange, formatMoney, formatShortDate } from "@/lib/format";
+import { LIVE } from "@/lib/live";
 
 const dayName: Record<Day, string> = {
   MON: "Monday",
@@ -40,7 +41,7 @@ export function Insights() {
   return (
     <Page title="Insights" intro={range ? `Your last four full weeks, ${formatDateRange(range.from, range.to)}.` : "Your last four full weeks."}>
       <Loaded query={trends} what="your insights">
-        {(data) => (data.bookingVolume.total === 0 ? <Quiet /> : <TrendsView data={data} />)}
+        {(data) => (data.bookingVolume.total === 0 ? <><Quiet />{data.reach && <Reach reach={data.reach} booked={data.reach.booked ?? 0} />}</> : <TrendsView data={data} />)}
       </Loaded>
     </Page>
   );
@@ -54,24 +55,27 @@ const Quiet = () => (
 
 const big = "font-display text-[clamp(44px,6.4vw,76px)] leading-[0.95] font-extrabold tracking-[-0.055em] tabular-nums";
 
+const bookings = (n: number) => `${n} ${n === 1 ? "booking" : "bookings"}`;
+
 function TrendsView({ data }: { data: Trends }) {
   const { bookingVolume, revenue, peakDemand, reach, timezone } = data;
   const { arrivals } = useBusinessWords();
-  const insight = peakDemand.insight;
+  const insight = peakDemand.insight, booked = revenue.bookings ?? bookingVolume.total;
   const week = (start: string) => `Week of ${formatShortDate(start)}`;
 
   return (
     <div className="grid gap-12">
       <Split
         aside={
-          <Group title="Bookings each week" note={bookingVolume.caption}>
+          <Group title="Bookings each week" note={LIVE ? "Confirmed and completed bookings." : bookingVolume.caption}>
             <BarList label="Bookings each week" items={bookingVolume.weeks.map((w) => ({ name: week(w.weekStart), value: w.count }))} />
           </Group>
         }
       >
         <section aria-label="What guests booked">
           <p className={big}>{formatMoney(revenue.total, revenue.currency)}</p>
-          <p className="mt-4 text-lg">From {bookingVolume.total} {bookingVolume.total === 1 ? "booking" : "bookings"}. <span className="text-(--soft)">{revenue.caption}</span></p>
+          <p className="mt-4 text-lg">From {bookings(booked)}. <span className="text-(--soft)">{LIVE ? "Before fees and refunds." : revenue.caption}</span></p>
+          {revenue.others?.map((o) => <p key={o.currency} className="mt-1 text-lg">And {formatMoney(o.total, o.currency)} from {bookings(o.bookings)}.</p>)}
           <div className="mt-7">
             <LineChart
               label="Value of bookings each week"
@@ -83,20 +87,7 @@ function TrendsView({ data }: { data: Trends }) {
         </section>
       </Split>
 
-      {reach && (
-        <Split
-          aside={
-            <Group title="Where they’re coming from" note="The country each guest who booked lives in.">
-              <BarList label="Bookings by country" items={reach.from.map((f) => ({ name: f.place, value: f.bookings }))} />
-            </Group>
-          }
-        >
-          <Group title="From looking to booking" note={bookingVolume.total > 0 ? `About 1 in ${Math.max(1, Math.round(reach.looked / bookingVolume.total))} people who looked went on to book.` : undefined}>
-            <BarList label="From looking to booking" items={[{ name: "Looked at your listings", value: reach.looked }, { name: "Checked dates", value: reach.checked }, { name: "Booked", value: bookingVolume.total }]} />
-            <div className="mt-5"><Btn kind="soft" to="/grow">See ideas to raise it</Btn></div>
-          </Group>
-        </Split>
-      )}
+      {reach && <Reach reach={reach} booked={reach.booked ?? bookingVolume.total} />}
 
       <Split
         aside={
@@ -134,5 +125,28 @@ function TrendsView({ data }: { data: Trends }) {
         </Group>
       </Split>
     </div>
+  );
+}
+
+/** How many people looked and booked, and where the ones who booked live. BRDRS counts each look, so the same person can be in it twice. */
+function Reach({ reach, booked }: { reach: NonNullable<Trends["reach"]>; booked: number }) {
+  const looks = booked > 0 ? Math.max(1, Math.round(reach.looked / booked)) : 0;
+  const looking = (
+    <Group title="From looking to booking" note={!looks ? undefined : !LIVE ? `About 1 in ${looks} people who looked went on to book.` : looks > 1 ? `About 1 booking for every ${looks} times somebody looked.` : undefined}>
+      <BarList label="From looking to booking" items={[{ name: "Looked at your listings", value: reach.looked }, { name: "Checked dates", value: reach.checked }, { name: "Booked", value: booked }]} />
+      <div className="mt-5"><Btn kind="soft" to="/grow">See ideas to raise it</Btn></div>
+    </Group>
+  );
+  if (!reach.from.length) return looking;
+  return (
+    <Split
+      aside={
+        <Group title="Where they’re coming from" note="The country each guest who booked lives in.">
+          <BarList label="Bookings by country" items={reach.from.map((f) => ({ name: f.place, value: f.bookings }))} />
+        </Group>
+      }
+    >
+      {looking}
+    </Split>
   );
 }

@@ -44,7 +44,7 @@ export type Policies = {
   };
 };
 
-// PUT takes any of these; the screen sends them all.
+// PUT takes any of these. The demo sends them all; connected, only the ones bookings follow.
 export type PoliciesInput = Omit<Policies["cancellation"], "suggestedPolicyText"> &
   Omit<Policies["group"], "groupMinPartySize"> &
   Policies["confirmation"] &
@@ -60,7 +60,7 @@ export function usePolicies() {
 export function useSavePolicies() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (input: PoliciesInput) => api.put<Policies>("/vendor/policies", input),
+    mutationFn: (input: Partial<PoliciesInput>) => api.put<Policies>("/vendor/policies", input),
     onSuccess: (policies) => {
       queryClient.setQueryData(["policies"], policies);
       // Booking details show the reminder setting.

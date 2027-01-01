@@ -3,15 +3,15 @@
 import { useId, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bell, Check, ChevronDown, ChevronsUpDown, LayoutGrid, Plus } from "lucide-react";
 import { at } from "@/components/bookings/status";
-import { isOpen, LOOK, SAMPLES, useBusinesses } from "@/features/joining/businesses";
+import { isApplication, isOpen, lookOf, ownsOne, SAMPLES, useBusinesses } from "@/features/joining/businesses";
 import { Avatar } from "@/kit/kit";
 import { toast } from "@/kit/toast";
 import { signOut } from "@/lib/api/auth";
 import { errorMessage } from "@/lib/api/client";
-import { useCurrentBranch, useMe } from "@/lib/api/me";
+import { meQuery, useCurrentBranch, useMe } from "@/lib/api/me";
 import {
   useMarkAllNotificationsRead,
   useMarkNotificationRead,
@@ -20,6 +20,7 @@ import {
 } from "@/lib/api/notifications";
 import { setWorkspace, useWorkspace } from "@/lib/api/workspace";
 import { formatLongDate } from "@/lib/format";
+import { LIVE } from "@/lib/live";
 
 const branchStatusLabel = { DRAFT: "Draft", LIVE: null, PAUSED: "Paused" } as const;
 
@@ -35,15 +36,15 @@ export function BusinessSwitcher() {
   const [open, setOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   const listId = useId();
-  const owner = me.staff.role === "OWNER";
-  const canSwitch = owner || me.branches.length > 1 || me.memberships.length > 1;
+  const owner = me.staff.role === "OWNER" || ownsOne(saved);
+  const canSwitch = owner || me.branches.length > 1 || me.memberships.length > 1 || (LIVE && saved.some(isApplication));
 
-  // Businesses sent for review here have no membership yet. Sample ones only show beside the sample account.
+  // Businesses sent for review have no membership yet. The demo's sample ones only show beside the sample account.
   const sample = SAMPLES.some((b) => b.id === me.vendor.id);
-  const waiting = saved.filter((b) => (b.added || sample) && !me.memberships.some((m) => m.vendorId === b.id));
+  const waiting = saved.filter((b) => (LIVE ? isApplication(b) : (b.added || sample) && !me.memberships.some((m) => m.vendorId === b.id)));
   const standing = (id: string) => {
-    const look = LOOK[saved.find((b) => b.id === id)?.standing ?? "live"];
-    return look.label === "Live" ? null : look.label;
+    const b = saved.find((b) => b.id === id), look = b && lookOf(b);
+    return !look || look.tone === "good" ? null : look.label;
   };
 
   const summary = (
@@ -174,27 +175,33 @@ export function BusinessSwitcher() {
   );
 }
 
-// The backend's links are its own paths; these are the portal's pages for them. Payouts
-// and support select their item in place, so those open the page. A case's link doesn't say which
-// kind it is; the title does. TODO(backend): send the kind with the notification.
+// Links the portal has a page for just as they come, with anything after the "?".
+const samePage = /^\/(bookings|messages|listings(\/calendar)?|listing\/verification|payments\/(payouts|payout-settings|statements)|grow(\/(marketing|boost))?|reputation|settings\/(support|close|api-keys)|status|businesses)(\?.*)?$/;
+
+// The backend's links are its own paths; these are the portal's pages for them. Payouts select their
+// item in place, so those open the page. Older alerts about a case don't say which kind it is; the title does.
 function hrefFor(n: VendorNotification) {
   const link = n.link ?? "";
-  const booking = link.match(/^\/bookings\/([\w-]+)$/);
-  if (booking) {
-    return n.metadata?.event === "GROUP_BOOKING_REQUESTS"
-      ? `/bookings/group?id=${booking[1]}`
-      : `/bookings/details?id=${booking[1]}`;
-  }
-  const paymentCase = link.match(/^\/payments\/cases(?:\/([\w-]+))?$/);
-  if (paymentCase) {
-    const id = paymentCase[1] ? `?id=${paymentCase[1]}` : "";
-    return /dispute/i.test(n.title) ? (id ? `/payments/dispute${id}` : "/payments/disputes") : `/payments/refunds${id}`;
-  }
-  if (link.startsWith("/payments/payouts")) return "/payments/payouts";
-  if (link.startsWith("/settings/support")) return "/settings/support";
+  if (samePage.test(link)) return link;
   if (link === "/insights/reviews") return "/reputation";
-  if (["/listing/verification", "/payments/payout-settings", "/payments/statements", "/messages", "/bookings", "/listings", "/grow/marketing"].includes(link)) return link;
-  return null;
+  if (!link && n.metadata?.requestId) return "/bookings/requests";
+  const [, area, id] = link.match(/^\/(bookings|messages|listings|payments\/cases|payments\/payouts|settings\/support)\/([\w-]+)$/) ?? [];
+  switch (area) {
+    case "bookings":
+      return `/bookings/${n.metadata?.event === "GROUP_BOOKING_REQUESTS" ? "group" : "details"}?id=${id}`;
+    case "messages":
+      return `/messages?with=${id}`;
+    case "listings":
+      return n.metadata?.event === "GUEST_SPECIAL_REQUESTS" ? "/messages?view=questions" : `/listings/manage?id=${id}`;
+    case "payments/cases":
+      return `/payments/${(n.metadata?.caseType ? n.metadata.caseType === "DISPUTE" : /dispute/i.test(n.title)) ? "dispute" : "refunds"}?id=${id}`;
+    case "payments/payouts":
+      return "/payments/payouts";
+    case "settings/support":
+      return `/settings/support?request=${id}`;
+    default:
+      return null;
+  }
 }
 
 // The business's own date, the same one every page counts from.
@@ -202,9 +209,10 @@ export function Today() {
   return formatLongDate(useMe().today);
 }
 
-// The bell opens the newest notifications. The unread count comes from /vendor/me.
+// The bell opens the newest notifications. The unread count comes from /vendor/me, asked for again every minute.
 export function NotificationsBell() {
   const me = useMe();
+  useQuery({ ...meQuery, refetchInterval: LIVE && 60_000 });
   const router = useRouter();
   const queryClient = useQueryClient();
   const panel = useRef<HTMLDivElement>(null);

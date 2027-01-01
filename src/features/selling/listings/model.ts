@@ -1,13 +1,13 @@
 import { countryOf, TODAY } from "../lib";
 
 export type Kind = "stay" | "experience" | "restaurant" | "shop" | "transport";
-export type ListingStatus = "live" | "draft" | "checking" | "changes" | "paused";
+export type ListingStatus = "live" | "draft" | "checking" | "changes" | "paused" | "removed";
 export type PolicyId = "flexible" | "moderate" | "firm" | "none";
 
-export interface Photo { id: string; /** An address, or "pic:name" for a sample photo. */ src: string; /** Width of the original, to warn about small ones. */ width: number }
+export interface Photo { id: string; /** An address, or "pic:name" for a sample photo. */ src: string; /** Width of the original, to warn about small ones. 0 when we don't know. */ width: number; /** What's in it, for people who can't see it. */ note?: string; /** Added to a live listing and not checked yet. */ waiting?: boolean }
 export interface Room { id: string; name: string; count: number; bed: string; beds: number; guests: number; size: number; bath: string; price: number }
 export interface Stop { id: string; name: string; note: string; minutes: number }
-export interface Price { id: string; name: string; note: string; price: number; /** Under-fours, or a free night. */ free?: boolean; /** Tickets on sale, for events. */ count: number }
+export interface Price { id: string; name: string; note: string; price: number; /** Under-fours, or a free night. */ free?: boolean; /** Tickets on sale, for events. */ count: number; /** How many of them are sold. */ sold?: number }
 export interface Dish { id: string; name: string; section: string; note: string; price: number }
 export interface TableSize { id: string; name: string; seats: number; count: number }
 export interface Sitting { id: string; name: string; from: string; to: string; minutes: number }
@@ -17,8 +17,34 @@ export interface Route { id: string; from: string; to: string; vehicle: string; 
 export interface SeasonRate { id: string; name: string; from: string; to: string; /** Percent above (or below) the usual price. */ change: number; minNights: number; on: boolean }
 export interface ChangeRequest { id: string; step: string; title: string; note: string; done: boolean }
 
+/** What BRDRS says about a listing. The demo hasn't got any, so it works these out for itself below. */
+export interface Facts {
+  /** Only what a list needs: no photos but the cover, and nothing it sells. */
+  row: boolean;
+  branch: string | null;
+  /** How many things are missing, how many quality checks are done, and the first one that isn't. */
+  missing: number; done: number; of: number; todo?: { id: string; title: string; step: string } | null;
+  /** These three are left out while something typed here hasn't been saved. */
+  problems?: Problem[]; quality?: { id: string; title: string; done: boolean; step: string }[]; from?: number | null;
+  /** Changes BRDRS asked for that aren't done. */
+  asked: number;
+  /** Edits to a live listing that travellers can't see yet. In a list we only know there are some. */
+  waiting: { fields: string[]; photos: number; sent: boolean } | null;
+  /** Papers by kind, with a link that opens for a few minutes. */
+  papers: Record<string, { name: string; url: string | null }>;
+  /** Its page on the website. */
+  link: string;
+  /** Why BRDRS took it down. */
+  removed: string;
+}
+
 export interface Listing {
   id: string;
+  facts?: Facts;
+  /** An event, whatever kind of event it's called. */
+  event?: boolean;
+  /** Where travellers find it, for countries that could be either. */
+  world?: "DETTY" | "MASH_UP";
   /** The business that sells it. */
   vendor: string;
   kind: Kind;
@@ -139,7 +165,7 @@ export const KINDS: Record<Kind, KindWords> = {
 };
 /** Hair, make-up, massage and spas: people pick a treatment, not an age group. */
 export const isTreat = (l: Listing) => l.kind === "experience" && l.sub === "Beauty and wellness";
-export const isEvent = (l: Listing) => l.kind === "experience" && l.sub === "Event";
+export const isEvent = (l: Listing) => l.kind === "experience" && (l.event ?? l.sub === "Event");
 export const kindName = (l: Listing) => l.sub || KINDS[l.kind].name;
 export const placeOf = (l: Listing) => [l.area, l.city].filter(Boolean).join(", ");
 export const codeOf = (l: Listing) => countryOf(l.country).code;
@@ -150,10 +176,14 @@ export const STATUS: Record<ListingStatus, { name: string; tone: "good" | "warn"
   changes: { name: "Needs changes", tone: "bad" },
   draft: { name: "Draft", tone: "plain" },
   paused: { name: "Paused", tone: "info" },
+  removed: { name: "Taken down", tone: "bad" },
 };
+/** Travellers know about it, so some edits wait to be checked first. */
+export const isOut = (l: Listing) => l.status === "live" || l.status === "paused";
 
 /** The price behind "From ₦…": the lowest one, or an experience's first age band, so a child's price never stands in for the adult one. */
 export function fromPrice(l: Listing) {
+  if (l.facts?.from !== undefined) return l.facts.from;
   const band = l.kind === "experience" && !isEvent(l) ? l.prices.find((p) => p.price > 0) : undefined;
   if (band) return band.price;
   const all = { stay: l.rooms.map((r) => r.price), experience: l.prices.map((p) => p.price), restaurant: l.menu.map((d) => d.price), shop: l.products.map((p) => p.price), transport: l.routes.map((r) => r.price) }[l.kind].filter((n) => n > 0);
@@ -230,9 +260,12 @@ export const STEPS: Record<Kind, Step[]> = {
 };
 
 export interface Problem { step: string; stepName: string; text: string }
-export const problems = (l: Listing): Problem[] => STEPS[l.kind].flatMap((s) => s.check(l).map((text) => ({ step: s.id, stepName: s.name, text })));
+export const problems = (l: Listing): Problem[] => l.facts?.problems ?? STEPS[l.kind].flatMap((s) => s.check(l).map((text) => ({ step: s.id, stepName: s.name, text })));
 
-/** What makes a listing easy to say yes to. Only the first kind of item stops it going live; these help it sell. */
+/** What one step still needs. */
+export const missingIn = (l: Listing, step: Step) => (l.facts?.problems ? problems(l).filter((p) => p.step === step.id).map((p) => p.text) : step.check(l));
+
+/** What makes a listing easy to say yes to. Only the first kind of item stops it going live; these help it sell. For one in a list, use `score`. */
 export function quality(l: Listing) {
   const { minPhotos } = KINDS[l.kind], more = minPhotos + 3;
   const all: { id: string; title: string; note: string; done: boolean; step: string }[] = [
@@ -252,8 +285,17 @@ export function quality(l: Listing) {
   if (l.kind === "restaurant") all.push({ id: "menu", title: "Six dishes or more", note: "Menus with prices answer the first question diners ask.", done: l.menu.length >= 6, step: "menu" });
   if (l.kind === "shop") all.push({ id: "products", title: "Four products or more", note: "Give people a reason to look around.", done: l.products.length >= 4, step: "products" });
   if (l.kind === "transport") all.push({ id: "note", title: "What happens at pickup", note: "Tell passengers where to look for the driver.", done: l.rideNote.trim().length > 0, step: "routes" });
-  return all;
+  // BRDRS decides what's done. The advice under each one is written here.
+  const said = l.facts?.row ? (l.facts.todo ? [{ ...l.facts.todo, done: false }] : []) : l.facts?.quality;
+  return said?.map((q) => ({ ...q, note: all.find((x) => x.id === q.id)?.note ?? "" })) ?? all;
 }
+/** The same in numbers, with the first thing left to do. */
+export function score(l: Listing) {
+  if (l.facts?.row) return { done: l.facts.done, of: l.facts.of, next: l.facts.todo?.title };
+  const all = quality(l);
+  return { done: all.filter((q) => q.done).length, of: all.length, next: all.find((q) => !q.done)?.title };
+}
+export const howManyMissing = (l: Listing) => (l.facts?.row ? l.facts.missing : problems(l).length);
 
 /* ---------- Picking lists ---------- */
 export const AMENITIES: { group: string; items: string[] }[] = [
@@ -271,3 +313,4 @@ export const DOCS: Record<"registration" | "licence" | "insurance" | "permit", {
   insurance: { name: "Insurance", note: "Your current policy document." },
   permit: { name: "Transport permit", note: "Your commercial driving or operator permit." },
 };
+export const changesLeft = (l: Listing) => l.facts?.asked ?? l.changes.filter((c) => !c.done).length;

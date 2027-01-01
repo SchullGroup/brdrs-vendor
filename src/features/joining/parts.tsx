@@ -26,7 +26,8 @@ export function useFreshPage(key: string) {
 }
 
 /** A photo that fills its box. */
-export const Photo = ({ src, focus, sizes = "100vw", eager }: { src: string; focus?: string; sizes?: string; eager?: boolean }) => <Image src={src} alt="" fill sizes={sizes} loading={eager ? "eager" : "lazy"} fetchPriority={eager ? "high" : undefined} style={{ objectFit: "cover", objectPosition: focus }} />;
+/** A business's own photo comes from wherever uploads are kept, so only ours are resized here. */
+export const Photo = ({ src, focus, sizes = "100vw", eager }: { src: string; focus?: string; sizes?: string; eager?: boolean }) => <Image src={src} alt="" fill sizes={sizes} unoptimized={/^https?:/.test(src)} loading={eager ? "eager" : "lazy"} fetchPriority={eager ? "high" : undefined} style={{ objectFit: "cover", objectPosition: focus }} />;
 
 /** The bar across the top of every page outside the portal. `over` sits on a photo. */
 export const JoinTop = ({ over, children }: { over?: boolean; children?: ReactNode }) => (

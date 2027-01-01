@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { BookingCalendar, BookingListItem } from "@/lib/api/bookings";
+import { isOrder, useGroup } from "./booking-actions";
 import { bookingHref, guests, nights } from "./status";
 
 const weekdayFormat = new Intl.DateTimeFormat("en-GB", { weekday: "short", timeZone: "UTC" });
@@ -11,7 +12,7 @@ function dayLabel(date: string) {
 
 /** Seven days side by side on wide screens, one under the other below that. */
 export function WeekCalendar({ days, bookings }: { days: BookingCalendar["days"]; bookings: BookingListItem[] }) {
-
+  const group = useGroup();
   return (
     <ol className="k-card flush grid divide-y divide-(--line) overflow-hidden xl:grid-cols-7 xl:divide-x xl:divide-y-0">
       {days.map(({ date, isToday }) => {
@@ -36,10 +37,10 @@ export function WeekCalendar({ days, bookings }: { days: BookingCalendar["days"]
                       }`}
                     >
                       <span className="sr-only">{weekday} {day}, </span>
-                      <span className="block font-semibold text-(--soft) tabular-nums">{b.startTime}</span>
+                      {!isOrder(b) && <span className="block font-semibold text-(--soft) tabular-nums">{b.startTime}</span>}
                       <b className="block truncate text-[15px] font-semibold">{b.guestName}</b>
                       {/* A stay shows on the day it starts. */}
-                      <span className="block text-(--soft)">{b.stay ? nights(b.stay.nights) : guests(b.partySize)}</span>
+                      <span className="block text-(--soft)">{b.stay ? nights(b.stay.nights) : isOrder(b) ? "Order" : guests(b.partySize, group)}</span>
                       {b.status !== "CONFIRMED" && <span className={`block font-semibold ${b.status === "REQUESTED" ? "text-(--warn)" : "text-(--soft)"}`}>{b.statusLabel}</span>}
                     </Link>
                   </li>

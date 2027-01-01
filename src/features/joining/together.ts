@@ -1,4 +1,4 @@
-/* Who can open which of an owner's businesses. TODO(backend): one list of people for the owner, not one for each business. */
+/* Who can open which of an owner's businesses. */
 
 /* ---------- People ---------- */
 export type Role = "none" | "front-desk" | "manager" | "owner";

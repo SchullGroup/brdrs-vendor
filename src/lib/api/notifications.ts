@@ -12,10 +12,8 @@ export type VendorNotification = {
   recipientId: string; // what the read call takes
   title: string;
   body: string;
-  // A backend path: /bookings/:id, /payments/cases/:id, /payments/payouts/:id, /settings/support/:id,
-  // /insights/reviews, /listing/verification, /payments/payout-settings or /settings/support.
-  link: string | null;
-  metadata: { vendorId?: string; event?: string } | null; // event: a notification settings key
+  link: string | null; // a backend path, such as /bookings/:id: hrefFor in the bell turns it into a page
+  metadata: { vendorId?: string; event?: string; requestId?: string; caseType?: string } | null; // event: a notification settings key
   isRead: boolean;
   createdAt: string;
 };

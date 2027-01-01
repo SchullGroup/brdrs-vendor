@@ -17,6 +17,9 @@ export const offeringKindFor: Record<VendorMe["vendor"]["type"], OfferingKind> =
   RESTAURANT: "MENU_ITEM",
   HOTEL: "ROOM_TYPE",
   TOUR: "TOUR_PACKAGE",
+  SHOP: "MENU_ITEM",
+  TRANSPORT: "TOUR_PACKAGE",
+  EVENTS: "TOUR_PACKAGE",
 };
 
 export type MenuDetails = { allergens?: string; vegetarian?: boolean; glutenFree?: boolean; spicy?: boolean };

@@ -5,16 +5,21 @@ import { useSearchParams } from "next/navigation";
 import { useBusinessWords } from "@/components/business-words";
 import { Failed, Group, Loaded, Split } from "@/components/parts";
 import { DeclineSheet } from "@/features/selling/bookings/Requests";
+import { changeOf } from "@/features/selling/bookings/words";
+import { Ready } from "@/features/selling/ui";
 import { Btn, Card, Empty, Lines, Notice, Page, Status, Timeline } from "@/kit/kit";
 import {
+  offeredTotal,
   useAcceptBooking,
   useBooking,
   type BookingDetail,
   type PendingReschedule,
 } from "@/lib/api/bookings";
 import { ApiError } from "@/lib/api/client";
+import { useAskedChanges } from "@/lib/api/requests";
 import { formatList, formatLongDate, formatMoney } from "@/lib/format";
-import { AllocationEditor, CancelBooking, MarkOutcome } from "./booking-actions";
+import { LIVE } from "@/lib/live";
+import { AllocationEditor, CancelBooking, closedBy, closedWhy, isOrder, MarkOutcome, paysThem, refundWords, wasFree, useAllowed, useGroup } from "./booking-actions";
 import { at, bookingTone, firstName, guests, nights, paymentStatusLabel, paymentTone, rooms, zoneLabel } from "./status";
 
 // /bookings/details?id=<booking UUID>
@@ -39,8 +44,7 @@ export function LoadBooking({ id, children }: { id: string; children: (booking: 
       </Page>
     );
   }
-  const loaded = <Loaded query={booking} what="this booking">{children}</Loaded>;
-  return booking.isError && !booking.data ? <Page back={{ to: "/bookings", label: "Bookings" }} title="Booking">{loaded}</Page> : loaded;
+  return <Ready what="this booking" area="BOOKINGS" query={booking}><Loaded query={booking} what="this booking">{children}</Loaded></Ready>;
 }
 
 // Who messages go to: the organiser for a group, else the guest.
@@ -49,7 +53,7 @@ export const contactName = (b: BookingDetail) => b.group?.organizer?.name ?? b.g
 /** The guest's name, the booking in one line, and ways to reach them. Shared with group bookings. */
 export function BookingHead({ booking, children }: { booking: BookingDetail; children: React.ReactNode }) {
   const { reservation, stay } = booking;
-  const contact = contactName(booking);
+  const contact = contactName(booking), group = useGroup();
   return (
     <Page
       back={{ to: "/bookings", label: "Bookings" }}
@@ -57,7 +61,7 @@ export function BookingHead({ booking, children }: { booking: BookingDetail; chi
       intro={
         <span className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <Status tone={bookingTone[booking.status]}>{booking.statusLabel}</Status>
-          {stay ? `${rooms(stay)}, ${formatLongDate(stay.checkInDate)} to ${formatLongDate(stay.checkOutDate)}` : `${guests(booking.partySize)}, ${formatLongDate(reservation.date)} at ${reservation.startTime}`}
+          {stay ? `${rooms(stay)}, ${formatLongDate(stay.checkInDate)} to ${formatLongDate(stay.checkOutDate)}` : isOrder(booking) ? `Ordered ${formatLongDate(reservation.date)}` : `${guests(booking.partySize, group)}, ${formatLongDate(reservation.date)} at ${reservation.startTime}`}
         </span>
       }
       actions={
@@ -97,9 +101,9 @@ function Reservation({ booking }: { booking: BookingDetail }) {
   const assigned = reservation.tableLabels;
   // Tables are assigned on accepting; until then show what the availability check suggests.
   const check = booking.decision.availability;
-  const suggested = check && "suggestedTables" in check ? check.suggestedTables : [];
+  const suggested = (check && "suggestedTables" in check && check.suggestedTables) || [];
   const tables = assigned.length > 0 ? assigned : suggested;
-  const zone = zoneLabel(reservation.timezone);
+  const zone = zoneLabel(reservation.timezone), group = useGroup(), order = isOrder(booking), { handover } = booking.specialRequests;
 
   const contact = [
     { label: "Booking", value: booking.reference },
@@ -112,7 +116,7 @@ function Reservation({ booking }: { booking: BookingDetail }) {
         { label: <span className="whitespace-nowrap">Check-out</span>, value: `${formatLongDate(stay.checkOutDate)}, by ${reservation.endTime} ${zone}` },
         { label: "Room", value: `${rooms(stay)}, ${nights(stay.nights)}` },
       ]
-    : [
+    : order ? [{ label: "Ordered", value: formatLongDate(reservation.date) }, ...(handover ? [{ label: "How they get it", value: handover }] : [])] : [
         { label: "Date", value: formatLongDate(reservation.date) },
         { label: "Time", value: `${reservation.startTime} to ${reservation.endTime} ${zone}` },
         ...(tables.length ? [{ label: tables.length > 1 ? "Tables" : "Table", value: `${formatList(tables)}${assigned.length === 0 ? " (suggested)" : ""}` }] : []),
@@ -122,7 +126,7 @@ function Reservation({ booking }: { booking: BookingDetail }) {
 
   return (
     <Group title="The booking" action={<AllocationEditor booking={booking} />}>
-      <Lines rows={[...visit, { label: "Guests", value: guests(reservation.partySize) }, { label: "Branch", value: reservation.branch.name }, ...contact]} />
+      <Lines rows={[...visit, ...(order ? [] : [{ label: group.replace(/^./, (c) => c.toUpperCase()), value: LIVE ? reservation.partySize : guests(reservation.partySize) }]), { label: "Branch", value: reservation.branch.name }, ...contact]} />
     </Group>
   );
 }
@@ -164,7 +168,7 @@ function BookingItems({ booking }: { booking: BookingDetail }) {
   return (
     <Group title="What they booked">
       <Lines
-        rows={booking.items.map((item) => ({ label: `${item.name}, ${item.quantity} ${item.unitLabel}${item.quantity > 1 ? ` at ${money(item.unitPrice)}` : ""}`, value: money(item.total) }))}
+        rows={booking.items.map((item) => ({ label: `${item.name}, ${item.quantity} ${item.quantity === 1 ? item.unitLabel.replace(/s$/, "") : item.unitLabel}${item.quantity > 1 ? ` at ${money(item.unitPrice)}` : ""}`, value: money(item.total) }))}
         total={{ label: "Total", value: money(booking.totalAmount) }}
       />
     </Group>
@@ -174,21 +178,20 @@ function BookingItems({ booking }: { booking: BookingDetail }) {
 function Decision({ booking }: { booking: BookingDetail }) {
   const accept = useAcceptBooking(booking.id);
   const [declining, setDeclining] = useState(false);
-  const { availability, allowedActions, note, declineReason } = booking.decision;
+  const { availability, note } = booking.decision, allowedActions = useAllowed(booking);
   const isRequest = booking.status === "REQUESTED";
   const name = firstName(booking.guestName);
 
   if (booking.status === "CANCELLED" || booking.status === "DECLINED") {
     return (
       <div role="status">
-        <Notice title={booking.status === "CANCELLED" ? "This booking was cancelled" : "You declined this request"}>
-          {declineReason && `${declineReason}. `}
-          {booking.payment.status === "REFUNDED" ? `${name} gets everything back.` : `${name} wasn’t charged.`}
+        <Notice title={closedBy(booking, name)}>
+          {closedWhy(booking)}{refundWords(booking, name)}
         </Notice>
       </div>
     );
   }
-  if (allowedActions.length === 0) return <MarkOutcome booking={booking} />;
+  if (allowedActions.length === 0) return <><Asked booking={booking} /><MarkOutcome booking={booking} /></>;
 
   return (
     // A confirmed booking can still be moved, but there's nothing left to decide.
@@ -199,6 +202,7 @@ function Decision({ booking }: { booking: BookingDetail }) {
         </div>
       )}
       {booking.pendingReschedule && <ProposalSummary booking={booking} proposal={booking.pendingReschedule} />}
+      <Asked booking={booking} />
 
       <div className="grid gap-2.5">
         {allowedActions.includes("ACCEPT") && <Btn wide busy={accept.isPending} onClick={() => accept.mutate({})}>Accept request</Btn>}
@@ -219,12 +223,22 @@ function Decision({ booking }: { booking: BookingDetail }) {
   );
 }
 
+/** Something they'd like to change about it, waiting for an answer. */
+export function Asked({ booking }: { booking: BookingDetail }) {
+  const change = useAskedChanges().data?.changes.find((c) => c.booking.id === booking.id);
+  return change && (
+    <div className="mb-5">
+      <Notice tone="warn" title={`${firstName(booking.guestName)} would like ${changeOf(change)}`} actions={<Btn small kind="white" to={`/bookings/request?change=${change.id}`}>Look and answer</Btn>}>{change.words}</Notice>
+    </div>
+  );
+}
+
 // The open reschedule proposal. The booking keeps its own time until the guest accepts.
 export function ProposalSummary({ booking, proposal }: { booking: BookingDetail; proposal: PendingReschedule }) {
   const timeZone = booking.reservation.timezone;
   const name = firstName(contactName(booking));
   const checkIn = proposal.proposedDate.slice(0, 10);
-  const checkOut = proposal.proposedCheckOutDate?.slice(0, 10);
+  const checkOut = proposal.proposedCheckOutDate?.slice(0, 10), price = offeredTotal(booking), cash = (n: number) => formatMoney(n, booking.currency);
   return (
     <div className="mb-5">
       <Notice
@@ -235,7 +249,8 @@ export function ProposalSummary({ booking, proposal }: { booking: BookingDetail;
         }
       >
         {proposal.tableLabels.length > 0 && `${formatList(proposal.tableLabels)}. `}
-        {proposal.proposedTotal != null && `The price would be ${formatMoney(proposal.proposedTotal, booking.currency)}, instead of ${formatMoney(booking.totalAmount, booking.currency)}. `}
+        {price !== null && `The price would be ${cash(price)}, instead of ${cash(booking.totalAmount)}. `}
+        {proposal.guestPays ? `With BRDRS’s service fee, ${name} pays ${cash(proposal.guestPays)} more. ` : proposal.guestGetsBack ? `With BRDRS’s service fee, ${name} gets ${cash(proposal.guestGetsBack)} back. ` : ""}
         {proposal.notifyGuest
           ? `Sent ${at(proposal.createdAt, timeZone)}. The booking stays as it is until ${name} accepts.`
           : `Saved ${at(proposal.createdAt, timeZone)}. ${name} hasn’t been told.`}
@@ -255,10 +270,10 @@ function CustomerNotifications({ booking }: { booking: BookingDetail }) {
     <Group title="What we’ve told them">
       <Timeline
         items={[
-          { title: "Request received", note: `${at(requestReceivedAt, timeZone)}${email ? `. ${email}` : ""}`, state: "done" },
+          { title: booking.decision.instant ? "Booked" : "Request received", note: `${at(requestReceivedAt, timeZone)}${email ? `. ${email}` : ""}`, state: "done" },
           { title: "Confirmation", note: confirmation, state: waiting ? "now" : "done" },
           ...(proposal ? [{ title: booking.stay ? "New dates" : "New time", note: proposal.notifyGuest ? `Sent ${at(proposal.createdAt, timeZone)}` : "Not sent", state: "done" as const }] : []),
-          ...(closed ? [] : [{ title: "Reminder", note: reminder, state: ["COMPLETED", "NO_SHOW"].includes(booking.status) ? ("done" as const) : undefined }]),
+          ...(closed || isOrder(booking) ? [] : [{ title: "Reminder", note: reminder, state: ["COMPLETED", "NO_SHOW"].includes(booking.status) ? ("done" as const) : undefined }]),
         ]}
       />
     </Group>
@@ -266,11 +281,16 @@ function CustomerNotifications({ booking }: { booking: BookingDetail }) {
 }
 
 export function Payment({ booking }: { booking: BookingDetail }) {
-  const { status, amount, currency, note, reference } = booking.payment;
+  const { status, amount, currency, note, reference, refunded, fee, net } = booking.payment, cash = (n: number) => formatMoney(n, currency);
+  if (paysThem(booking) && ["CANCELLED", "DECLINED"].includes(booking.status)) return null;
+  if (wasFree(booking)) return <Group title="Payment" action={<Status tone="plain">Free</Status>}><p className="text-[15px] leading-relaxed text-(--soft)">It was free to book, so no money comes to you through BRDRS.</p></Group>;
+  // Guests pay BRDRS when they book, so a request that's turned down is money back, not money never taken.
+  const label = paysThem(booking) ? "They pay you" : !status ? "No payment" : LIVE && status === "VOIDED" ? (refunded ? "Refunded" : "Nothing due") : LIVE && status === "AUTHORIZED" ? "Paid to BRDRS" : paymentStatusLabel[status];
   return (
-    <Group title="Payment" action={<Status tone={status ? paymentTone[status] : "plain"}>{status ? paymentStatusLabel[status] : "No payment"}</Status>}>
+    <Group title="Payment" action={<Status tone={status ? paymentTone[status] : "plain"}>{label}</Status>}>
       <p className="font-display text-[32px] leading-none font-extrabold tracking-[-0.04em] tabular-nums">{formatMoney(amount, currency)}</p>
       {note && <p className="mt-3 text-[15px] leading-relaxed text-(--soft)">{note}</p>}
+      {net != null && <div className="mt-4"><Lines rows={[...(refunded ? [{ label: "Refunded", value: cash(-refunded) }] : []), ...(fee ? [{ label: "BRDRS fee", value: cash(-fee) }] : [])]} total={{ label: "You get", value: cash(net) }} /></div>}
       {reference && <p className="mt-1 text-[15px] text-(--soft)">Payment {reference}</p>}
     </Group>
   );

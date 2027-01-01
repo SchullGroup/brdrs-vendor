@@ -2,6 +2,7 @@
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Pagination } from "./bookings";
+import { LIVE } from "@/lib/live";
 import { api } from "./client";
 import { useHomeCurrency, type Currency } from "./payments";
 
@@ -19,6 +20,8 @@ export type Trends = {
   revenue: {
     total: number; // bookings in `currency` only, before fees and refunds
     currency: Currency;
+    bookings?: number; // how many `total` comes from. Left out in the demo, where it's all of them.
+    others?: { currency: Currency; total: number; bookings: number }[];
     weeks: { weekStart: string; amount: number }[];
     caption: string;
   };
@@ -30,10 +33,11 @@ export type Trends = {
     footnote: string;
     insight: { title: string; body: string; suggestion: string } | null; // null with no bookings
   };
-  /* TODO(backend): not in the real API yet, so the page leaves this part out until it is. */
+  // Left out until somebody has opened a listing.
   reach?: {
-    looked: number; // people who opened a listing
-    checked: number; // of those, people who picked dates
+    looked: number; // each time somebody opened a listing
+    checked: number; // and each time somebody picked dates
+    booked?: number; // bookings made in the same weeks. Left out in the demo.
     from: { place: string; bookings: number }[]; // where the people who booked live, biggest first
   };
 };
@@ -58,6 +62,10 @@ export type Review = {
   bookingReference: string | null;
   status: "REPLIED" | "NEEDS_RESPONSE";
   response: { text: string; respondedBy: string; respondedAt: string | null; editedAt: string | null } | null;
+  // From here down the demo has none.
+  photos?: string[];
+  listing?: { id: string; title: string } | null;
+  reported?: { status: "OPEN" | "KEPT" | "HIDDEN"; reason: string; answer: string | null } | null; // we asked BRDRS to look at it
 };
 
 export type ReviewList = {
@@ -72,7 +80,7 @@ export type ReviewList = {
   pagination: Pagination;
 };
 
-export function useReviews(params: { filter: ReviewFilter; rating?: number; page: number; limit: number }) {
+export function useReviews(params: { filter: ReviewFilter; rating?: number; topic?: string; page: number; limit: number }) {
   return useQuery({
     queryKey: ["insights", "reviews", params],
     queryFn: () => api.get<ReviewList>("/vendor/insights/reviews", { query: params }),
@@ -86,7 +94,7 @@ export function useRespondToReview() {
   return useMutation({
     mutationFn: ({ id, response }: { id: string; response: string }) =>
       api.put(`/vendor/insights/reviews/${id}/response`, { response }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["insights", "reviews"] }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["insights", "reviews"] }),
   });
 }
 
@@ -95,6 +103,23 @@ export function useDeleteReviewResponse() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api.delete(`/vendor/insights/reviews/${id}/response`),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["insights", "reviews"] }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["insights", "reviews"] }),
+  });
+}
+
+// What guests write about, most mentioned first, with the average score of the reviews that mention it.
+export const useReviewTopics = () =>
+  useQuery({
+    queryKey: ["insights", "reviews", "topics"],
+    enabled: LIVE,
+    queryFn: () => api.get<{ topics: { id: string; name: string; reviews: number; average: number }[] }>("/vendor/reviews/topics"),
+  });
+
+// Once for each review. It stays up until BRDRS decides.
+export function useReportReview() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, reason, note }: { id: string; reason: string; note: string }) => api.post(`/vendor/reviews/${id}/report`, { reason, note }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["insights", "reviews"] }),
   });
 }

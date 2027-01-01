@@ -37,7 +37,19 @@ export type BranchVerification = {
   requiredDocuments: RequiredDocument[];
 };
 
-export type Verification = { branches: BranchVerification[]; approvalProcess: string };
+// What the owner sent when they joined, apart from the licence above and insurance. None can be replaced from here.
+export type JoiningPaper = {
+  id: string;
+  label: string;
+  fileName: string;
+  fileUrl: string | null; // a signed link, null when none could be made
+  status: "SENT" | "ACCEPTED" | "REFUSED";
+  note: string | null; // why it was refused
+  expiresOn: string | null;
+  sentAt: string;
+};
+
+export type Verification = { branches: BranchVerification[]; papers?: JoiningPaper[]; approvalProcess: string }; // papers: owners only
 
 // Every branch the user can see, main branch first.
 export function useVerification() {
@@ -58,7 +70,7 @@ export type DocumentInput = {
   confirmedValid: true;
 };
 
-// Replaces the branch's current document of that type, which sends the branch back to review.
+// Replaces the branch's current document of that type. An approved branch stays approved unless the new one is turned down.
 export function useSubmitDocument() {
   const queryClient = useQueryClient();
   return useMutation({

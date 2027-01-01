@@ -4,6 +4,7 @@ import { ArrowLeft, Eye, Pencil } from "lucide-react";
 import { Btn, Empty, NavTabs, Page, Status } from "@/kit/kit";
 import { KitLink } from "@/kit/link";
 import { Editable, ViewOnlyNote } from "@/components/shell/access";
+import { useWholeListing } from "@/lib/api/listings";
 import { useCan, type AccessLevelCode } from "@/lib/api/me";
 import { useParam } from "../lib";
 import { Photo, Ready } from "../ui";
@@ -12,13 +13,13 @@ import { titleOf, useListing } from "./store";
 
 /** Finds the listing in the address, or says it can't be found. */
 export function WithListing({ children, level }: { children: (l: Listing) => ReactNode; level?: AccessLevelCode }) {
-  const l = useListing(useParam("id"));
-  return <Ready what="this listing" area="LISTING" level={level}>{l ? children(l) : <Page back={{ to: "/listings", label: "Listings" }} title="Listing"><Empty mood="lost" title="We can’t find that listing" actions={<Btn to="/listings">See all listings</Btn>}>It may have been deleted, or belong to another business.</Empty></Page>}</Ready>;
+  const id = useParam("id"), l = useListing(id), query = useWholeListing(id);
+  return <Ready what="this listing" area="LISTING" level={level} query={query}>{l ? children(l) : <Page back={{ to: "/listings", label: "Listings" }} title="Listing"><Empty mood="lost" title="We can’t find that listing" actions={<Btn to="/listings">See all listings</Btn>}>It may have been deleted, or belong to another business.</Empty></Page>}</Ready>;
 }
 
 /** The top of every page about one live listing. */
 export function ListingFrame({ l, page, children }: { l: Listing; page: "manage" | "calendar" | "pricing" | "policy"; children: ReactNode }) {
-  const to = (p: string) => `/listings/${p}?id=${l.id}`, s = STATUS[l.status], can = useCan()("LISTING", "EDIT");
+  const to = (p: string) => `/listings/${p}?id=${l.id}`, s = STATUS[l.status], can = useCan()("LISTING", "EDIT") && l.status !== "removed";
   return (
     <div className="k-page">
       <header className="sell-top">

@@ -147,6 +147,9 @@ html[data-theme=dark] .sell-map .leaflet-container .leaflet-control-attribution{
 .sell-asks a>.none{display:grid;place-items:center;width:180px;height:150px;border-radius:18px;background:var(--raise)}@media(max-width:860px){.sell-asks a>.none{width:100%;height:110px}}
 .sell-asks img{width:180px;height:150px;border-radius:18px;object-fit:cover}.sell-asks h2{font-weight:800;font-size:22px;letter-spacing:-.03em;line-height:1.2}.sell-asks p{margin-top:4px;color:var(--soft)}.sell-asks blockquote{margin-top:10px;font-weight:500;line-height:1.5;text-wrap:pretty}.sell-asks .end{text-align:right;line-height:1.5}.sell-asks .end b{display:block;font-weight:700;font-size:17px;font-variant-numeric:tabular-nums}.sell-asks .end small{color:var(--soft);font-size:14px}
 @media(max-width:860px){.sell-asks a{grid-template-columns:minmax(0,1fr);padding:12px 12px 20px}.sell-asks img{width:100%;height:170px}.sell-asks :is(div,.end){padding:0 10px}.sell-asks .end{display:flex;justify-content:space-between;align-items:baseline;text-align:left}}
+/* A list with no photos needs no room for them: only the initials. */
+.sell-asks:not(:has(img)) a{grid-template-columns:auto minmax(0,1fr) auto;gap:8px 18px;padding:20px 26px 20px 20px}.sell-asks:not(:has(img)) .none{width:auto;height:auto;background:none}
+@media(max-width:860px){.sell-asks:not(:has(img)) a{grid-template-columns:auto minmax(0,1fr);align-items:start;padding:18px 16px}.sell-asks:not(:has(img)) :is(div,.end){padding:0}.sell-asks:not(:has(img)) .end{grid-column:2}}
 /* Messages */
 .sell-chat{display:grid;grid-template-columns:minmax(0,1fr);gap:20px}
 .sell-chatlist{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-content:start;min-width:0}.sell-chatlist .k-find{flex:none;max-width:none}.sell-chatlist ul{display:grid;grid-template-columns:minmax(0,1fr);gap:4px}

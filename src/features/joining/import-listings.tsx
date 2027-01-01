@@ -1,11 +1,12 @@
 "use client";
 import { useState, type FormEvent } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { redirect, useRouter, useSearchParams } from "next/navigation";
 import { Download } from "lucide-react";
 import { Btn, Drop, Field, Loading, Notice, Outcome, Steps, Tabs, TextArea } from "@/kit/kit";
 import { KitLink } from "@/kit/link";
 import { toast } from "@/kit/toast";
 import { downloadCsv } from "@/lib/csv";
+import { LIVE } from "@/lib/live";
 import { FIELDS, guess, parseCsv, SAMPLE_CSV, TEMPLATE, toRows, wrongWith, type FieldId, type Matches, type Row } from "./csv";
 import { CONTACT } from "./data";
 import { JoinTop, useFreshPage } from "./parts";
@@ -16,8 +17,9 @@ const read = (name: string, text: string): Sheet => { const [head = [], ...body]
 const SAMPLE = read("my-rooms.csv", SAMPLE_CSV);
 
 /** For vendors BRDRS invites to bring a lot of listings at once. The file is read on the device; nothing is uploaded.
-    TODO(backend): save the finished rows as draft listings. */
-export function ImportListings() {
+    TODO(backend): save the finished rows as draft listings. Until then only the demo has it. */
+export const ImportListings = LIVE ? () => redirect("/join") : PracticeImport;
+function PracticeImport() {
   const router = useRouter(), params = useSearchParams(), step = params.get("step") ?? "start", show = params.get("show");
   const [sheet, setSheet] = useState<Sheet>(SAMPLE), [match, setMatch] = useState<Matches>(() => guess(SAMPLE.head)), [edits, setEdits] = useState<Record<number, Partial<Row>>>({}), [out, setOut] = useState<number[]>([]);
   const rows = toRows(sheet.body, match).filter((r) => !out.includes(r.line)).map((r) => ({ ...r, ...edits[r.line] })), bad = rows.filter((r) => Object.keys(wrongWith(r, rows)).length), good = rows.length - bad.length;

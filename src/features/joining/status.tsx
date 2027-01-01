@@ -2,7 +2,7 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { CalendarCheck, Camera, Check, PenLine, Share2 } from "lucide-react";
-import { Btn, Lines, Notice, RowLink, Status, Table, TextArea, Timeline } from "@/kit/kit";
+import { Btn, Lines, Notice, RowLink, Table, TextArea, Timeline } from "@/kit/kit";
 import { KitLink } from "@/kit/link";
 import { Mascot } from "@/kit/Mascot";
 import { toast } from "@/kit/toast";
@@ -11,23 +11,27 @@ import { useAcrossBookings, useAcrossPayouts } from "@/lib/api/across";
 import { useCan, useMe } from "@/lib/api/me";
 import { cameBack } from "@/lib/api/payments";
 import { formatMoney } from "@/lib/format";
+import { LIVE } from "@/lib/live";
 import { useOpenBusiness } from "./all";
-import { findBusiness, LOOK, SAMPLES, setStanding, useBusinesses, type Business, type Standing } from "./businesses";
+import { findBusiness, SAMPLES, setStanding, useBusinesses, type Business, type Standing } from "./businesses";
 import { CONTACT, countryOf, day, PAPERS } from "./data";
 import { DocRow, readable } from "./documents";
 import type { Doc, Problems } from "./draft";
 import { Photo, useFreshPage } from "./parts";
 import { DirectPayout, PartnerForm, type PayDraft } from "./payouts";
+import { RealStatus } from "./standing";
+import { Effects, pim, Question, Said, Title } from "./standing-parts";
 
 type View = Standing | "appeal";
 type Props = { b: Business; move: (to: Standing) => void; email: string };
 
-/** Where one business stands with BRDRS. `?show=` opens any state for reviewing; without it, the page follows the business. */
-export function StatusPage() {
+export const StatusPage = LIVE ? RealStatus : PracticeStatus;
+/** The demo's. `?show=` opens any state for reviewing; without it, the page follows the business. */
+function PracticeStatus() {
   const router = useRouter(), params = useSearchParams(), list = useBusinesses(), me = useMe();
   const id = params.get("business"), show = params.get("show") as View | null;
   const b = findBusiness(list, id) ?? findBusiness(list, me.vendor.id) ?? { ...SAMPLES[0], id: me.vendor.id, name: me.vendor.name, standing: me.vendor.status === "PENDING" ? "under-review" : "live" };
-  const view: View = show && show in VIEWS ? show : b.standing;
+  const view = (show && show in VIEWS ? show : b.standing) as keyof typeof VIEWS;
   const move = (to: Standing) => { setStanding(b.id, to); router.push(`/status?business=${b.id}${findBusiness(list, b.id) ? "" : `&show=${to}`}`); };
   useFreshPage(view + b.id);
   const Body = VIEWS[view];
@@ -35,8 +39,6 @@ export function StatusPage() {
 }
 
 /* ---------- Pieces ---------- */
-const pim = (b: Business) => (countryOf(b.country).mash ? "mash" : "detty") as "mash" | "detty";
-const Title = ({ b, standing, title, children }: { b: Business; standing: Standing; title: string; children: ReactNode }) => <header className="j-title"><Status tone={LOOK[standing].tone}>{`${b.name}: ${LOOK[standing].label.toLowerCase()}`}</Status><h1 tabIndex={-1}>{title}</h1><p>{children}</p></header>;
 const Meanwhile = ({ title = "While you wait" }: { title?: string }) => (
   <section><h2 className="k-h2 mb-2">{title}</h2><div className="j-links">
     <RowLink to="/listings" icon={<PenLine aria-hidden className="size-6 text-(--ink)" />} title="Write your listing" note="It stays a draft until you're approved." />
@@ -44,9 +46,6 @@ const Meanwhile = ({ title = "While you wait" }: { title?: string }) => (
     <RowLink to="/bookings/availability" icon={<CalendarCheck aria-hidden className="size-6 text-(--ink)" />} title="Open your dates" note="So guests can book the day you go live." />
   </div></section>
 );
-/** What the reviewer wrote. */
-const Said = ({ children }: { children: ReactNode }) => <figure className="grid gap-3"><blockquote className="j-quote">{children}</blockquote><small className="k-soft">From the BRDRS review team</small></figure>;
-const Effects = ({ rows }: { rows: [string, string][] }) => <ul className="j-effects">{rows.map(([name, what]) => <li key={name}><b>{name}</b><p>{what}</p></li>)}</ul>;
 
 /* ---------- Under review ---------- */
 function Reviewing({ b, email, again }: Props & { again?: boolean }) {
@@ -69,20 +68,15 @@ function Reviewing({ b, email, again }: Props & { again?: boolean }) {
 /* ---------- Action needed ---------- */
 const FIRST_TRY: Doc = { state: "blurry", name: "IMG_2041.jpg" };
 function ActionNeeded({ b, move }: Props) {
-  const [doc, setDoc] = useState<Doc>(FIRST_TRY), [link, setLink] = useState(""), [saved, setSaved] = useState(false), [busy, setBusy] = useState(false);
-  const fixed = Number(readable(doc)) + Number(saved);
+  const [doc, setDoc] = useState<Doc>(FIRST_TRY), [saved, setSaved] = useState(""), [busy, setBusy] = useState(false);
+  const fixed = Number(readable(doc)) + Number(Boolean(saved));
   const resend = () => { setBusy(true); setTimeout(() => { move("resent"); toast("Sent again"); }, 900); };
   return (
     <div className="j-split">
       <div className="grid gap-10">
         <Title b={b} standing="action-needed" title="Two small things and you're there">Everything else is fine. Fix these and send it again; you won&apos;t lose your place or fill anything in twice.</Title>
         <ul className="j-docs"><DocRow name={PAPERS.id.name} ask={PAPERS.id.ask} doc={doc} onDoc={setDoc} note={doc.name === FIRST_TRY.name ? "We can't read the expiry date. Take it again near a window, with all four corners showing." : undefined} /></ul>
-        <section className="grid gap-4">
-          <div className="flex items-center gap-3"><h2 className="k-h2">The name on your registration</h2>{saved && <Status tone="good">Answered</Status>}</div>
-          <Said>Your certificate says &ldquo;Sample Hospitality Ltd&rdquo; and your page says &ldquo;{b.name}&rdquo;. How are they connected?</Said>
-          {saved ? <p className="leading-relaxed">{link} <button type="button" className="k-link -my-3 ml-2 cursor-pointer py-3" onClick={() => setSaved(false)}>Change</button></p>
-            : <form className="k-form" onSubmit={(e) => { e.preventDefault(); if (link.trim().length > 9) setSaved(true); }}><TextArea label="Your answer" hint="One line is plenty: “It's our company name, and we trade as …”" value={link} onChange={(e) => setLink(e.target.value)} /><div><Btn type="submit" kind="soft" disabled={link.trim().length < 10}>Save my answer</Btn></div></form>}
-        </section>
+        <Question title="The name on your registration" ask={<>Your certificate says &ldquo;Sample Hospitality Ltd&rdquo; and your page says &ldquo;{b.name}&rdquo;. How are they connected?</>} hint="One line is plenty: “It's our company name, and we trade as …”" answer={saved} onSave={setSaved} onEdit={() => setSaved("")} />
         <div className="flex flex-wrap items-center gap-4"><Btn onClick={resend} busy={busy} disabled={fixed < 2}>{busy ? "Sending" : "Send it again"}</Btn><span className="k-soft" aria-live="polite">{fixed === 2 ? "Both fixed." : `${fixed} of 2 fixed`}</span></div>
       </div>
       <aside className="grid gap-8"><div className="justify-self-center max-[999px]:hidden"><Mascot mood="looking" size={210} world={pim(b)} /></div><section><h2 className="k-h2 mb-3">Already checked</h2><Lines rows={[{ label: "Business details", value: "Fine" }, { label: "Payout details", value: "Fine" }, { label: "The agreement", value: "Signed" }]} /></section><p className="k-soft leading-relaxed">Not sure what we mean? <a href={CONTACT} className="k-link">Ask us</a></p></aside>
@@ -213,7 +207,6 @@ const Reinstated = ({ b }: Props) => (
 );
 
 /* ---------- Payout details ---------- */
-/* TODO(backend): the bank's own reason. */
 function PayoutRejected({ b, move }: Props) {
   const c = countryOf(b.country), back = useCameBack(b);
   const [pay, setPay] = useState<PayDraft>({ country: b.country, method: "bank", bank: "", holder: "", last4: "" }), [tried, setTried] = useState(false), [busy, setBusy] = useState(false);
@@ -250,7 +243,7 @@ function PartnerMore({ b, move }: Props) {
   );
 }
 
-const VIEWS: Record<View, (p: Props) => ReactNode> = {
+const VIEWS: Record<Exclude<View, "draft">, (p: Props) => ReactNode> = {
   live: InOrder, "under-review": (p) => <Reviewing {...p} />, resent: (p) => <Reviewing {...p} again />, "action-needed": ActionNeeded, approved: Approved, "not-approved": NotApproved,
   appeal: Appeal, "appeal-sent": AppealSent, "appeal-approved": AppealApproved, "appeal-declined": AppealDeclined,
   paused: Paused, "paused-sent": PausedSent, reinstated: Reinstated, "payout-rejected": PayoutRejected, "payout-checking": PayoutChecking, "partner-more": PartnerMore,

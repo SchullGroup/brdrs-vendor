@@ -2,13 +2,16 @@
 
 import { useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { Download, Paperclip, X } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Download } from "lucide-react";
 import { at } from "@/components/bookings/status";
 import { FileLink } from "@/components/file-link";
 import { control, Field, inputClass, Select } from "@/components/listing/form-controls";
-import { Failed, Group, Loaded, Pager, Split } from "@/components/parts";
-import { Btn, Empty, Lines, Page, RowLink, Sheet, Status, type Tone } from "@/kit/kit";
+import { Group, Loaded, Pager, Split } from "@/components/parts";
+import { useParam } from "@/features/selling/lib";
+import { Btn, Empty, FormAlert, Lines, Page, RowLink, Sheet, Status, type Tone } from "@/kit/kit";
 import { toast } from "@/kit/toast";
+import { ApiError } from "@/lib/api/client";
 import { useMe } from "@/lib/api/me";
 import {
   useCreateSupportRequest,
@@ -23,8 +26,9 @@ import {
   type SupportStatus,
   type SupportTopic,
 } from "@/lib/api/settings";
-import { formatFileSize, formatLongDate } from "@/lib/format";
-import { uploadPrivateFile, UploadError } from "@/lib/upload";
+import { formatLongDate } from "@/lib/format";
+import { useSaving } from "@/lib/saving";
+import { PrivateFiles, usePrivateFiles } from "./private-files";
 
 const topics: { topic: SupportTopic; label: string }[] = [
   { topic: "BOOKINGS", label: "Bookings and guests" },
@@ -46,14 +50,24 @@ const agreementStatus: Record<Agreement["status"], { name: string; tone: Tone }>
   TERMINATED: { name: "Ended", tone: "bad" },
 };
 
-const acceptedTypes = ["application/pdf", "image/png", "image/jpeg"];
-const maxSize = 10 * 1024 * 1024;
 const requestsPageSize = 5;
 
 export function Support() {
   const overview = useSupportOverview();
   const [asking, setAsking] = useState(false);
   const [open, setOpen] = useState<Pick<SupportRequest, "id" | "subject"> | null>(null);
+  // A notification or an email opens one conversation: /settings/support?request=<id>
+  const router = useRouter();
+  const linked = useParam("request");
+  const [seen, setSeen] = useState<string | null>(null);
+  if (linked !== seen) {
+    setSeen(linked);
+    if (linked) setOpen({ id: linked, subject: "Your request" });
+  }
+  const close = () => {
+    setOpen(null);
+    if (linked) router.replace("/settings/support");
+  };
 
   return (
     <Page
@@ -99,7 +113,7 @@ export function Support() {
           }}
         />
       </Sheet>
-      <Sheet side open={!!open} onClose={() => setOpen(null)} title={open?.subject ?? ""}>
+      <Sheet side open={!!open} onClose={close} title={open?.subject ?? ""}>
         {open && <Conversation key={open.id} id={open.id} />}
       </Sheet>
     </Page>
@@ -183,12 +197,9 @@ function SupportRequestForm({
   const [reference, setReference] = useState("");
   const [subject, setSubject] = useState("");
   const [message, setMessage] = useState("");
-  const [file, setFile] = useState<File | null>(null);
-  const [fileError, setFileError] = useState("");
-  const [uploading, setUploading] = useState(false);
   const [errors, setErrors] = useState<Errors>({});
-  const fileInput = useRef<HTMLInputElement>(null);
-  const busy = uploading || create.isPending;
+  const files = usePrivateFiles("vendorSupport");
+  const { busy, error, run } = useSaving();
 
   function edit<T>(setter: (value: T) => void, field?: keyof Errors) {
     return (value: T) => {
@@ -197,19 +208,7 @@ function SupportRequestForm({
     };
   }
 
-  function pickFile(e: React.ChangeEvent<HTMLInputElement>) {
-    const picked = e.target.files?.[0];
-    e.target.value = ""; // so picking the same file again still fires a change
-    if (!picked) return;
-    if (!acceptedTypes.includes(picked.type) || picked.size > maxSize) {
-      setFileError(`${picked.name} won’t work. Use a PDF, PNG or JPEG of 10 MB or less.`);
-      return;
-    }
-    setFileError("");
-    setFile(picked);
-  }
-
-  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+  function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = e.currentTarget;
     const found: Errors = {};
@@ -222,30 +221,16 @@ function SupportRequestForm({
       form.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
       return;
     }
-
-    let attachments;
-    if (file) {
-      setUploading(true);
-      try {
-        attachments = [
-          { name: file.name, objectKey: await uploadPrivateFile(file, { folder: "vendorSupport" }), sizeBytes: file.size },
-        ];
-      } catch (err) {
-        setFileError(err instanceof UploadError ? err.message : "The upload failed. Try again.");
-        return;
-      } finally {
-        setUploading(false);
-      }
-    }
-    create.mutate(
-      {
-        topic,
-        relatedRef: reference.trim() || undefined,
-        subject: subject.trim(),
-        message: message.trim(),
-        attachments,
-      },
-      { onSuccess: onSent },
+    void run(async () =>
+      onSent(
+        await create.mutateAsync({
+          topic,
+          relatedRef: reference.trim() || undefined,
+          subject: subject.trim(),
+          message: message.trim(),
+          attachments: await files.send(),
+        }),
+      ),
     );
   }
 
@@ -267,29 +252,11 @@ function SupportRequestForm({
         <textarea {...control("support-message", errors.message)} rows={5} maxLength={4000} className={inputClass} value={message} onChange={(e) => edit(setMessage, "message")(e.target.value)} />
       </Field>
 
-      <div role="group" aria-labelledby="support-attachment-label">
-        <p id="support-attachment-label" className="k-legend mb-2">A screenshot or paper (optional)</p>
-        {file && (
-          <p className="mb-3 flex items-center gap-2 rounded-(--r-sm) bg-(--raise) py-1 pr-1 pl-4">
-            <span className="min-w-0 truncate">{file.name}</span>
-            <span className="shrink-0 text-(--soft)">{formatFileSize(file.size)}</span>
-            <button type="button" disabled={busy} onClick={() => setFile(null)} className="k-x ml-auto shrink-0" aria-label={`Remove ${file.name}`}><X aria-hidden /></button>
-          </p>
-        )}
-        {/* Hidden; the button opens it, so it's reachable by keyboard. */}
-        <input ref={fileInput} type="file" accept={acceptedTypes.join(",")} hidden onChange={pickFile} />
-        <Btn small kind="soft" disabled={busy} onClick={() => fileInput.current?.click()}>
-          <Paperclip aria-hidden />
-          {file ? "Swap file" : "Add a file"}
-        </Btn>
-        <p role={fileError ? "alert" : undefined} className={`mt-2 text-sm ${fileError ? "font-semibold text-(--bad)" : "text-(--soft)"}`}>
-          {fileError || "PDF, PNG or JPEG, up to 10 MB. Please don’t send card or bank details."}
-        </p>
-      </div>
+      <PrivateFiles label="A screenshot or paper (optional)" hint="PDF, PNG or JPEG, up to 10 MB. Please don’t send card or bank details." busy={busy} picked={files} />
 
-      <Failed error={create.error} fallback="We couldn’t send this. Try again." />
+      <FormAlert message={error} />
       <div className="k-acts">
-        <Btn type="submit" busy={busy}>{uploading ? "Uploading" : "Send"}</Btn>
+        <Btn type="submit" busy={busy}>Send</Btn>
         <Btn kind="soft" onClick={onCancel}>Cancel</Btn>
       </div>
     </form>
@@ -298,6 +265,7 @@ function SupportRequestForm({
 
 function Conversation({ id }: { id: string }) {
   const request = useSupportRequest(id);
+  if (request.error instanceof ApiError && request.error.status === 404) return <Empty mood="lost" title="We can’t find that request">It may belong to another of your businesses, or the link is old.</Empty>;
   return <Loaded query={request} what="this conversation">{(r) => <Thread request={r} />}</Loaded>;
 }
 
@@ -305,18 +273,22 @@ function Thread({ request: r }: { request: SupportRequest }) {
   const timeZone = useMe().vendor.timezone;
   const reply = useReplyToSupportRequest(r.id);
   const [body, setBody] = useState("");
-  const [error, setError] = useState("");
+  const [empty, setEmpty] = useState(false);
+  const files = usePrivateFiles("vendorSupport");
+  const { busy, error, run } = useSaving();
   const end = useRef<HTMLLIElement>(null);
   // Start at the newest message.
   useLayoutEffect(() => {
     end.current?.scrollIntoView({ block: "nearest" });
   }, [r.messages.length]);
 
-  function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const text = body.trim();
-    if (!text) return setError("Write something first.");
-    reply.mutate(text, { onSuccess: () => setBody("") });
+    if (!body.trim()) return setEmpty(true);
+    if (await run(async () => reply.mutateAsync({ body: body.trim(), attachments: await files.send() }))) {
+      setBody("");
+      files.clear();
+    }
   }
 
   return (
@@ -338,21 +310,22 @@ function Thread({ request: r }: { request: SupportRequest }) {
         })}
       </ol>
       <form noValidate onSubmit={handleSubmit} className="k-form">
-        <Field id="support-reply" label="Reply" error={error || undefined} hint={r.status === "RESOLVED" ? "Replying opens this again." : undefined}>
+        <Field id="support-reply" label="Reply" error={empty ? "Write something first." : undefined} hint={r.status === "RESOLVED" ? "Replying opens this again." : undefined}>
           <textarea
-            {...control("support-reply", error || undefined)}
+            {...control("support-reply", empty ? "Write something first." : undefined)}
             rows={3}
             maxLength={4000}
             className={inputClass}
             value={body}
             onChange={(e) => {
               setBody(e.target.value);
-              setError("");
+              setEmpty(false);
             }}
           />
         </Field>
-        <Failed error={reply.error} fallback="We couldn’t send your reply. Try again." />
-        <div><Btn type="submit" busy={reply.isPending}>Send reply</Btn></div>
+        <PrivateFiles label="Files (optional)" busy={busy} picked={files} />
+        <FormAlert message={error} />
+        <div><Btn type="submit" busy={busy}>Send reply</Btn></div>
       </form>
     </div>
   );

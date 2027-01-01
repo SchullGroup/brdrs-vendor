@@ -6,6 +6,9 @@ import { X } from "lucide-react";
 import { control, Field, inputClass, pickedTimes, Select, TimeList } from "@/components/listing/form-controls";
 import { Failed, Group, Loaded, Split, Stepper } from "@/components/parts";
 import { Editable, ViewOnlyNote } from "@/components/shell/access";
+import { unit } from "@/features/selling/listings/calendar-store";
+import { isEvent, isOut, placeOf, type Listing } from "@/features/selling/listings/model";
+import { titleOf, useListings } from "@/features/selling/listings/store";
 import { Btn, Card, Empty, Notice, Page, Table } from "@/kit/kit";
 import {
   useAddDateBlock,
@@ -14,6 +17,7 @@ import {
   useRoomNight,
   useInventory,
   useBookedDays,
+  useDateBlocks,
   useRemoveDateBlock,
   useSaveAvailability,
   useSaveInventory,
@@ -24,14 +28,140 @@ import {
   type TableTypeInput,
   type TourAvailability,
 } from "@/lib/api/availability";
-import { useCurrentBranch, useMe } from "@/lib/api/me";
+import { useListingDay, useListingDays, type ListingDay as DayOfListing } from "@/lib/api/calendar";
+import { useListingRows } from "@/lib/api/listings";
+import { useCan, useCurrentBranch, useMe } from "@/lib/api/me";
 import { formatDateRange, formatLongDate } from "@/lib/format";
+import { LIVE } from "@/lib/live";
 import { addDays } from "./status";
 
-// Restaurants set service slots and tables; hotels rooms per room type; tours departures per package.
+// Connected, every business sees its listings' own days. In the demo restaurants set service slots and tables;
+// hotels rooms per room type; tours departures per package.
 export function AvailabilityPage() {
   const type = useMe().vendor.type;
-  return type === "RESTAURANT" ? <RestaurantAvailabilityPage /> : <InventoryPage type={type} />;
+  if (LIVE) return <ListingsPage />;
+  return type === "RESTAURANT" ? <RestaurantAvailabilityPage /> : <InventoryPage type={type === "HOTEL" ? "HOTEL" : "TOUR"} />;
+}
+
+const SHOWN = 6; // listings before "Show all", as each one is a request
+
+/** One day of everything the branch sells, and the dates the whole branch is closed. Times, rooms and prices are changed on each listing. */
+function ListingsPage() {
+  const { today, branches } = useMe();
+  const branch = useCurrentBranch();
+  const rows = useListingRows();
+  const blocks = useDateBlocks(branch?.id);
+  const [offset, setOffset] = useState(0);
+  const [all, setAll] = useState(false);
+  // One without a branch belongs to the main one.
+  const main = branches.find((b) => b.isMain)?.id;
+  const listings = useListings().filter((l) => isOut(l) && (l.facts?.branch ?? main) === branch?.id);
+  const events = listings.filter((l) => isEvent(l) && l.date >= today);
+  const daily = listings.filter((l) => !isEvent(l));
+  const date = addDays(today, offset);
+
+  return (
+    <Page title="Availability" intro="How full each day is, and the days you’re closed.">
+      <ViewOnlyNote area="LISTING" min="EDIT" />
+      <Loaded query={rows} what="your availability">
+        {() => (
+          <Split
+            aside={
+              <Loaded query={blocks} what="your closed dates">
+                {(list) => (
+                  <Editable area="LISTING" min="EDIT">
+                    <BlockDates branchId={branch?.id} blocks={list} />
+                  </Editable>
+                )}
+              </Loaded>
+            }
+          >
+            {!daily.length && !events.length && (
+              <Empty title="Nothing on sale yet" actions={<Btn to="/listings">Go to listings</Btn>}>
+                Once a listing is live, this shows how full it is each day.
+              </Empty>
+            )}
+            {daily.length > 0 && (
+              <section aria-label="One day" className="grid gap-5">
+                <div className="k-card-head mb-0!">
+                  <h2>{offset === 0 ? "Today" : formatLongDate(date)}</h2>
+                  <Stepper back={() => setOffset((n) => n - 1)} on={() => setOffset((n) => n + 1)} backLabel="Previous day" onLabel="Next day">{formatLongDate(date)}</Stepper>
+                </div>
+                {daily.slice(0, all ? undefined : SHOWN).map((l) => <ListingDay key={l.id} l={l} date={date} />)}
+                {!all && daily.length > SHOWN && <Btn kind="soft" className="justify-self-start" onClick={() => setAll(true)}>Show all {daily.length}</Btn>}
+              </section>
+            )}
+            {events.length > 0 && (
+              <section aria-label="Your events" className="grid gap-5">
+                <div className="k-card-head mb-0!"><h2>Your events</h2></div>
+                {events.map((l) => <EventDay key={l.id} l={l} />)}
+              </section>
+            )}
+          </Split>
+        )}
+      </Loaded>
+    </Page>
+  );
+}
+
+type Part = { key: string; name: string; booked: number; of: number; closed: boolean };
+const sum = (all: number[]) => all.reduce((n, x) => n + x, 0);
+
+/** One listing on one day: each room for a stay, each start time for a trip or a restaurant. */
+function ListingDay({ l, date }: { l: Listing; date: string }) {
+  const day = useListingDay(l.id, date);
+  return (
+    <Board l={l} date={date} query={day} faded={day.isPlaceholderData}>
+      {(d) =>
+        d.times.length
+          ? d.times.map((t) => ({ key: t.time, name: t.name ? `${t.time}, ${t.name.toLowerCase()}` : t.time, booked: t.booked, of: t.booked + t.left, closed: false }))
+          : partsOf(d)
+      }
+    </Board>
+  );
+}
+
+function EventDay({ l }: { l: Listing }) {
+  const days = useListingDays(l.id, l.date, l.date);
+  return <Board l={l} date={l.date} query={{ ...days, data: days.data?.days[0] }} when={formatLongDate(l.date)}>{partsOf}</Board>;
+}
+const partsOf = (d: DayOfListing) => d.options.map((o): Part => ({ key: o.id, name: o.name, booked: o.booked, of: o.total ?? 0, closed: o.closed }));
+
+function Board<T extends DayOfListing>({ l, date, query, when, faded = false, children }: { l: Listing; date: string; query: Parameters<typeof Loaded<T>>[0]["query"]; when?: string; faded?: boolean; children: (day: T) => Part[] }) {
+  const can = useCan()("LISTING", "EDIT");
+  const gone = date < useMe().today, past = gone || !!query.data?.past;
+  return (
+    <section aria-label={titleOf(l)}>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <h3 className="text-lg font-semibold">{titleOf(l)}<span className="block text-[15px] font-normal text-(--soft)">{when ?? placeOf(l)}</span></h3>
+        <Btn small kind="soft" to={`/listings/calendar?id=${l.id}${past ? "" : `&day=${date}`}`}>{can && !past ? "Change this day" : "Open calendar"}<span className="sr-only"> for {titleOf(l)}</span></Btn>
+      </div>
+      <Loaded query={query} what="this day">
+        {(d) => {
+          const parts = children(d);
+          const of = sum(parts.map((p) => p.of));
+          const shut = !past && (!d.open || (parts.length > 0 && parts.every((p) => p.closed)));
+          if (past && !gone)
+            return <Card><p className="font-semibold">It’s already the next day there</p></Card>;
+          if (!d.booked && (shut || d.why === "Not running"))
+            return (
+              <Card className={faded ? "opacity-60" : ""}>
+                <p className="font-semibold">{d.why === "Not running" ? "Doesn’t run on this day" : "Closed"}</p>
+                {d.why && d.why !== "Not running" && d.why !== "Closed" && <p className="mt-1 text-(--soft)">{d.why}</p>}
+              </Card>
+            );
+          // Its stock isn't by the day.
+          if (l.kind === "shop")
+            return <Card className={faded ? "opacity-60" : ""}><p className="font-semibold">{gone ? "This day has gone" : "Open for orders"}</p></Card>;
+          return (
+            <DayBoard free={Math.max(0, of - sum(parts.map((p) => p.booked)))} of={of} what={isEvent(l) ? "tickets" : unit(l, 2)} note={d.season && `${d.season} price.`} closed={shut} faded={faded}>
+              {parts.map((p) => <Fill key={p.key} name={p.name} booked={p.booked} of={p.of} left={`${Math.max(0, p.of - p.booked)} of ${p.of} left`} blocked={shut || p.closed} />)}
+            </DayBoard>
+          );
+        }}
+      </Loaded>
+    </section>
+  );
 }
 
 function RestaurantAvailabilityPage() {
@@ -110,7 +240,7 @@ const DayBoard = ({ free, of, what, note, closed, faded, children }: { free: num
       {!closed && <span className="font-display text-xl leading-tight font-bold tracking-[-0.02em]">of {of} {of === 1 ? what.replace(/s$/, "") : what} free</span>}
     </p>
     <ul className="mt-5 divide-y divide-(--line)">{children}</ul>
-    <p className="mt-3 text-[15px] text-(--soft)">{note}</p>
+    {note && <p className="mt-3 text-[15px] text-(--soft)">{note}</p>}
   </Card>
 );
 

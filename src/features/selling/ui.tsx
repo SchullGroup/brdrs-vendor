@@ -3,23 +3,30 @@
 /* Parts the selling pages share, built on the portal kit. */
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps, type FocusEvent, type InputHTMLAttributes, type ReactNode } from "react";
 import { flushSync } from "react-dom";
+import type { UseQueryResult } from "@tanstack/react-query";
 import { Check, Copy, Minus, Pencil, Plus, Trash2, X } from "lucide-react";
 import { Btn, Confirm as KitConfirm, Empty, Field, Loading, Notice, Sheet as KitSheet } from "@/kit/kit";
 import { toast } from "@/kit/toast";
+import { ApiError } from "@/lib/api/client";
 import { useCan, type AccessArea, type AccessLevelCode } from "@/lib/api/me";
+import { LIVE } from "@/lib/live";
 import { copy, sign, uid, useShow } from "./lib";
 import { photoSrc } from "./photos";
 import "./selling.css";
 
-/** The endings every page shares: loading, couldn't load, and a role that can't see it. TODO(backend): drive these from the query. */
-export function Ready({ what, area, level, children }: { what: string; area?: AccessArea; level?: AccessLevelCode; children: ReactNode }) {
+type Asked = Pick<UseQueryResult, "data" | "error" | "isLoading" | "fetchStatus" | "refetch">;
+/** The endings every page shares: loading, couldn't load, and a role that can't see it. Give it the page's query, or several.
+    A 404 is left to the page, which knows what it was looking for: show its "can't find" when there is no data. */
+export function Ready({ what, area, level, query, children }: { what: string; area?: AccessArea; level?: AccessLevelCode; query?: Asked | Asked[]; children: ReactNode }) {
   const show = useShow(), can = useCan();
   const [tried, setTried] = useState(false);
-  if ((area && !can(area, level)) || show === "no-access") return <Empty mood="asleep" title="Your role can’t open this" actions={<Btn to="/" kind="soft">Go to overview</Btn>}>Ask the business owner to give you access to {what}.</Empty>;
-  if (show === "loading") return <Loading>Loading {what}…</Loading>;
-  if (show === "error" && !tried) return <Empty mood="oops" title={`We couldn’t load ${what}`} actions={<Btn onClick={() => setTried(true)}>Try again</Btn>}>Check your connection. Nothing you saved has been lost.</Empty>;
+  const asked = LIVE && query ? [query].flat() : [], failed = asked.filter((q) => q.data === undefined && (q.error ? statusOf(q.error) !== 404 : q.fetchStatus === "paused"));
+  if ((area && !can(area, level)) || show === "no-access" || failed.some((q) => statusOf(q.error) === 403)) return <Empty mood="asleep" title="Your role can’t open this" actions={<Btn to="/" kind="soft">Go to overview</Btn>}>Ask the business owner to give you access to {what}.</Empty>;
+  if (show === "loading" || asked.some((q) => q.isLoading)) return <Loading>Loading {what}…</Loading>;
+  if ((show === "error" && !tried) || failed.length) return <Empty mood="oops" title={`We couldn’t load ${what}`} actions={<Btn onClick={() => { setTried(true); failed.forEach((q) => q.refetch()); }}>Try again</Btn>}>Check your connection. Nothing you saved has been lost.</Empty>;
   return children;
 }
+const statusOf = (error: unknown) => (error instanceof ApiError ? error.status : undefined);
 
 /* Next keeps the page you leave mounted but hidden. A sheet left open there goes on blocking clicks on the new page,
    so these close it on the way out. Drop them once the kit's Sheet does this itself. */
@@ -56,10 +63,10 @@ export function Stepper({ label, value, onChange, min = 0, max = 999, say }: { l
   );
 }
 type NumberProps = { label: string; hint?: ReactNode; error?: string; value: number; onChange: (n: number) => void } & Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange">;
-/** Whole numbers only. Shows thousands separators when you're not typing in it. */
+/** Whole numbers only. Shows thousands separators when you're not typing in it. Taking them out loses what was selected, so it's selected again: typing replaces the number. */
 export function NumberField({ value, onChange, ...rest }: NumberProps) {
   const [on, setOn] = useState(false);
-  return <Field {...rest} inputMode="numeric" value={value ? (on ? String(value) : value.toLocaleString("en-GB")) : ""} onFocus={() => setOn(true)} onBlur={() => setOn(false)} onChange={(e) => onChange(Number(e.target.value.replace(/\D/g, "").slice(0, 11)))} />;
+  return <Field {...rest} inputMode="numeric" value={value ? (on ? String(value) : value.toLocaleString("en-GB")) : ""} onFocus={({ currentTarget: field }) => { setOn(true); requestAnimationFrame(() => field.select()); }} onBlur={() => setOn(false)} onChange={(e) => onChange(Number(e.target.value.replace(/\D/g, "").slice(0, 11)))} />;
 }
 export const MoneyField = ({ label, code, ...rest }: NumberProps & { code: string }) => <NumberField label={`${label} (${sign(code)})`} placeholder="0" {...rest} />;
 

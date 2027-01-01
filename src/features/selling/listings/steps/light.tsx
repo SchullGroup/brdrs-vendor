@@ -1,9 +1,10 @@
 "use client";
 import { Field, Notice, Pills, Select, TextArea } from "@/kit/kit";
 import { KitLink } from "@/kit/link";
+import { LIVE } from "@/lib/live";
 import { money, plural } from "../../lib";
 import { ItemList, MoneyField, NumberField, Stepper } from "../../ui";
-import { codeOf, KINDS, type Dish, type Product, type Route, type Sitting, type TableSize, type Vehicle } from "../model";
+import { codeOf, KINDS, type Dish, type Listing, type Product, type Route, type Sitting, type TableSize, type Vehicle } from "../model";
 import { About, Ask, DocRow, Part, PhotosStep, PlaceFields, PolicyPicker, ReviewStep, type StepProps } from "./shared";
 
 const SECTIONS = ["To start", "Mains", "From the grill", "To share", "Sweet", "Drinks"];
@@ -52,7 +53,7 @@ export function LightStep(props: StepProps) {
     );
     case "vehicles": return (
       <><Ask title="What will they travel in?">Count seats for passengers, not the driver.</Ask>
-        <ItemList<Vehicle> items={l.vehicles} noun="vehicle" onChange={(vehicles) => set({ vehicles })} make={() => ({ name: "", seats: 3, bags: 2, count: 1 })} missing={(v) => (v.name.trim() ? null : "Say what it is, like “Saloon” or “Speedboat”.")} row={(v) => ({ title: v.name, note: `${plural(v.seats, "passenger")}, ${plural(v.bags, "large bag")}`, end: v.count > 1 ? `${v.count} of these` : undefined })}
+        <ItemList<Vehicle> items={l.vehicles} noun="vehicle" onChange={(vehicles) => set({ vehicles, ...(LIVE && { routes: renamed(l, vehicles) }) })} make={() => ({ name: "", seats: 3, bags: 2, count: 1 })} missing={(v) => (v.name.trim() ? null : "Say what it is, like “Saloon” or “Speedboat”.")} row={(v) => ({ title: v.name, note: `${plural(v.seats, "passenger")}, ${plural(v.bags, "large bag")}`, end: v.count > 1 ? `${v.count} of these` : undefined })}
           fields={(v, put) => <><Field label="Vehicle" value={v.name} placeholder="Saloon" onChange={(e) => put({ name: e.target.value })} /><Stepper label="Passengers" value={v.seats} min={1} max={80} onChange={(seats) => put({ seats })} /><Stepper label="Large bags" value={v.bags} max={80} onChange={(bags) => put({ bags })} /><Stepper label="How many you have" value={v.count} min={1} max={200} onChange={(count) => put({ count })} /></>} /></>
     );
     case "routes": return (
@@ -68,3 +69,6 @@ export function LightStep(props: StepProps) {
     default: return <ReviewStep {...props} />;
   }
 }
+
+/** A route goes by its vehicle's name, so it needs the new one too. BRDRS does the same as the vehicles are saved. */
+const renamed = (l: Listing, vehicles: Vehicle[]) => l.routes.map((r) => ({ ...r, vehicle: vehicles.find((v) => v.id === l.vehicles.find((was) => was.name === r.vehicle)?.id)?.name ?? r.vehicle }));

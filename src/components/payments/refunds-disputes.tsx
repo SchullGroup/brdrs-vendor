@@ -12,6 +12,8 @@ import { ApiError } from "@/lib/api/client";
 import { useCan, useCurrentBranch } from "@/lib/api/me";
 import { useCase, useCaseAction, useCases, type CaseDetail, type CaseStatus } from "@/lib/api/payments";
 import { currencySign, formatLongDate, formatMoney } from "@/lib/format";
+import { LIVE } from "@/lib/live";
+import { tooSoon } from "@/lib/tooSoon";
 
 // Disputes have their own pages: /payments/disputes.
 
@@ -34,7 +36,7 @@ function RefundList() {
   const branchId = useCurrentBranch()?.id;
   const [which, setWhich] = useState<"open" | "closed">("open");
   const [page, setPage] = useState(1);
-  const list = useCases({ filter: which, branchId, page, limit: pageSize });
+  const list = useCases({ filter: which, kind: LIVE ? "REFUND" : undefined, branchId, page, limit: pageSize });
 
   return (
     <Page title="Refunds" intro="Guests who have asked for money back, and what you decided.">
@@ -49,7 +51,7 @@ function RefundList() {
       />
       <Loaded query={list} what="your refunds">
         {(data) => {
-          // The API lists refunds and disputes together. TODO(backend): a kind filter, so every page is full.
+          // The demo lists refunds and disputes together.
           const refunds = data.cases.filter((c) => c.kind === "REFUND");
           const disputes = data.cases.length - refunds.length;
           return (
@@ -74,9 +76,9 @@ function RefundList() {
                 </div>
               )}
               <Pager label="Refund pages" page={page} totalPages={data.pagination.totalPages} onPage={setPage} />
-              {disputes > 0 && (
+              {(LIVE || disputes > 0) && (
                 <p className="mt-6 text-(--soft)">
-                  Looking for something a guest raised with their bank? <KitLink to="/payments/disputes" className="k-link">See your disputes</KitLink>
+                  {LIVE ? "A guest who doesn’t agree with your answer can ask us to decide." : "Looking for something a guest raised with their bank?"} <KitLink to="/payments/disputes" className="k-link">See your disputes</KitLink>
                 </p>
               )}
             </div>
@@ -123,7 +125,7 @@ function OneRefund({ refund }: { refund: Refund }) {
   }[refund.status as "REFUNDED" | "DECLINED"] ?? `${refund.guestName} wants ${money(refund.amount)} back`;
 
   return (
-    <Page back={back} title={title} intro={`Booking ${booking.reference}, ${formatLongDate(booking.date)}.`} actions={<RefundStatus of={refund.status} />}>
+    <Page back={back} title={title} intro={`${LIVE && booking.what ? `${booking.what}. ` : ""}Booking ${booking.reference}, ${formatLongDate(booking.date)}.`} actions={<RefundStatus of={refund.status} />}>
       <Split
         aside={
           <Group title="The booking" action={<Btn small kind="soft" to={`/bookings/details?id=${booking.id}`}>Open booking</Btn>}>
@@ -193,6 +195,7 @@ function Decision({ refund }: { refund: Refund }) {
   function decline() {
     const text = declineReason.trim();
     if (text.length < 3) return setDeclineError(`Tell ${first} why.`);
+    if (tooSoon()) return;
     action.mutate({ action: "decline-refund", body: { reason: text } }, { onSuccess: () => toast("Refund declined") });
   }
 
@@ -229,7 +232,7 @@ function Decision({ refund }: { refund: Refund }) {
         title={`Refund ${first} ${valid ? m(amount) : ""}?`}
         action={`Refund ${valid ? m(amount) : ""}`}
         busy={action.isPending}
-        onConfirm={() => action.mutate({ action: "refund", body: { amount, reason } }, { onSuccess: () => toast("Refund started") })}
+        onConfirm={() => !tooSoon() && action.mutate({ action: "refund", body: { amount, reason } }, { onSuccess: () => toast("Refund started") })}
       >
         <p>The money goes back to {first} and comes out of what you earn from this booking. You can’t undo this.</p>
         <div className="mt-3 empty:hidden"><Failed error={action.error} fallback="We couldn’t send this refund. Try again." /></div>

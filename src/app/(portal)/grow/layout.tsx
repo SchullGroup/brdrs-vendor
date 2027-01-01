@@ -1,10 +1,11 @@
 import { SectionTabs } from "@/components/shell/section-tabs";
+import { LIVE } from "@/lib/live";
 
 const tabs = [
   { href: "/grow", label: "Ideas" },
   { href: "/grow/promotions", label: "Promotions" },
-  { href: "/grow/rewards", label: "Rewards" },
-  { href: "/grow/boost", label: "Boost" },
+  // BRDRS keeps member offers and boosts, but neither changes what travellers see yet.
+  ...(LIVE ? [] : [{ href: "/grow/rewards", label: "Rewards" }, { href: "/grow/boost", label: "Boost" }]),
   { href: "/grow/marketing", label: "Ask BRDRS" },
 ];
 

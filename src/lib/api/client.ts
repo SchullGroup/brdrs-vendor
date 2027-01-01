@@ -2,7 +2,7 @@
  * Calls BRDRS-BACKEND (docs/api-endpoints.md). Every response comes wrapped as
  *
  *   success: { success: true, message, data }
- *   failure: { success: false, message, errors? }
+ *   failure: { success: false, message, errors?, code?, facts? }
  *
  * where `errors` (validation, status 400) are "<dotted.path>: <message>"
  * strings. Requests carry the session's access token; a 401 refreshes the
@@ -24,14 +24,22 @@ export type ApiFieldError = {
 export class ApiError extends Error {
   readonly status: number; // HTTP status, or 0 when the server couldn't be reached
   readonly fieldErrors: ApiFieldError[];
+  readonly code?: string; // which refusal it is, for screens that react to one: "NOT_READY", "WRONG_CODE"
+  readonly facts: Record<string, unknown>; // what goes with the code, such as the problems to fix
 
-  constructor(message: string, status: number, fieldErrors: ApiFieldError[] = []) {
+  constructor(message: string, status: number, fieldErrors: ApiFieldError[] = [], code?: string, facts: Record<string, unknown> = {}) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.fieldErrors = fieldErrors;
+    this.code = code;
+    this.facts = facts;
   }
 }
+
+/** hasCode(error, "NOT_READY"): whether the server refused for this reason. */
+export const hasCode = (error: unknown, ...codes: string[]): error is ApiError =>
+  error instanceof ApiError && error.code !== undefined && codes.includes(error.code);
 
 const NETWORK_MESSAGE = "We can't reach BRDRS right now. Check your connection and try again.";
 const SESSION_ENDED_MESSAGE = "Your session has ended. Sign in again.";
@@ -61,6 +69,7 @@ export type RequestOptions = {
   auth?: boolean; // send the access token; default true, sign-in calls turn it off
   signal?: AbortSignal;
   vendorId?: string; // ask about this business instead of the one picked in the sidebar
+  linkKey?: string; // the key in somebody's private link, for an application or a claim
 };
 
 function buildUrl(path: string, query?: RequestOptions["query"]) {
@@ -88,12 +97,19 @@ async function readBody(response: Response): Promise<unknown> {
 }
 
 async function toApiError(response: Response) {
-  const body = (await readBody(response)) as { message?: unknown; errors?: unknown } | null;
+  const body = (await readBody(response)) as {
+    message?: unknown;
+    errors?: unknown;
+    code?: unknown;
+    facts?: unknown;
+  } | null;
   const message = typeof body?.message === "string" ? body.message : response.statusText;
   const fieldErrors = Array.isArray(body?.errors)
     ? body.errors.filter((entry): entry is string => typeof entry === "string").map(parseFieldError)
     : [];
-  return new ApiError(message, response.status, fieldErrors);
+  const code = typeof body?.code === "string" ? body.code : undefined;
+  const facts = body?.facts && typeof body.facts === "object" ? (body.facts as Record<string, unknown>) : {};
+  return new ApiError(message, response.status, fieldErrors, code, facts);
 }
 
 async function send(method: string, path: string, options: RequestOptions, token: string | null) {
@@ -102,7 +118,8 @@ async function send(method: string, path: string, options: RequestOptions, token
   if (token) headers.Authorization = `Bearer ${token}`;
   // A user in several vendors picks one in the sidebar; without it the backend uses their first.
   const vendorId = options.vendorId ?? getWorkspace().vendorId;
-  if (vendorId && path.startsWith("/vendor/")) headers["x-vendor-id"] = vendorId;
+  if (vendorId && /^\/(vendor|orders\/business)\//.test(path)) headers["x-vendor-id"] = vendorId;
+  if (options.linkKey) headers["x-application-key"] = options.linkKey;
   try {
     return await fetch(buildUrl(path, options.query), {
       method,
@@ -182,7 +199,7 @@ export const api = {
   put: <T = undefined>(path: string, body?: unknown, options?: Options) => request<T>("PUT", path, { ...options, body }),
   patch: <T = undefined>(path: string, body?: unknown, options?: Options) =>
     request<T>("PATCH", path, { ...options, body }),
-  delete: <T = undefined>(path: string, options?: Options) => request<T>("DELETE", path, options),
+  delete: <T = undefined>(path: string, options?: RequestOptions) => request<T>("DELETE", path, options),
   // A file such as a CSV export, which comes as it is rather than in the envelope.
   text: (path: string, options?: Options) => authorized("GET", path, options).then((r) => r.text()),
 };

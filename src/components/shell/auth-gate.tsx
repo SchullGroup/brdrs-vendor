@@ -4,9 +4,10 @@ import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Btn, Empty, Loading } from "@/kit/kit";
+import { NoBusiness } from "@/features/joining/no-business";
 import { signOut } from "@/lib/api/auth";
-import { ApiError, errorMessage, isPasswordChangeRequired } from "@/lib/api/client";
-import { MeContext, meQuery } from "@/lib/api/me";
+import { ApiError, errorMessage, hasCode, isPasswordChangeRequired } from "@/lib/api/client";
+import { MeContext, meQuery, type VendorMe } from "@/lib/api/me";
 import { useSession } from "@/lib/api/session";
 import { setWorkspace, useWorkspace } from "@/lib/api/workspace";
 
@@ -34,6 +35,9 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   }, [pickedVendorRefused, me]);
 
   if (me.data) return <MeContext value={me.data}>{children}</MeContext>;
+
+  // Their only business was handed over or closed: the statements from before are still theirs.
+  if (session && hasCode(me.error, "NO_BUSINESS")) return <NoBusiness user={me.error.facts.user as VendorMe["user"]} />;
 
   // 403s land here too: no vendor membership, or the vendor is suspended.
   if (me.error && session && !mustChangePassword && !pickedVendorRefused) {

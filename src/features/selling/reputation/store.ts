@@ -1,7 +1,7 @@
 "use client";
 import { create } from "zustand";
 
-/* TODO(backend): the API has reviews and replies, but no way to report one or to ask past guests. These last until reload. */
+/* The demo's. BRDRS keeps reports itself, and has no way to ask past guests yet, so that page is only in the demo. */
 interface State { reported: Record<string, string>; asked: { vendor: string; on: string; how: string; people: number }[] }
 const useStore = create<State>()(() => ({ reported: {}, asked: [{ vendor: "v-1", on: "2026-11-30", how: "Email", people: 46 }] }));
 export const useReported = () => useStore((s) => s.reported);

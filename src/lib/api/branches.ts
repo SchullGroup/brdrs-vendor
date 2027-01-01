@@ -69,7 +69,7 @@ export function useSaveBranch() {
 }
 
 // Refused with the list of blockers unless the branch is verified and has an address, hours,
-// a photo and an active offering.
+// a photo and a listing on sale.
 export function usePublishBranch() {
   const queryClient = useQueryClient();
   return useMutation({

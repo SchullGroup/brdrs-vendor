@@ -27,8 +27,12 @@ export type BookingListItem = {
   // Hotel stays: `date` is the check-in and the times are the room type's check-in and check-out.
   stay: Stay | null;
   hasSpecialRequests: boolean;
-  imageUrl?: string | null; // TODO(backend): a photo of the room, table or trip they booked
-  offeredAnotherTime?: boolean; // TODO(backend): a requested booking with an open reschedule proposal
+  imageUrl?: string | null; // a photo of what they booked
+  // What was booked. The demo's bookings don't say.
+  kind?: "STAY" | "RESTAURANT" | "EXPERIENCE" | "EVENT" | "SHOP" | "TRANSPORT";
+  title?: string;
+  option?: string | null; // "Lagoon room", "Adult"; null for a plan from a Group Trip
+  offeredAnotherTime?: boolean; // the demo only; `pendingReschedule` on each booking says the same
 };
 
 export type Stay = {
@@ -63,9 +67,9 @@ export type BookingCalendar = {
 // Can the party be seated at that time? (vendorAvailabilityService.check)
 export type AvailabilityCheck = {
   available: boolean;
-  closed: boolean;
-  seatsAvailable: number;
-  suggestedTables: string[];
+  closed?: boolean;
+  seatsAvailable?: number;
+  suggestedTables?: string[];
   headline: string; // "Table 04 available", "Not enough capacity"
   message: string;
 };
@@ -73,19 +77,21 @@ export type AvailabilityCheck = {
 // Can the rooms be held on every night of a stay? (vendorAvailabilityService.checkStay)
 export type StayCheck = {
   available: boolean;
-  roomsAvailable: number; // the fewest free on any night
-  nights: { date: string; total: number; booked: number; blocked: boolean; available: number }[];
+  roomsAvailable?: number; // the fewest free on any night
+  nights?: { date: string; total: number; booked: number; blocked: boolean; available: number }[];
   headline: string; // "Deluxe king available", "Not enough rooms"
   message: string;
 };
 
-export type BookingAction = "ACCEPT" | "RESCHEDULE" | "DECLINE" | "CANCEL"; // TODO(backend): CANCEL
+export type BookingAction = "ACCEPT" | "RESCHEDULE" | "DECLINE" | "CANCEL";
 
 export type PendingReschedule = {
   id: string;
   proposedDate: string; // ISO date-time at UTC midnight
   proposedCheckOutDate: string | null; // stays only, the same form
-  proposedTotal?: number | null; // TODO(backend): what the stay would cost, when the vendor changed the price with the nights
+  proposedTotal?: number | null; // the business's price if they say yes
+  guestPays?: number | null; // what they'd pay on top or get back, with BRDRS's service fee in it
+  guestGetsBack?: number | null;
   startTime: string;
   endTime: string;
   durationMinutes: number;
@@ -115,6 +121,7 @@ export type BookingDetail = BookingListItem & {
     accessibility: string | null;
     occasionAndNotes: string | null;
     kitchenNote: string | null;
+    handover?: string | null; // how a shop order gets to them: "Collect from the shop"
   };
   items: { id: string; name: string; quantity: number; unitLabel: string; unitPrice: number; total: number }[];
   totalAmount: number;
@@ -125,6 +132,11 @@ export type BookingDetail = BookingListItem & {
     note: string;
     declineReason: string | null;
     decidedAt: string | null;
+    instant?: boolean; // confirmed as they booked, so nobody was asked
+    // What a no or a cancellation does to the money, while either is allowed. `youLose` is null for roles that can't see payments.
+    ifCancelled?: { guestGetsBack: number; serviceFee: number; currency: string; youLose: number | null; alreadyPaid: boolean } | null;
+    cancelledBy?: "TRAVELLER" | "BUSINESS" | "BRDRS" | null;
+    cancelReason?: string | null;
   };
   pendingReschedule: PendingReschedule | null;
   customerNotifications: {
@@ -134,11 +146,16 @@ export type BookingDetail = BookingListItem & {
     reminder: string; // "24 hours before arrival" or "Off"
   };
   payment: {
+    collectedBy?: "BRDRS" | "BUSINESS"; // BUSINESS: the group pays the business itself, and `status` is null
     status: PaymentStatus | null;
     reference: string | null; // "TX-1048"
     amount: number;
     currency: string;
     note: string | null;
+    // After refunds. `fee` and `net` are null until it's paid for, and for roles that can't see payments.
+    refunded?: number;
+    fee?: number | null;
+    net?: number | null;
   };
   group: {
     tripId: string | null;
@@ -159,8 +176,8 @@ export type RescheduleOptions = {
   date: string;
   dateLabel: string;
   partySize: number;
-  slots: { time: string; seatsAvailable: number; fits: boolean; isCurrent: boolean }[];
-  // Only when a time is asked for.
+  slots: { time: string; seatsAvailable: number | null; /* null: no limit */ fits: boolean; isCurrent: boolean }[];
+  // Only when a time is asked for, and only where bookings are given a table.
   tables: { label: string; seats: number; typeId: string; typeName: string; status: "TAKEN" | "AVAILABLE" }[];
   suggestedTables: string[];
   durations: number[]; // minutes
@@ -176,8 +193,9 @@ export type StayOptions = {
   roomType: string;
   rooms: number;
   current: { checkInDate: string; checkOutDate: string; nights: number };
-  nightly: { date: string; roomsAvailable: number; blocked: boolean; fits: boolean }[];
-  availability: { available: boolean; roomsAvailable: number; headline: string; message: string };
+  nightly: { date: string; roomsAvailable: number | null; /* null: no limit */ blocked: boolean; fits: boolean }[];
+  availability: { available: boolean; roomsAvailable: number | null; headline: string; message: string };
+  usualPrice?: string; // what the listing charges for those nights
 };
 
 export type ListBookingsParams = {
@@ -243,6 +261,7 @@ export function useStayRescheduleOptions(id: string, date: string, checkOut: str
 }
 
 // A decision changes the booking, the lists, the calendar, what's free, the overview and the booking's payment.
+// One that was refused does it too: somebody else may have got there first.
 function useInvalidateBookings() {
   const queryClient = useQueryClient();
   return () =>
@@ -261,34 +280,38 @@ export function useAcceptBooking(id: string) {
   const invalidate = useInvalidateBookings();
   return useMutation({
     mutationFn: (input: AcceptInput) => api.post<BookingDetail>(`/vendor/bookings/${id}/accept`, input),
-    onSuccess: invalidate,
+    onSettled: invalidate,
   });
 }
 
-// Releases the payment hold and tells the guest.
+// Everything goes back to the guest. `refund` is the guestGetsBack that was shown: if it's different by now, nothing happens (409 REFUND_CHANGED).
 export function useDeclineBooking(id: string) {
   const invalidate = useInvalidateBookings();
   return useMutation({
-    mutationFn: (input: { reason?: string; message?: string }) =>
+    mutationFn: (input: { reason?: string; message?: string; refund?: number }) =>
       api.post<BookingDetail>(`/vendor/bookings/${id}/decline`, input),
-    onSuccess: invalidate,
+    onSettled: invalidate,
   });
 }
 
-// Calls off a confirmed booking: the guest is told and gets everything back.
-// TODO(backend): POST /vendor/bookings/:id/cancel doesn't exist yet. Only the practice server answers it.
+// Calls off a confirmed booking. `refund` works as it does when declining.
 export function useCancelBooking(id: string) {
   const invalidate = useInvalidateBookings();
   return useMutation({
-    mutationFn: (input: { reason: string; message: string }) => api.post<BookingDetail>(`/vendor/bookings/${id}/cancel`, input),
-    onSuccess: invalidate,
+    mutationFn: (input: { reason: string; message: string; refund?: number }) => api.post<BookingDetail>(`/vendor/bookings/${id}/cancel`, input),
+    onSettled: invalidate,
   });
+}
+
+/** What an open offer would cost, or null when the price stays the same. */
+export function offeredTotal({ pendingReschedule: p, totalAmount }: BookingDetail) {
+  return p?.proposedTotal == null || p.proposedTotal === totalAmount ? null : p.proposedTotal;
 }
 
 export type RescheduleInput = {
   date: string; // a stay's new check-in
   checkOutDate?: string; // stays only
-  totalAmount?: number; // TODO(backend): stays only, left out when the price stays the same
+  totalAmount?: number; // stays only: the price of the whole stay, needed when the number of nights changes
   startTime: string; // a stay keeps its own
   durationMinutes?: number;
   tableLabels?: string[]; // left out: the tables the backend suggests
@@ -302,7 +325,7 @@ export function useProposeReschedule(id: string) {
   const invalidate = useInvalidateBookings();
   return useMutation({
     mutationFn: (input: RescheduleInput) => api.post(`/vendor/bookings/${id}/reschedule`, input),
-    onSuccess: invalidate,
+    onSettled: invalidate,
   });
 }
 
@@ -312,7 +335,7 @@ export function useMarkBooking(id: string) {
   return useMutation({
     mutationFn: (status: "COMPLETED" | "NO_SHOW") =>
       api.patch<BookingDetail>(`/vendor/bookings/${id}/status`, { status }),
-    onSuccess: invalidate,
+    onSettled: invalidate,
   });
 }
 
@@ -328,6 +351,6 @@ export function useUpdateAllocation(id: string) {
   const invalidate = useInvalidateBookings();
   return useMutation({
     mutationFn: (input: AllocationInput) => api.patch<BookingDetail>(`/vendor/bookings/${id}/allocation`, input),
-    onSuccess: invalidate,
+    onSettled: invalidate,
   });
 }

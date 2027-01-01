@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Lock, User } from "lucide-react";
-import { errorMessage } from "@/lib/api/client";
+import { ApiError, errorMessage } from "@/lib/api/client";
 import { useAcceptInvite, useInvitation, type Invitation } from "@/lib/api/staff";
 import { fieldClass, inputClass } from "./login-form";
 
@@ -33,12 +33,14 @@ export function AcceptInviteForm() {
     );
   }
 
-  if (token === "" || invitation.isError) {
+  // 400: the link was cut short, so what came with it can't be a code.
+  const broken = token === "" || (invitation.error instanceof ApiError && invitation.error.status === 400);
+  if (broken || invitation.isError) {
     return (
       <>
         <h1>This invitation can&apos;t be used</h1>
         <p role="alert" className="mt-2 text-muted">
-          {token === ""
+          {broken
             ? "The link is missing its invitation code. Open the link from your email again."
             : errorMessage(invitation.error, "We couldn't load this invitation. Try again.")}
         </p>

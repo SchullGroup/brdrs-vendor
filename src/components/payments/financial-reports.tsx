@@ -7,7 +7,8 @@ import { Failed, Group, Loaded, Split } from "@/components/parts";
 import { Btn, Card, Empty, Lines, Page, Table } from "@/kit/kit";
 import { useCurrentBranch, useMe } from "@/lib/api/me";
 import {
-  currencies,
+  currencyName,
+  useCurrencyChoice,
   useExportReport,
   useReport,
   type Currency,
@@ -17,14 +18,8 @@ import {
 } from "@/lib/api/payments";
 import { formatDateRange, formatMoney } from "@/lib/format";
 import { payoutStatusLabel } from "@/lib/labels";
+import { LIVE } from "@/lib/live";
 import { printPage } from "@/lib/print";
-
-const currencyName: Record<Currency, string> = {
-  NGN: "Nigerian naira",
-  USD: "US dollars",
-  GBP: "British pounds",
-  EUR: "Euros",
-};
 
 const reportTypes: { type: ReportType; label: string }[] = [
   { type: "TRANSACTIONS_PAYOUTS", label: "Bookings and payouts" },
@@ -41,6 +36,7 @@ const listed = (ids: string[]) =>
 export function FinancialReports() {
   const me = useMe();
   const branch = useCurrentBranch();
+  const { codes } = useCurrencyChoice();
   // This month so far.
   const [draft, setDraft] = useState<Filters>(() => ({
     from: `${me.today.slice(0, 8)}01`,
@@ -71,7 +67,6 @@ export function FinancialReports() {
   }
 
   return (
-    // TODO(backend): a PDF of the same report. Until then the browser makes one from this page.
     <Page
       back={{ to: "/payments/statements", label: "Statements" }}
       title="Build a report"
@@ -101,7 +96,7 @@ export function FinancialReports() {
           <Field id="report-currency" label="Currency">
             <Select id="report-currency" value={draft.currency} onChange={(e) => setDraft({ ...draft, currency: e.target.value as Filters["currency"] })}>
               <option value="all">All of them</option>
-              {currencies.map((c) => <option key={c} value={c}>{currencyName[c]}</option>)}
+              {codes.map((c) => <option key={c} value={c}>{currencyName[c]}</option>)}
             </Select>
           </Field>
           <Field id="report-type" label="What to include">
@@ -128,7 +123,8 @@ export function FinancialReports() {
 function ReportView({ report }: { report: Report }) {
   const { authorizedBookings, openRefundRequests } = report.excluded;
   const used = report.currencies.filter((c) => c.transactions.length > 0);
-  const unused = report.currencies.filter((c) => c.transactions.length === 0);
+  const { codes } = useCurrencyChoice(); // the backend also lists dollars for a business that never sold in them
+  const unused = report.currencies.filter((c) => c.transactions.length === 0 && (!LIVE || codes.includes(c.currency)));
   const period = formatDateRange(report.period.from, report.period.to);
 
   return (
@@ -193,7 +189,7 @@ function ReportView({ report }: { report: Report }) {
                     keyOf={(t) => t.transactionReference}
                     columns={[
                       { head: "Booking", cell: (t) => <><b>{t.guestName}</b><small>{t.bookingReference}{t.adjustment !== "None" && `. ${t.adjustment}`}</small></> },
-                      { head: "Guest paid", end: true, cell: (t) => m(t.gross) },
+                      { head: "Guest paid", end: true, cell: (t) => <span>{m(t.gross)}{!!t.refunded && <small>{m(t.refunded)} refunded</small>}</span> },
                       { head: "BRDRS fee", end: true, cell: (t) => m(t.fee) },
                       { head: "After the fee", end: true, cell: (t) => <b>{m(t.net)}</b> },
                     ]}

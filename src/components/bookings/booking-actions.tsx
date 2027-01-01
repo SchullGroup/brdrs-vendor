@@ -5,14 +5,17 @@ import { useBusinessWords } from "@/components/business-words";
 import { control, Field, inputClass } from "@/components/listing/form-controls";
 import { Failed, Tick } from "@/components/parts";
 import { Btn, Confirm, Lines, Loading, Notice, PickOne, Sheet, TextArea } from "@/kit/kit";
-import { useMe } from "@/lib/api/me";
+import { hasCode } from "@/lib/api/client";
+import { useCan, useMe } from "@/lib/api/me";
 import { formatMoney } from "@/lib/format";
+import { LIVE } from "@/lib/live";
 import {
   useCancelBooking,
   useMarkBooking,
   useRescheduleOptions,
   useUpdateAllocation,
   type BookingDetail,
+  type BookingListItem,
 } from "@/lib/api/bookings";
 import { firstName } from "./status";
 
@@ -23,6 +26,20 @@ export function nowIn(timeZone: string, today: string) {
   return `${today} ${time}`;
 }
 
+/** Something from a shop: it has no time or number of guests, and can be handed over straight away. */
+export const isOrder = (b: Pick<BookingListItem, "kind">) => b.kind === "SHOP";
+/** The same, for pages about everything a business sells. */
+export const useOrders = () => useMe().vendor.type === "SHOP" && LIVE;
+
+/** Whether it comes with a table or seats to choose. */
+export const isSeated = ({ kind }: Pick<BookingListItem, "kind">) => !kind || kind === "RESTAURANT" || kind === "EVENT";
+
+/** "guests", "passengers", "customers". The demo says guests everywhere. */
+export function useGroup() {
+  const { group } = useBusinessWords();
+  return LIVE ? group : "guests";
+}
+
 /**
  * Closes a confirmed booking once it has started. The backend also waits for the no-show grace
  * period from the booking policies, and says so if it hasn't passed.
@@ -31,20 +48,21 @@ export function MarkOutcome({ booking }: { booking: BookingDetail }) {
   const mark = useMarkBooking(booking.id);
   const [confirmingNoShow, setConfirmingNoShow] = useState(false);
   const { date, startTime, timezone } = booking.reservation;
-  const { today } = useMe(), [started] = useState(() => nowIn(timezone, today) >= `${date} ${startTime}`);
+  const { today } = useMe(), may = useCan()("BOOKINGS", "EDIT"), [now] = useState(() => nowIn(timezone, today));
+  const order = isOrder(booking);
 
-  if (booking.status !== "CONFIRMED" || !started) return null;
+  if (!may || booking.status !== "CONFIRMED" || (!order && now < `${date} ${startTime}`)) return null;
   const name = firstName(booking.guestName);
 
   return (
     <div className="mt-6 grid gap-3">
-      <p className="k-legend">Did {name} turn up?</p>
+      <p className="k-legend">{order ? `Does ${name} have their order?` : `Did ${name} turn up?`}</p>
       <div className="k-acts">
         <Btn small busy={mark.isPending && mark.variables === "COMPLETED"} disabled={mark.isPending} onClick={() => mark.mutate("COMPLETED")}>
           Yes, mark as done
         </Btn>
         <Btn small kind="soft" disabled={mark.isPending} onClick={() => setConfirmingNoShow(true)}>
-          No, a no-show
+          {order ? "No, never collected" : "No, a no-show"}
         </Btn>
       </div>
       <Failed error={mark.error} fallback="We couldn’t update the booking. Try again." />
@@ -57,9 +75,57 @@ export function MarkOutcome({ booking }: { booking: BookingDetail }) {
         busy={mark.isPending}
         onConfirm={() => mark.mutate("NO_SHOW", { onSettled: () => setConfirmingNoShow(false) })}
       >
-        This closes booking {booking.reference} and can’t be undone. What you keep depends on your no-show policy.
+        This closes booking {booking.reference} and can’t be undone. {paysThem(booking) || wasFree(booking) ? "" : KEEPS}
       </Confirm>
     </div>
+  );
+}
+
+/** A group that pays the business itself, so there's no money with BRDRS to give back or pay out. */
+export const paysThem = (b: BookingDetail) => b.payment.collectedBy === "BUSINESS";
+/** Most tables, and any free ticket: no money went through BRDRS, so none can go back. */
+export const wasFree = ({ totalAmount, payment: { amount, refunded, collectedBy } }: BookingDetail) => LIVE && collectedBy !== "BUSINESS" && !totalAmount && !amount && !refunded;
+
+/** What happens to the money after a no-show. */
+export const KEEPS = LIVE ? "They don’t get anything back, so you’re paid as usual." : "What you keep depends on your no-show policy.";
+
+/** What this person can do with it. */
+export const useAllowed = ({ decision }: BookingDetail) => (useCan()("BOOKINGS", "EDIT") ? decision.allowedActions : []);
+
+/** Who called it off, as a heading, and why. */
+export const closedBy = ({ status, decision: { cancelledBy } }: BookingDetail, name: string, what = "request") =>
+  cancelledBy === "TRAVELLER" ? `${name} cancelled` : cancelledBy === "BRDRS" ? "BRDRS cancelled this booking" : status === "DECLINED" ? `You declined this ${what}` : cancelledBy ? "You cancelled this booking" : "This booking was cancelled";
+export const closedWhy = ({ decision: { cancelledBy, cancelReason, declineReason } }: BookingDetail) => {
+  const why = cancelReason ?? declineReason;
+  return !why ? "" : cancelledBy === "TRAVELLER" ? `They said “${why}”. ` : `${why}. `;
+};
+
+/** A group trip pays from its own wallet, so the money goes back there and not to whoever booked. */
+const whoGets = (trip: string | null, name: string) => (LIVE && trip ? "The group" : name);
+
+/** What became of the guest's money after a booking was called off. They pay BRDRS when they book. */
+export const refundWords = (booking: BookingDetail, booker: string) => {
+  const { groupTripId, payment: { status, collectedBy, refunded } } = booking, name = whoGets(groupTripId, booker);
+  return wasFree(booking) ? "It was free to book, so there’s no money to give back." : collectedBy === "BUSINESS" ? "BRDRS hadn’t taken any money for it." : LIVE && status === "VOIDED" && !refunded ? "" : status === "REFUNDED" || (LIVE && status === "VOIDED") ? `${name} gets everything back.` : !LIVE ? `${name} wasn’t charged.` : status === "PARTIALLY_REFUNDED" ? `${name} gets part of it back, by the listing’s cancellation policy.` : `${name} doesn’t get anything back, by the listing’s cancellation policy.`;
+};
+
+/** What saying no or cancelling does to the money. The backend works it out, and refuses if it has changed since this was shown. */
+export function MoneyBack({ booking, name: booker, error }: { booking: BookingDetail; name: string; error: unknown }) {
+  const { ifCancelled: c } = booking.decision, name = whoGets(booking.groupTripId, booker), cash = (n: number) => formatMoney(n, booking.currency);
+  if (paysThem(booking)) return <p className="text-[15px] leading-relaxed text-(--soft)">BRDRS hasn’t taken any money for this. If they’ve paid you anything, give it back to them yourself.</p>;
+  if (wasFree(booking)) return <p className="text-[15px] leading-relaxed text-(--soft)">It was free to book, so there’s no money to give back.</p>;
+  if (!c) return null;
+  return (
+    <>
+      <Lines
+        rows={[
+          { label: `${name} gets back`, value: cash(c.guestGetsBack) },
+          ...(c.serviceFee ? [{ label: "BRDRS’s service fee, included in that", value: cash(c.serviceFee) }] : []),
+          ...(c.youLose ? [{ label: c.alreadyPaid ? "Comes off your next payout" : "You miss out on", value: cash(c.youLose) }] : []),
+        ]}
+      />
+      {hasCode(error, "REFUND_CHANGED") && <Notice tone="warn" alert title={`What ${name.replace("The", "the")} gets back has changed`}>It’s {cash(c.guestGetsBack)} now. Nothing has been cancelled or sent. If that’s right, go ahead.</Notice>}
+    </>
   );
 }
 
@@ -83,6 +149,8 @@ export function CancelBooking({ booking }: { booking: BookingDetail }) {
   const taken = booking.payment.status !== "AUTHORIZED";
   const amount = formatMoney(booking.payment.amount, booking.payment.currency);
   const reason = CANCEL_REASONS.find((r) => r.id === why);
+  const direct = paysThem(booking), free = wasFree(booking), refund = booking.decision.ifCancelled?.guestGetsBack;
+  const back = !LIVE ? taken && amount : !!refund && formatMoney(refund, booking.currency);
 
   return (
     <>
@@ -93,36 +161,40 @@ export function CancelBooking({ booking }: { booking: BookingDetail }) {
         title={`Cancel ${name}’s booking`}
         actions={
           <>
-            <Btn kind="danger" busy={cancel.isPending} disabled={!reason || !text.trim()} onClick={() => reason && cancel.mutate({ reason: reason.title, message: text.trim() }, { onSuccess: () => setOpen(false) })}>
-              {taken ? `Cancel and refund ${amount}` : "Cancel booking"}
+            <Btn kind="danger" busy={cancel.isPending} disabled={!reason || !text.trim()} onClick={() => reason && cancel.mutate({ reason: reason.title, message: text.trim(), refund }, { onSuccess: () => setOpen(false) })}>
+              {back ? `Cancel and refund ${back}` : "Cancel booking"}
             </Btn>
             <Btn kind="soft" onClick={() => setOpen(false)}>Keep booking</Btn>
           </>
         }
       >
         <div className="k-form">
-          <Notice title={`Did ${name} ask to cancel?`}>
-            Then ask them to cancel it in their own trips. Your cancellation policy decides what they get back.
-          </Notice>
+          {!direct && (
+            <Notice title={`Did ${name} ask to cancel?`}>
+              Then ask them to cancel it in their own trips. {free ? "" : LIVE ? "The listing’s cancellation policy decides what they get back." : "Your cancellation policy decides what they get back."}
+            </Notice>
+          )}
           <PickOne
             label="Why are you cancelling?"
             value={why}
             onPick={(id) => {
               setWhy(id);
               const say = CANCEL_REASONS.find((r) => r.id === id)?.say;
-              setText(say ? `I’m sorry, ${name}. ${say} You’ll get everything back.` : "");
+              setText(say ? `I’m sorry, ${name}. ${say}${direct || free ? "" : " You’ll get everything back."}` : "");
             }}
             items={CANCEL_REASONS.map(({ id, title }) => ({ id, title }))}
           />
           {why && <TextArea label={`What ${name} will read`} value={text} onChange={(e) => setText(e.target.value)} error={text.trim() ? undefined : "Tell them why, in a sentence."} />}
-          <Lines
-            rows={[
-              { label: `${name} gets back`, value: taken ? `${amount}, all of it` : `${amount}, which was only on hold` },
-              { label: "You receive", value: formatMoney(0, booking.payment.currency) },
-            ]}
-          />
-          <p className="text-[15px] text-(--soft)">You can’t undo this. If the dates are the problem, offer {name} other ones first.</p>
-          <Failed error={cancel.error} fallback="We couldn’t cancel the booking. Try again." />
+          {LIVE ? <MoneyBack booking={booking} name={name} error={cancel.error} /> : (
+            <Lines
+              rows={[
+                { label: `${name} gets back`, value: taken ? `${amount}, all of it` : `${amount}, which was only on hold` },
+                { label: "You receive", value: formatMoney(0, booking.payment.currency) },
+              ]}
+            />
+          )}
+          <p className="text-[15px] text-(--soft)">You can’t undo this.{(!LIVE || booking.decision.allowedActions.includes("RESCHEDULE")) && ` If the dates are the problem, offer ${name} other ones first.`}</p>
+          <Failed error={!hasCode(cancel.error, "REFUND_CHANGED") && cancel.error} fallback="We couldn’t cancel the booking. Try again." />
         </div>
       </Sheet>
     </>
@@ -133,7 +205,8 @@ export function CancelBooking({ booking }: { booking: BookingDetail }) {
 // Hotel stays have rooms and trips have places, not tables.
 export function AllocationEditor({ booking }: { booking: BookingDetail }) {
   const [editing, setEditing] = useState(false), { vendor } = useMe();
-  if (vendor.type === "TOUR" || (booking.status !== "REQUESTED" && booking.status !== "CONFIRMED") || booking.stay) return null;
+  const may = useCan()("BOOKINGS", "EDIT");
+  if (!may || !isSeated(booking) || (!LIVE && vendor.type === "TOUR") || (booking.status !== "REQUESTED" && booking.status !== "CONFIRMED") || booking.stay) return null;
 
   return (
     <>

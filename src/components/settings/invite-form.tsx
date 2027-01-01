@@ -6,6 +6,7 @@ import { Btn, Notice, PickOne } from "@/kit/kit";
 import { toast } from "@/kit/toast";
 import { errorMessage } from "@/lib/api/client";
 import { useInviteStaff, type EditableRole } from "@/lib/api/staff";
+import { tooSoon } from "@/lib/tooSoon";
 import { editableRoles, isEmail } from "./staff-form";
 
 // There's no choice of location: the backend gives invitees all of them, and their access
@@ -23,7 +24,7 @@ export function InviteForm({ onDone }: { onDone: () => void }) {
     const found = isEmail(address) ? "" : "Enter an email address, like name@example.com.";
     setError(found);
     setUnsent("");
-    if (found) return;
+    if (found || tooSoon()) return;
     invite.mutate(
       { email: address, role },
       {

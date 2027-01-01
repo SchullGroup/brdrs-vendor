@@ -19,12 +19,12 @@ export function OverviewContent() {
           <Split
             aside={
               <>
-                {data.canSeePayments && <PayoutInProgress payout={data.nextPayout} />}
+                {data.canSeePayments && <PayoutInProgress payouts={data.nextPayouts ?? (data.nextPayout ? [data.nextPayout] : [])} />}
                 <QuickActions />
               </>
             }
           >
-            <NeedsDecision items={data.needsDecision} />
+            <NeedsDecision items={data.needsDecision} requests={data.requestsToReview.count} />
           </Split>
         </>
       )}

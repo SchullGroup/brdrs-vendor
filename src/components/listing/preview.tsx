@@ -10,6 +10,7 @@ import { useBranches, usePublishBranch, type Branch } from "@/lib/api/branches";
 import { usePreview, type Preview as PreviewData } from "@/lib/api/listing";
 import { useCurrentBranch, useMe } from "@/lib/api/me";
 import { formatDate } from "@/lib/format";
+import { LIVE } from "@/lib/live";
 import { Editable, ViewOnlyNote } from "@/components/shell/access";
 import { weekdays, type Branch as WeekHours, type OpeningHours } from "@/store/vendor-store";
 import { Field, Select } from "./form-controls";
@@ -30,10 +31,11 @@ const toMinutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.
 const toTime = (minutes: number) =>
   `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 
-// Every 30 minutes from opening until an hour before closing.
+// Every 30 minutes from opening until an hour before closing, or until midnight when it closes the next morning.
 function slots({ opensAt, closesAt }: OpeningHours) {
   const times: string[] = [];
-  for (let m = toMinutes(opensAt); m <= toMinutes(closesAt) - 60; m += 30) times.push(toTime(m));
+  const last = closesAt < opensAt ? toMinutes("23:30") : toMinutes(closesAt) - 60;
+  for (let m = toMinutes(opensAt); m <= last; m += 30) times.push(toTime(m));
   return times;
 }
 
@@ -42,16 +44,18 @@ export function Preview() {
   const preview = usePreview(branchId);
   const publish = usePublishBranch();
   const data = preview.data;
+  const out = LIVE && data?.branch.status === "LIVE"; // nothing left to publish
 
   return (
     <Page
       title="Preview"
-      intro="How guests see your business. Changes to your details, photos and facilities show here first, and go live when you publish."
+      // Connected, a saved change is out at once: publishing only puts a place on the business's page.
+      intro={LIVE ? "How your business looks to guests. Your name, logo and photos change as soon as you save them. Publish a place to show it on your page." : "How guests see your business. Changes to your details, photos and facilities show here first, and go live when you publish."}
       // The design's Save draft is left out: every tab saves as it goes, so there's no draft to save.
       actions={
-        <Editable area="LISTING" min="EDIT">
-          <Btn disabled={!data?.publish.canPublish} busy={publish.isPending} onClick={() => data && !tooSoon() && publish.mutate(data.branch.id, { onSuccess: () => toast("Your changes are live") })}>
-            Publish changes
+        !out && <Editable area="LISTING" min="EDIT">
+          <Btn disabled={!data?.publish.canPublish} busy={publish.isPending} onClick={() => data && !tooSoon() && publish.mutate(data.branch.id, { onSuccess: () => toast(LIVE ? `${data.branch.name} is on your page` : "Your changes are live") })}>
+            {LIVE ? "Publish this place" : "Publish changes"}
           </Btn>
         </Editable>
       }
@@ -61,7 +65,7 @@ export function Preview() {
       <Loaded query={preview} what="the preview">
         {(d) => (
           <>
-            <Banner data={d} />
+            <Banner data={d} out={out} />
             <GuestView data={d} />
             {d.otherBranchNotes.map((note) => (
               <p key={note} className="text-[15px] text-(--soft)">
@@ -76,21 +80,22 @@ export function Preview() {
   );
 }
 
-// BRDRS's banner, plus what still stops the branch from being published.
-function Banner({ data: { banner, publish } }: { data: PreviewData }) {
+// BRDRS's banner, plus what still stops the branch from being published. One that's already live has nothing to publish.
+function Banner({ data: { banner, publish }, out }: { data: PreviewData; out: boolean }) {
+  const blockers = out ? [] : publish.blockers;
   return (
-    <Notice tone={banner.tone === "warning" || !publish.canPublish ? "warn" : "info"} title={banner.message}>
-      {publish.blockers.length > 0 && (
+    <Notice tone={banner.tone === "warning" || (!out && !publish.canPublish) ? "warn" : "info"} title={banner.message}>
+      {blockers.length > 0 && (
         <>
           Before you can publish:
-          {publish.blockers.map((b) => <span key={b} className="mt-1 block">{b}</span>)}
+          {blockers.map((b) => <span key={b} className="mt-1 block">{b}</span>)}
         </>
       )}
     </Notice>
   );
 }
 
-const highlightsTitle = { HOTEL: "Rooms", RESTAURANT: "From the menu", TOUR: "Trips" };
+const highlightsTitle = { HOTEL: "Rooms", RESTAURANT: "From the menu", TOUR: "Trips", SHOP: "In the shop", TRANSPORT: "Rides", EVENTS: "Tickets" };
 
 function GuestView({ data }: { data: PreviewData }) {
   const { listing } = data;
@@ -147,7 +152,7 @@ function GuestView({ data }: { data: PreviewData }) {
             <h3 className="k-h2">{highlightsTitle[listing.type]}</h3>
             <ul className="mt-2 divide-y divide-(--line)">
               {listing.highlights.map((h) => {
-                // "Classic room: ₦247,500": the price sits at the end of the row.
+                // "Classic room: from NGN 247,500 a night": the price sits at the end of the row.
                 const [name, price] = h.label.split(/: (?=[^:]*$)/);
                 return <li key={h.id} className="flex items-baseline justify-between gap-4 py-3.5"><span className="font-semibold">{name}</span>{price && <span className="tabular-nums">{price}</span>}</li>;
               })}

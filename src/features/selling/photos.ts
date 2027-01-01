@@ -18,7 +18,7 @@ import traveller from "./media/traveller.jpg";
 import treeVilla from "./media/tree-villa.jpg";
 import whiteLiving from "./media/white-living.jpg";
 
-/** The website's sample photos, made smaller. TODO(backend): listings bring their own. */
+/** The website's sample photos, made smaller. */
 export const PICS = {
   afroNight: afroNight.src,
   beachDrums: beachDrums.src,
@@ -44,13 +44,22 @@ export type Pic = keyof typeof PICS;
 /** Saved drafts keep a sample photo by name, because its built address changes between releases. */
 export const photoSrc = (src: string) => (src.startsWith("pic:") ? PICS[src.slice(4) as Pic] : src);
 
-/** Shrinks a chosen photo so a draft can be kept in this browser. TODO(backend): upload the original instead. */
-export async function shrink(file: File): Promise<{ src: string; width: number }> {
-  const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, 900 / bitmap.width);
-  const canvas = document.createElement("canvas");
+async function redraw(file: File, widest: number) {
+  const bitmap = await createImageBitmap(file), scale = Math.min(1, widest / bitmap.width), canvas = document.createElement("canvas");
   canvas.width = Math.round(bitmap.width * scale);
   canvas.height = Math.round(bitmap.height * scale);
-  canvas.getContext("2d")?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  return { src: canvas.toDataURL("image/jpeg", 0.7), width: bitmap.width };
+  const ink = canvas.getContext("2d");
+  if (ink) { ink.fillStyle = "#fff"; ink.fillRect(0, 0, canvas.width, canvas.height); ink.drawImage(bitmap, 0, 0, canvas.width, canvas.height); }
+  return { canvas, width: bitmap.width };
+}
+/** Shrinks a chosen photo so it can be kept in this browser. */
+export async function shrink(file: File): Promise<{ src: string; width: number }> {
+  const { canvas, width } = await redraw(file, 900);
+  return { src: canvas.toDataURL("image/jpeg", 0.7), width };
+}
+/** A photo ready to upload. Phones hide where it was taken inside the file; drawing it again leaves that out. */
+export async function forUpload(file: File): Promise<{ file: File; width: number }> {
+  const { canvas } = await redraw(file, 2400), blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/jpeg", 0.86));
+  if (!blob) throw new Error("Couldn’t draw it");
+  return { file: new File([blob], file.name.replace(/\.\w+$/, "") + ".jpg", { type: "image/jpeg" }), width: canvas.width };
 }

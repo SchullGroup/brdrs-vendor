@@ -5,6 +5,7 @@ import { Btn, Confirm } from "@/kit/kit";
 import { toast } from "@/kit/toast";
 import { useDeleteBranch, usePublishBranch, useUnpublishBranch, type Branch } from "@/lib/api/branches";
 import { useCan } from "@/lib/api/me";
+import { LIVE } from "@/lib/live";
 
 export type BranchQuestion = { branch: Branch; about: "offline" | "delete" };
 
@@ -18,14 +19,14 @@ export function BranchStatusActions({ branch, onAsk }: { branch: Branch; onAsk: 
 
   if (branch.status === "LIVE") {
     return (
-      <Part text="Guests can find and book this place.">
+      <Part text={LIVE ? "It’s on your page, so guests can find it." : "Guests can find and book this place."}>
         <Btn kind="ghost" onClick={() => onAsk({ branch, about: "offline" })}>Take it offline</Btn>
       </Part>
     );
   }
   if (branch.status === "PAUSED") {
     return (
-      <Part text="It’s offline, so guests can’t find or book it.">
+      <Part text={LIVE ? "It’s offline, so it isn’t on your page. Its listings are still on sale unless you pause them." : "It’s offline, so guests can’t find or book it."}>
         <Btn kind="soft" busy={publish.isPending} onClick={() => publish.mutate(branch.id, { onSuccess: () => toast(`${branch.name} is live again`) })}>Put it back online</Btn>
         <Failed error={publish.error} fallback="We couldn’t put it back online. Try again." />
       </Part>
@@ -76,7 +77,7 @@ export function BranchConfirm({ question, onClose }: { question: BranchQuestion 
         })
       }
     >
-      <p>{deleting ? "Its hours, documents and settings go too. You can’t undo this." : "Guests can’t find or book it until you put it back. Bookings you already have stay as they are."}</p>
+      <p>{deleting ? "Its hours, documents and settings go too. You can’t undo this." : LIVE ? "It leaves your page until you put it back. To stop new bookings there, pause its listings too. Bookings you already have stay as they are." : "Guests can’t find or book it until you put it back. Bookings you already have stay as they are."}</p>
       <div className="mt-3 empty:hidden"><Failed error={action.error} fallback="We couldn’t change this location. Try again." /></div>
     </Confirm>
   );

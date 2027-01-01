@@ -1,11 +1,14 @@
 "use client";
-import { Btn, Page } from "@/kit/kit";
+import { Btn, FormAlert, Page } from "@/kit/kit";
 import { useKitGo } from "@/kit/go";
+import { useListingRows } from "@/lib/api/listings";
+import { LIVE } from "@/lib/live";
+import { useSaving } from "@/lib/saving";
 import { Photo, Ready } from "../ui";
-import { useCurrentBranch, useMe } from "@/lib/api/me";
+import { useCurrentBranch } from "@/lib/api/me";
 import { COUNTRIES } from "../lib";
 import type { Kind } from "./model";
-import { saveListing, startListing, useListings } from "./store";
+import { useListings, useStartListing } from "./store";
 import { DraftRows } from "./DraftRows";
 
 const TILES: { kind: Kind; sub?: string; name: string; note: string; pic: string; size: string }[] = [
@@ -19,18 +22,18 @@ const TILES: { kind: Kind; sub?: string; name: string; note: string; pic: string
 ];
 
 export function NewListingPage() {
-  const go = useKitGo(), vendor = useMe().vendor.id, drafts = useListings().filter((l) => l.status === "draft");
+  const go = useKitGo(), begin = useStartListing(), { busy, error, run } = useSaving(), rows = useListingRows(), drafts = useListings().filter((l) => l.status === "draft");
   // Start where the business is, so most people never have to change it.
   const city = useCurrentBranch()?.city, home = COUNTRIES.find((c) => c.cities.some((x) => x.name === city));
+  // Connected, BRDRS works that out from the branch.
   const start = (kind: Kind, sub?: string) => {
-    const id = startListing(kind, vendor);
-    saveListing(id, { ...(sub && { sub }), ...(home && city && { country: home.name, city }) });
-    go(`/listings/setup?id=${id}`);
+    if (!busy) void run(async () => go(`/listings/setup?id=${await begin(kind, { ...(sub && { sub }), ...(!LIVE && home && city && { country: home.name, city }) })}`));
   };
   return (
-    <Ready what="your listings" area="LISTING" level="EDIT">
+    <Ready what="your listings" area="LISTING" level="EDIT" query={rows}>
       <Page back={{ to: "/listings", label: "Listings" }} title="What are you listing?" intro="Pick the closest one. The questions that follow are made for it, and everything saves as you go.">
-        <div className="sell-mosaic">
+        <FormAlert message={error} />
+        <div className="sell-mosaic" aria-busy={busy || undefined}>
           {TILES.map((t) => (
             <button key={t.name} type="button" className={`k-tile ${t.size}`} onClick={() => start(t.kind, t.sub)} aria-label={`${t.name}. ${t.note}`}>
               <Photo src={t.pic} /><h3>{t.name}</h3><p>{t.note}</p>

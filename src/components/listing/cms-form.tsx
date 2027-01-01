@@ -23,11 +23,13 @@ import {
   type SocialLink,
 } from "@/lib/api/cms";
 import { useCan } from "@/lib/api/me";
+import { LIVE } from "@/lib/live";
 import { uploadFile, UploadError } from "@/lib/upload";
+import { tooSoon } from "@/lib/tooSoon";
 import { AmountInput, control, Field, groupAmount, inputClass, Select } from "./form-controls";
-import { ApplyToDays } from "./hours-editor";
+import { ApplyToDays, badClosing } from "./hours-editor";
 
-const currencies = ["NGN", "USD", "GBP", "EUR"];
+const currencies = ["NGN", ...(LIVE ? ["GHS", "KES", "RWF", "ZAR", "TTD", "JMD", "BBD", "XCD", "CAD"] : []), "USD", "GBP", "EUR"];
 const days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"] as const;
 type Day = (typeof days)[number];
 type DayHours = { open: boolean; from: string; to: string };
@@ -139,8 +141,8 @@ function validate(v: Values): Errors {
   if (v.websiteLink.trim() && !isUrl(v.websiteLink.trim())) errors.websiteLink = "Use the full link, starting https://";
   if (v.socialMedia.some((l) => !l.platform.trim() || !isUrl(l.url.trim())))
     errors.socialMedia = "Each one needs a name and a full link, starting https://";
-  if (days.some((d) => v.hours[d].open && v.hours[d].to <= v.hours[d].from))
-    errors.hours = "Closing has to be later than opening.";
+  if (days.some((d) => v.hours[d].open && badClosing(v.hours[d].from, v.hours[d].to)))
+    errors.hours = LIVE ? "Opening and closing can’t be the same time." : "Closing has to be later than opening.";
   return errors;
 }
 
@@ -249,6 +251,7 @@ function CmsEditor({ item, world, categoryId }: { item: CmsItem | null; world: C
       requestAnimationFrame(() => form.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
       return;
     }
+    if (tooSoon()) return;
     save.mutate({ id: item?.id ?? null, world: values.world, input: toInput(values) }, { onSuccess: () => saved("Saved") });
   }
 
@@ -331,7 +334,7 @@ function CmsEditor({ item, world, categoryId }: { item: CmsItem | null; world: C
                     </Select>
                   )}
                 </Field>
-                <Field id="cms-category" label="Category" error={err("categoryId")}>
+                <Field id="cms-category" label="Category" error={categories.data?.length ? err("categoryId") : undefined} hint={categories.data?.length === 0 && "This guide has no categories yet. Try another guide, or ask us in Help."}>
                   <Select
                     {...control("cms-category", err("categoryId"))}
                     value={values.categoryId}
@@ -351,7 +354,7 @@ function CmsEditor({ item, world, categoryId }: { item: CmsItem | null; world: C
                 </Field>
               )}
               <div className="k-two">
-                <Field id="cms-country" label="Country" error={err("countryId")}>
+                <Field id="cms-country" label="Country" error={countries.data?.length ? err("countryId") : undefined} hint={countries.data?.length === 0 && "This guide has no countries yet. Try another guide, or ask us in Help."}>
                   <Select
                     {...control("cms-country", err("countryId"))}
                     value={values.countryId}
@@ -412,7 +415,7 @@ function CmsEditor({ item, world, categoryId }: { item: CmsItem | null; world: C
                     <input
                       type="time"
                       aria-label={`${day} ${label}`}
-                      aria-invalid={err("hours") && h.to <= h.from ? true : undefined}
+                      aria-invalid={err("hours") && badClosing(h.from, h.to) ? true : undefined}
                       className={inputClass}
                       value={h[key]}
                       onChange={(e) => setDay(day, { [key]: e.target.value })}

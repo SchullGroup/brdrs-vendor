@@ -8,12 +8,12 @@ import { titleOf, useListings } from "../listings/store";
 import { joined, money, useShow } from "../lib";
 import { PICS } from "../photos";
 import { Confirm, Group, Photo, Ready, Split, Stepper } from "../ui";
-import { setRewards, useGrow } from "./store";
+import { setRewards, useRewards } from "./store";
 
 const EXTRAS = ["Late checkout", "Welcome drink", "Free airport pickup", "Room upgrade when free"];
 /* TODO(copy): how BRDRS Rewards works, who pays for the offer and how members are told. */
 export function RewardsPage() {
-  const show = useShow(), vendor = useMe().vendor.id, r = useGrow((s) => s.rewards), listings = useListings().filter((l) => l.status === "live"), [setup, setSetup] = useState(show === "setup"), [draft, setDraft] = useState(r), [leave, setLeave] = useState(false);
+  const show = useShow(), vendor = useMe().vendor.id, r = useRewards(), listings = useListings().filter((l) => l.status === "live"), [setup, setSetup] = useState(show === "setup"), [draft, setDraft] = useState(r), [leave, setLeave] = useState(false);
   const on = r.on || show === "on", l = listings.find((x) => draft.listings.includes(x.id)), price = (l && fromPrice(l)) || 0;
   const offer = (d: typeof r) => (d.kind === "money" ? `${d.off}% off for members` : d.extra || "Your extra"), ready = draft.listings.length > 0 && (draft.kind === "money" || !!draft.extra.trim());
   if (setup) return (

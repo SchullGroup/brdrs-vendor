@@ -11,6 +11,7 @@ import {
   type AlertChannel,
   type NotificationSettings,
 } from "@/lib/api/settings";
+import { LIVE } from "@/lib/live";
 import { timeZones } from "@/store/vendor-store";
 import { isEmail } from "./staff-form";
 
@@ -32,7 +33,7 @@ export function Notifications() {
   return (
     <Page
       title="Notifications"
-      intro="Choose what we tell your team about, and how."
+      intro={LIVE ? "Choose what we tell you about, and how. Everyone on your team sets their own." : "Choose what we tell your team about, and how."}
       actions={
         <>
           <p role="status" className="font-semibold text-(--good) empty:hidden">{saved && "Saved"}</p>
@@ -77,6 +78,8 @@ function NotificationsForm({
   const [timeZone, setTimeZone] = useState(settings.delivery.timeZone);
   const [errors, setErrors] = useState<Errors>({});
   // A saved time zone stays in the list even when it isn't one of ours.
+  const texts = settings.smsReady !== false;
+  const offered = texts ? channels : channels.filter((c) => c.channel !== "SMS");
   const zones = timeZones.some((tz) => tz.id === timeZone) ? timeZones : [{ id: timeZone, label: timeZone }, ...timeZones];
 
   function edit<T>(set: (value: T) => void) {
@@ -101,7 +104,7 @@ function NotificationsForm({
     // Empty sends email alerts to the sign-in email.
     if (address && !isEmail(address)) found.email = "Enter an email address, like name@example.com.";
     if (number && !/^\+?[1-9]\d{6,14}$/.test(number)) found.phone = "Enter the number with its country code, like +234 800 000 0000.";
-    else if (!number && usesSms) found.phone = "Add a number for texts, or turn texts off.";
+    else if (!number && usesSms && texts) found.phone = "Add a number for texts, or turn texts off.";
     // Render the errors now, so focus can move to the first one.
     flushSync(() => setErrors(found));
     if (Object.keys(found).length > 0) {
@@ -110,7 +113,10 @@ function NotificationsForm({
     }
     save.mutate(
       {
-        events: Object.fromEntries(events.map((event) => [event.key, event.channels])),
+        events: Object.fromEntries(
+          // Some start with texts on, which the backend refuses without a number.
+          events.map((event) => [event.key, number ? event.channels : { ...event.channels, SMS: false }]),
+        ),
         delivery: { email: address || null, smsPhone: number || null, timeZone },
       },
       { onSuccess: onSaved },
@@ -125,14 +131,14 @@ function NotificationsForm({
         <thead className="max-md:hidden">
           <tr className="text-left text-sm text-(--soft)">
             <th scope="col" className="px-6 py-4 font-medium">Tell us when</th>
-            {channels.map((c) => <th key={c.channel} scope="col" className="w-32 px-4 py-4 text-center font-medium">{c.label}</th>)}
+            {offered.map((c) => <th key={c.channel} scope="col" className="w-32 px-4 py-4 text-center font-medium">{c.label}</th>)}
           </tr>
         </thead>
         <tbody className="max-md:block">
           {events.map((event) => (
             <tr key={event.key} className="border-t border-(--line) max-md:block max-md:px-5 max-md:py-4 max-md:first:border-t-0">
               <th scope="row" className="text-left font-semibold max-md:block md:px-6 md:py-4">{event.label}</th>
-              {channels.map(({ channel, label }) => (
+              {offered.map(({ channel, label }) => (
                 <td key={channel} className="max-md:flex max-md:min-h-11 max-md:items-center max-md:justify-between md:px-4 md:py-3 md:text-center">
                   {/* No column header on a phone, so name the channel. */}
                   <span aria-hidden className="text-(--soft) md:hidden">{label}</span>
@@ -144,7 +150,7 @@ function NotificationsForm({
         </tbody>
       </table>
 
-      <Group title="Where they go" note={settings.notes.delivery}>
+      <Group title="Where they go" note={LIVE ? "What guests get is set in Bookings, under Policies and messages." : settings.notes.delivery}>
         <div className="grid max-w-4xl items-start gap-4 sm:grid-cols-2 xl:grid-cols-3">
           <Field id="alert-email" label="Email" error={errors.email}>
             <input
@@ -157,22 +163,27 @@ function NotificationsForm({
               onChange={(e) => edit(setEmail)(e.target.value)}
             />
           </Field>
-          <Field id="alert-phone" label="Phone for texts" error={errors.phone} hint={settings.notes.sms}>
-            <input
-              {...control("alert-phone", errors.phone)}
-              type="tel"
-              autoComplete="tel"
-              placeholder="+234 800 000 0000"
-              className={inputClass}
-              value={phone}
-              onChange={(e) => edit(setPhone)(e.target.value)}
-            />
-          </Field>
-          <Field id="alert-time-zone" label="Time zone" hint={settings.notes.schedule}>
-            <Select id="alert-time-zone" value={timeZone} onChange={(e) => edit(setTimeZone)(e.target.value)}>
-              {zones.map((tz) => <option key={tz.id} value={tz.id}>{tz.label}</option>)}
-            </Select>
-          </Field>
+          {texts && (
+            <Field id="alert-phone" label="Phone for texts" error={errors.phone} hint={settings.notes.sms}>
+              <input
+                {...control("alert-phone", errors.phone)}
+                type="tel"
+                autoComplete="tel"
+                placeholder="+234 800 000 0000"
+                className={inputClass}
+                value={phone}
+                onChange={(e) => edit(setPhone)(e.target.value)}
+              />
+            </Field>
+          )}
+          {/* Nothing reads it: alerts go out as things happen. Only the demo shows it. */}
+          {!LIVE && (
+            <Field id="alert-time-zone" label="Time zone" hint={settings.notes.schedule}>
+              <Select id="alert-time-zone" value={timeZone} onChange={(e) => edit(setTimeZone)(e.target.value)}>
+                {zones.map((tz) => <option key={tz.id} value={tz.id}>{tz.label}</option>)}
+              </Select>
+            </Field>
+          )}
         </div>
       </Group>
     </form>

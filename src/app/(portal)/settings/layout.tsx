@@ -1,9 +1,11 @@
 import { SectionTabs } from "@/components/shell/section-tabs";
+import { LIVE } from "@/lib/live";
 
 const tabs = [
   { href: "/settings", label: "Team", area: "ACCOUNT" as const },
   { href: "/settings/notifications", label: "Notifications" },
-  { href: "/settings/connections", label: "Connections", area: "ACCOUNT" as const, also: ["/settings/api-keys"] },
+  { href: "/settings/connections", label: "Connections", area: LIVE ? "LISTING" as const : "ACCOUNT" as const, // connected, it's the listings' calendars, which managers look after
+    also: ["/settings/api-keys"] },
   { href: "/settings/support", label: "Support and agreement" },
   { href: "/settings/close", label: "Pause or close", area: "ACCOUNT" as const },
 ];

@@ -1,22 +1,32 @@
 "use client";
 /* Handing a business to someone else, or closing it. */
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Btn, Field, Lines, Loading, Notice, Outcome, Page, RowLink } from "@/kit/kit";
-import { toast } from "@/kit/toast";
+import { Btn, Field, FormAlert, Lines, Loading, Notice, Outcome, Page, RowLink } from "@/kit/kit";
 import { bookingHref } from "@/components/bookings/status";
 import { addDays, day } from "@/features/selling/lib";
 import { useAcrossBookings, useAcrossPayouts } from "@/lib/api/across";
+import { useTransferActions } from "@/lib/api/businesses";
 import { useMe } from "@/lib/api/me";
 import { formatMoney } from "@/lib/format";
+import { LIVE } from "@/lib/live";
+import { tap, useSaving } from "@/lib/saving";
 import { useOpenBusiness } from "./all";
-import { dropBusiness, isOpen, SAMPLES, setMoving, type Business } from "./businesses";
+import { dropBusiness, isApplication, isOpen, SAMPLES, setMoving, type Business } from "./businesses";
 import { countryOf, typeOf } from "./data";
 import { OwnerOnly, WithBusiness } from "./owner-only";
 import { Photo, Tick } from "./parts";
 
 /* ---------- Transfer ---------- */
-export function Transfer() {
+export const Transfer = LIVE ? RealTransfer : PracticeTransfer;
+function RealTransfer() {
+  const params = useSearchParams(), token = params.get("token"), router = useRouter();
+  // The email's link belongs to somebody who may have no account, so it has a page of its own outside the portal.
+  useEffect(() => { if (token) router.replace(`/join/transfer?token=${encodeURIComponent(token)}`); }, [token, router]);
+  if (token) return <Loading>Opening your offer…</Loading>;
+  return <OwnerOnly to="hand a business on" of={params.get("id")}><WithBusiness>{(b) => (isApplication(b) ? <Outcome mood="lost" title="It isn't on BRDRS yet" actions={<Btn to={`/status?business=${b.id}`}>See where it is</Btn>}>You can hand {b.name} over once it&apos;s approved.</Outcome> : b.moving ? <Waiting b={b} to={b.moving} /> : <Hand b={b} />)}</WithBusiness></OwnerOnly>;
+}
+function PracticeTransfer() {
   const show = useSearchParams().get("show");
   if (show === "offered") return <Offered b={SAMPLES[1]} />;
   if (show === "accepted") return <Outcome mood="happy" title="It's theirs now" actions={<Btn to="/businesses">See your businesses</Btn>}>{SAMPLES[1].name} belongs to Kojo Mensah. You&apos;ll still be paid for every guest who came before today.</Outcome>;
@@ -25,9 +35,9 @@ export function Transfer() {
 }
 
 function Hand({ b }: { b: Business }) {
-  const [name, setName] = useState(""), [email, setEmail] = useState(""), [sure, setSure] = useState(false), [tried, setTried] = useState(false);
+  const [name, setName] = useState(""), [email, setEmail] = useState(""), [sure, setSure] = useState(false), [tried, setTried] = useState(false), { ask } = useTransferActions(b.id), { busy, error, run } = useSaving();
   const bad = { name: name.trim() ? undefined : "Add their name.", email: /^\S+@\S+\.\S+$/.test(email.trim()) ? undefined : "Add the email they use, or will use, on BRDRS.", sure: sure ? undefined : "Tick the box to carry on." };
-  const send = (e: FormEvent) => { e.preventDefault(); setTried(true); if (Object.values(bad).some(Boolean)) return; setMoving(b.id, { name: name.trim(), email: email.trim() }); toast("Transfer sent"); scrollTo(0, 0); };
+  const send = async (e: FormEvent) => { e.preventDefault(); setTried(true); const to = { name: name.trim(), email: email.trim() }; if (!Object.values(bad).some(Boolean) && (await run(async () => (LIVE ? ask(to) : setMoving(b.id, to)), "Transfer sent"))) scrollTo(0, 0); };
   return (
     <Page back={{ to: `/businesses/manage?id=${b.id}`, label: b.name }} title={`Who's taking over ${b.name}?`} intro="They'll get an email asking them to accept. Until they do, nothing changes and you can cancel.">
       <form className="grid max-w-4xl gap-11" onSubmit={send} noValidate>
@@ -35,14 +45,18 @@ function Hand({ b }: { b: Business }) {
         {/* TODO(copy): confirm with BRDRS exactly what moves, and whether the new owner is reviewed first. */}
         <div className="j-deal"><section><h2>Goes with it</h2><ul><li>The page, photos and reviews.</li><li>Every booking still to come.</li><li>Messages with those guests.</li></ul></section><section><h2>Stays with you</h2><ul><li>Money for guests who&apos;ve already been.</li><li>Your past statements.</li><li>Your ID and your bank details. They add their own.</li></ul></section></div>
         <Tick id="hand-over" on={sure} onChange={setSure} error={tried ? bad.sure : undefined}>I own {b.name}, and I want to hand it over. Once they accept, I can&apos;t take it back.</Tick>
-        <div className="k-acts"><Btn type="submit">Ask them to accept</Btn><Btn kind="soft" to={`/businesses/manage?id=${b.id}`}>Not now</Btn></div>
+        <FormAlert message={error} />
+        <div className="k-acts"><Btn type="submit" busy={busy}>Ask them to accept</Btn><Btn kind="soft" to={`/businesses/manage?id=${b.id}`}>Not now</Btn></div>
       </form>
     </Page>
   );
 }
-const Waiting = ({ b, to }: { b: Business; to: { name: string; email: string } }) => {
-  const cancel = () => { setMoving(b.id, undefined); toast("Transfer cancelled"); };
-  return <Outcome mood="waiting" title={`Waiting for ${to.name.split(" ")[0]}`} actions={<><Btn onClick={() => toast(`Sent again to ${to.email}`)}>Send it again</Btn><Btn kind="soft" onClick={cancel}>Cancel the transfer</Btn></>} below={<Lines rows={[{ label: "Business", value: b.name }, { label: "New owner", value: to.name }, { label: "Asked at", value: to.email }]} />}>We&apos;ve emailed {to.email}. {b.name} stays yours, and stays open, until they accept.</Outcome>;
+const Waiting = ({ b, to }: { b: Business; to: NonNullable<Business["moving"]> }) => {
+  const actions = useTransferActions(b.id), [busy, setBusy] = useState(false);
+  const act = async (action: () => Promise<unknown>, said: string) => { setBusy(true); await tap(action, said); setBusy(false); };
+  const again = () => act(async () => { if (LIVE) await actions.again(to.id!); }, `Sent again to ${to.email}`);
+  const cancel = () => act(async () => { if (LIVE) await actions.cancel(to.id!); else setMoving(b.id, undefined); }, "Transfer cancelled");
+  return <Outcome mood="waiting" title={`Waiting for ${to.name.split(" ")[0]}`} actions={<><Btn busy={busy} onClick={() => void again()}>Send it again</Btn><Btn kind="soft" disabled={busy} onClick={() => void cancel()}>Cancel the transfer</Btn></>} below={<Lines rows={[{ label: "Business", value: b.name }, { label: "New owner", value: to.name }, { label: "Asked at", value: to.email }]} />}>We&apos;ve emailed {to.email}. {b.name} stays yours, and stays open, until they accept.</Outcome>;
 };
 
 /** What the new owner sees when they open the email. */
@@ -59,7 +73,13 @@ function Offered({ b }: { b: Business }) {
 }
 
 /* ---------- Remove ---------- */
-export function Remove() {
+/** The demo's. For real a business is paused or closed from its own settings. */
+export const Remove = LIVE ? RealRemove : PracticeRemove;
+function RealRemove() {
+  const open = useOpenBusiness();
+  return <OwnerOnly to="remove a business" of={useSearchParams().get("id")}><WithBusiness>{(b) => <Outcome mood="asleep" title={`Close ${b.name}?`} actions={isApplication(b) ? <Btn to={`/status?business=${b.id}`}>See where it is</Btn> : <><Btn onClick={() => open(b.id, "/settings/close")}>Pause or close it</Btn><Btn kind="soft" to={`/businesses/manage?id=${b.id}`}>Keep it</Btn></>}>{isApplication(b) ? "It isn't on BRDRS yet. You can withdraw the application instead." : "You can pause it for a while, or close it for good. Your other businesses stay as they are."}</Outcome>}</WithBusiness></OwnerOnly>;
+}
+function PracticeRemove() {
   // Kept here because the business has gone from the list by the time this shows.
   const params = useSearchParams(), show = params.get("show"), [closed, setClosed] = useState<{ id: string; name: string } | null>(null);
   const gone = closed && closed.id === params.get("id") ? closed.name : "";

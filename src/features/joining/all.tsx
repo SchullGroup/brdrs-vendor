@@ -6,17 +6,20 @@ import { Download, Plus } from "lucide-react";
 import { BarList, LineChart } from "@/kit/charts";
 import { Btn, Empty, Lines, Loading, NavTabs, Notice, Page, Pills, RowLink, Select, Sheet, Status, Table, Tile } from "@/kit/kit";
 import { toast } from "@/kit/toast";
-import { useAcrossBookings, useAcrossPayouts, useAcrossReports, type AcrossBooking } from "@/lib/api/across";
+import { useAcrossBookings, useAcrossEarnings, useAcrossPayouts, type AcrossBooking } from "@/lib/api/across";
+import { useBusinessRows, usePastBusinesses, usePastStatements, type PastBusiness } from "@/lib/api/businesses";
 import { useCan, useMe } from "@/lib/api/me";
 import { useDownloadBookings, type Currency, type PayoutList } from "@/lib/api/payments";
 import { setWorkspace } from "@/lib/api/workspace";
 import { bookingHref } from "@/components/bookings/status";
+import { downloadCsv } from "@/lib/csv";
 import { formatMoney } from "@/lib/format";
-import { addDays, day, month, plural } from "@/features/selling/lib";
+import { LIVE } from "@/lib/live";
+import { addDays, day, longDay, month, plural } from "@/features/selling/lib";
 import { lengthOf, wantOf } from "@/features/selling/bookings/words";
-import { Banner } from "./banner";
-import { findBusiness, isOpen, LOOK, useBusinesses, type Business } from "./businesses";
-import { countryOf } from "./data";
+import { Ready } from "@/features/selling/ui";
+import { Banner, hasNews } from "./banner";
+import { findBusiness, isApplication, isOpen, lookOf, ownsOne, placeOf, useBusinesses, type Business } from "./businesses";
 import "./join.css";
 
 const VIEWS = [["", "Today"], ["bookings", "Bookings"], ["earnings", "Earnings"], ["payouts", "Payouts"], ["statements", "Statements"]] as const;
@@ -33,21 +36,23 @@ export function useOpenBusiness() {
 
 export function AllBusinesses() {
   const params = useSearchParams(), view = params.get("view") ?? "", saved = useBusinesses(), list = params.get("show") === "one" ? saved.slice(0, 1) : saved;
-  const can = useCan()("PAYMENTS"), { memberships, staff } = useMe(), money = MONEY.includes(view);
+  const rows = useBusinessRows(), here = useCan()("PAYMENTS"), { memberships, staff } = useMe(), money = MONEY.includes(view);
+  // Somebody can own one business and be on the front desk of another.
+  const can = LIVE ? list.some((b) => !isApplication(b) && b.role !== "FRONT_DESK") : here, owner = LIVE ? ownsOne(list) : staff.role === "OWNER";
   // Money and people are for those whose role can see them.
   const tabs = VIEWS.filter(([id]) => can || !MONEY.includes(id)).map(([id, name]) => ({ to: at(id), name }));
   // Only the businesses that are open have bookings and money to show.
-  const ids = list.filter((b) => isOpen(b.standing) && memberships.some((m) => m.vendorId === b.id)).map((b) => b.id), parts = { list, ids };
+  const ids = list.filter((b) => (LIVE ? !isApplication(b) : isOpen(b.standing) && memberships.some((m) => m.vendorId === b.id))).map((b) => b.id), parts = { list, ids };
   // On a phone the last tabs sit off the edge, so bring the open one into view.
   useEffect(() => {
     const open = document.querySelector<HTMLElement>('[aria-label="Across all businesses"] [aria-current]');
     if (open?.parentElement) open.parentElement.scrollLeft = open.offsetLeft - 16;
   }, [view]);
   return (
-    <Page title="Your businesses" intro={list.length > 1 ? "Everything you run on BRDRS, side by side. Each business keeps its own payouts, documents and statements." : "Add another whenever you're ready. Each one keeps its own payouts, documents and statements."} actions={staff.role === "OWNER" && <><Btn kind="soft" to="/businesses/team">People</Btn><Btn to="/businesses/new"><Plus aria-hidden />Add a business</Btn></>}>
+    <Page title="Your businesses" intro={!owner && list.length > 0 ? "The ones you help to run." : list.length > 1 ? "Everything you run on BRDRS, side by side. Each business keeps its own payouts, documents and statements." : "Add another whenever you're ready. Each one keeps its own payouts, documents and statements."} actions={owner && <><Btn kind="soft" to="/businesses/team">People</Btn><Btn to="/businesses/new"><Plus aria-hidden />Add a business</Btn></>}>
       {list.length > 1 && <NavTabs label="Across all businesses" items={tabs} path={at(view)} />}
-      {money && !can ? <Empty mood="lost" title="You can’t see the money" actions={<Btn to="/businesses">Back to today</Btn>}>Ask the owner if you need to.</Empty>
-        : view === "bookings" ? <Bookings {...parts} /> : view === "earnings" ? <Earnings {...parts} /> : view === "payouts" ? <Payouts {...parts} /> : view === "statements" ? <Statements {...parts} /> : <Today {...parts} />}
+      <Ready what="your businesses" query={rows}>{money && !can ? <Empty mood="lost" title="You can’t see the money" actions={<Btn to="/businesses">Back to today</Btn>}>Ask the owner if you need to.</Empty>
+        : view === "bookings" ? <Bookings {...parts} /> : view === "earnings" ? <Earnings {...parts} /> : view === "payouts" ? <Payouts {...parts} /> : view === "statements" ? <Statements {...parts} /> : <Today {...parts} />}</Ready>
     </Page>
   );
 }
@@ -57,27 +62,28 @@ type Asked = { isPending: boolean; isError: boolean; refetch: () => void };
 const Waiting = ({ of, what }: { of: Asked; what: string }) => of.isPending ? <Loading>Asking each business…</Loading> : of.isError ? <Notice tone="bad" title={`We couldn’t load all of ${what}`} actions={<Btn small kind="white" onClick={of.refetch}>Try again</Btn>}>Some of it may be missing below.</Notice> : null;
 
 const stateOf = (b: AcrossBooking, today: string) => (b.status === "REQUESTED" ? (b.offeredAnotherTime ? { name: "You offered another time", tone: "plain" as const } : { name: "Asked to come", tone: "warn" as const }) : b.date === today ? { name: "Arriving today", tone: "good" as const } : { name: "Confirmed", tone: "plain" as const });
-const booked = (b: AcrossBooking) => (b.detail ? `${wantOf(b.detail).replace(/^an? |^the /, "").replace(/^./, (c) => c.toUpperCase())}${b.stay ? `, ${lengthOf(b)}` : ""}` : b.stay ? lengthOf(b) : plural(b.partySize, "guest"));
-const paid = (b: AcrossBooking) => (b.detail ? formatMoney(b.detail.totalAmount, b.detail.currency) : "…");
+const booked = (b: AcrossBooking) => { const what = b.detail ?? (LIVE && b.stay ? { ...b, items: [] } : null); return what ? `${wantOf(what).replace(/^an? |^the /, "").replace(/^./, (c) => c.toUpperCase())}${b.stay ? `, ${lengthOf(b)}` : ""}` : b.stay ? lengthOf(b) : plural(b.partySize, "guest"); };
+const paid = (b: AcrossBooking) => { const { totalAmount: total, currency } = b.detail ?? b; return total === undefined ? "…" : formatMoney(total, currency); };
 
 function Today({ list, ids }: Props) {
   const { today } = useMe(), across = useAcrossBookings(ids, today, addDays(today, 90));
   const arriving = across.bookings.filter((b) => b.status === "CONFIRMED" && b.date === today), asks = across.bookings.filter((b) => b.status === "REQUESTED" && !b.offeredAnotherTime);
   const [open, setOpen] = useState<AcrossBooking | null>(null);
   const line = (b: Business) => {
-    if (!ids.includes(b.id)) return `${b.city}, ${countryOf(b.country).name}`;
+    if (!ids.includes(b.id)) return placeOf(b);
     const a = arriving.filter((x) => x.vendorId === b.id).length, r = asks.filter((x) => x.vendorId === b.id).length;
-    return across.isPending ? b.city : [a && `${a} arriving today`, r && `${r} waiting for your answer`].filter(Boolean).join(", ") || `Quiet today in ${b.city}`;
+    return across.isPending || across.isError ? b.city : [a && `${a} arriving today`, r && `${r} waiting for your answer`].filter(Boolean).join(", ") || (b.city ? `Quiet today in ${b.city}` : "Quiet today");
   };
   const row = (b: AcrossBooking) => <RowLink key={b.id} onClick={() => setOpen(b)} title={b.guestName} note={<>{booked(b)}, <Name b={findBusiness(list, b.vendorId)} /></>} end={b.status === "REQUESTED" ? <span className="k-soft">{day(b.date)}</span> : undefined} />;
   return (
     <>
-      {list.filter((b) => !["live", "approved"].includes(b.standing)).map((b) => <Banner key={b.id} name={b.name} standing={b.standing} id={b.id} />)}
-      <div className="j-homes" data-n={list.length}>{list.map((b) => <Tile key={b.id} to={`/businesses/manage?id=${b.id}`} img={b.img} title={b.name} note={line(b)} status={<Status tone={LOOK[b.standing].tone}>{LOOK[b.standing].label}</Status>} />)}</div>
+      {list.filter((b) => !["live", "approved"].includes(b.standing) && hasNews(b)).map((b) => <Banner key={b.id} name={b.name} standing={b.standing} id={b.id} owner={!LIVE || b.role === "OWNER"} />)}
+      <div className="j-homes" data-n={list.length}>{list.map((b) => <Tile key={b.id} to={isApplication(b) ? `/status?business=${b.id}` : `/businesses/manage?id=${b.id}`} img={b.img} title={b.name} note={line(b)} status={<Status tone={lookOf(b).tone}>{lookOf(b).label}</Status>} />)}</div>
       {ids.length > 1 && <><Waiting of={across} what="your bookings" />{!across.isPending && <div className="grid gap-x-16 gap-y-10 lg:grid-cols-2">
         <section><h2 className="k-h2 mb-1">Waiting for your answer</h2><div className="j-links">{asks.length ? asks.map(row) : <p className="k-soft py-4">Nothing waiting. Nice.</p>}</div></section>
         <section><h2 className="k-h2 mb-1">Arriving today</h2><div className="j-links">{arriving.length ? arriving.map(row) : <p className="k-soft py-4">Nobody arrives today.</p>}</div></section>
       </div>}</>}
+      {list.length < 2 && <Past />}
       <BookingSheet booking={open} list={list} onClose={() => setOpen(null)} />
     </>
   );
@@ -117,9 +123,9 @@ function monthsTo(today: string, many: number) {
 
 /** Currencies are never added together: a total in two currencies would be a guess. */
 function Earnings({ list, ids }: Props) {
-  const { today } = useMe(), months = monthsTo(today, 6), reports = useAcrossReports(ids, months), last = months.length - 1;
+  const { today } = useMe(), months = monthsTo(today, 6), reports = useAcrossEarnings(ids, months), last = months.length - 1;
   // The same "yours" as each business's own statement: after fees, refunds and anything on hold.
-  const lines = reports.each.flatMap((r) => [...new Set(r.months.flatMap((m) => (m?.currencies ?? []).filter((c) => c.transactions.length).map((c) => c.currency)))].map((currency) => ({ id: r.vendorId, name: findBusiness(list, r.vendorId)?.name ?? "", currency, values: r.months.map((m) => m?.currencies.find((c) => c.currency === currency)?.summary.availableNet ?? 0) })));
+  const lines = reports.each.flatMap((r) => [...new Set(r.months.flatMap((m) => (m ?? []).map((c) => c.currency)))].map((currency) => ({ id: r.vendorId, name: findBusiness(list, r.vendorId)?.name ?? "", currency, values: r.months.map((m) => m?.find((c) => c.currency === currency)?.yours ?? 0) })));
   const codes = [...new Set(lines.map((l) => l.currency))], [picked, setCode] = useState<Currency | null>(null), code = picked && codes.includes(picked) ? picked : codes[0];
   const mine = lines.filter((l) => l.currency === code), total = (i: number) => mine.reduce((n, l) => n + l.values[i], 0), short = (iso: string) => month(iso).slice(0, 3), name = (i: number) => month(months[i].from).split(" ")[0];
   const brief = (n: number) => formatMoney(n >= 1e6 ? Math.round(n / 1e5) / 10 : n >= 1e4 ? Math.round(n / 1e3) : n, code) + (n >= 1e6 ? "m" : n >= 1e4 ? "k" : "");
@@ -160,18 +166,39 @@ function Payouts({ list, ids }: Props) {
 /** Each business gets its own statement, because each one files its own tax. */
 function Statements({ list, ids }: Props) {
   const { today } = useMe(), months = monthsTo(today, 4).slice(0, -1).reverse(), [from, setFrom] = useState(months[0].from), period = months.find((m) => m.from === from) ?? months[0];
-  const reports = useAcrossReports(ids, [period]), download = useDownloadBookings();
+  const reports = useAcrossEarnings(ids, [period]), download = useDownloadBookings();
   const get = (b: Business, currency: Currency) => download.mutate({ fileName: `${b.name.toLowerCase().replaceAll(" ", "-")}-${from.slice(0, 7)}-${currency}.csv`, ...period, currency, vendorId: b.id }, { onSuccess: () => toast(`${b.name} statement downloaded`), onError: () => toast("We couldn’t download that. Try again.") });
   return (
     <div className="grid gap-8">
       <div className="max-w-xs"><Select label="Month" value={from} onChange={(e) => setFrom(e.target.value)}>{months.map((m) => <option key={m.from} value={m.from}>{month(m.from)}</option>)}</Select></div>
       <Waiting of={reports} what="your statements" />
       {!reports.isPending && <div className="j-links max-w-4xl">{list.flatMap((b) => {
-        const taken = reports.each.find((r) => r.vendorId === b.id)?.months[0]?.currencies.filter((c) => c.transactions.length) ?? [];
-        return taken.length ? taken.map((c) => <RowLink key={b.id + c.currency} img={b.img} title={b.name} note={`${formatMoney(c.summary.availableNet, c.currency)} yours in ${month(from)}`} end={<Btn kind="soft" small onClick={() => get(b, c.currency)}><Download aria-hidden />Download<span className="sr-only"> {b.name}</span></Btn>} />)
+        const taken = reports.each.find((r) => r.vendorId === b.id)?.months[0] ?? [];
+        return taken.length ? taken.map((c) => <RowLink key={b.id + c.currency} img={b.img} title={b.name} note={`${formatMoney(c.yours, c.currency)} yours in ${month(from)}`} end={<Btn kind="soft" small onClick={() => get(b, c.currency)}><Download aria-hidden />Download<span className="sr-only"> {b.name}</span></Btn>} />)
           : [<RowLink key={b.id} img={b.img} title={b.name} note={ids.includes(b.id) ? `Nothing taken in ${month(from)}.` : "Its first statement comes after its first month live."} />];
       })}</div>}
       <p className="k-soft max-w-[60ch] text-[15px] leading-relaxed">Statements are kept separate for each business, so you can hand each one to the right accountant.</p>
+      <Past />
     </div>
   );
+}
+
+/** One they closed or handed over. Its statements stay with whoever ran it. */
+export function Past() {
+  const { data = [], isError, refetch } = usePastBusinesses(), [open, setOpen] = useState<PastBusiness | null>(null);
+  if (isError) return <Notice tone="bad" title="We couldn’t load the businesses you used to run" actions={<Btn small kind="white" onClick={() => void refetch()}>Try again</Btn>} />;
+  return data.length > 0 && (
+    <section className="max-w-4xl"><h2 className="k-h2 mb-1">Businesses you used to run</h2>
+      <div className="j-links">{data.map((b) => <RowLink key={b.id + b.on} onClick={() => setOpen(b)} title={b.name} note={`${b.how === "closed" ? "Closed" : "Handed over"} on ${longDay(b.on.slice(0, 10))}`} end={<span className="k-link">Statements</span>} />)}</div>
+      <Sheet side open={Boolean(open)} onClose={() => setOpen(null)} title={open?.name ?? ""}>{open && <PastStatements b={open} />}</Sheet>
+    </section>
+  );
+}
+function PastStatements({ b }: { b: PastBusiness }) {
+  const query = usePastStatements(b.id), rows = query.data?.statements;
+  const get = () => downloadCsv(`${b.name.toLowerCase().replaceAll(" ", "-")}-statements.csv`, ["Month", "Currency", "Bookings", "Guests paid", "BRDRS fee", "Refunded", "On hold for a dispute", "Yours"], (rows ?? []).map((s) => [s.month, s.currency, s.bookings, s.guestsPaid, -s.fee, -s.refunded, -s.held, s.yours]));
+  // No `Ready`: that needs an open business, and somebody who left may not have one.
+  if (query.isError) return <Notice tone="bad" title="We couldn’t load its statements" actions={<Btn small kind="white" onClick={() => void query.refetch()}>Try again</Btn>} />;
+  if (!rows) return <Loading>Loading its statements…</Loading>;
+  return rows.length ? <div className="grid gap-6"><Lines rows={rows.map((s) => ({ label: month(`${s.month}-01`), value: `${formatMoney(s.yours, s.currency)} yours, ${plural(s.bookings, "booking")}` }))} /><div><Btn kind="soft" onClick={get}><Download aria-hidden />Download them all</Btn></div></div> : <p className="k-soft leading-relaxed">It took no money through BRDRS while you ran it.</p>;
 }

@@ -1,8 +1,9 @@
 "use client";
 import { useSearchParams } from "next/navigation";
 
-/** "Today" for the sample content, so every page tells the same story. TODO(backend): use useMe().today. */
-export const TODAY = "2026-12-28";
+/** Today where the business is, from /vendor/me. The demo stays on one day, so every page tells the same story. */
+export let TODAY = "2026-12-28";
+export const setToday = (iso: string) => { TODAY = iso; };
 
 const at = (iso: string) => new Date(`${iso.slice(0, 10)}T12:00:00Z`);
 const say = (iso: string, options: Intl.DateTimeFormatOptions) => at(iso).toLocaleDateString("en-GB", { timeZone: "UTC", ...options }).replace(",", "");

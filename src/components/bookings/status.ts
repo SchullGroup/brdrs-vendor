@@ -32,7 +32,8 @@ export const paymentTone: Record<PaymentStatus, Tone> = {
   VOIDED: "plain",
 };
 
-export const guests = (n: number) => `${n} ${n === 1 ? "guest" : "guests"}`;
+// (2, "passengers") → "2 passengers". `group` is the business's own word for them.
+export const guests = (n: number, group = "guests") => `${n} ${n === 1 ? group.slice(0, -1) : group}`;
 export const nights = (n: number) => `${n} ${n === 1 ? "night" : "nights"}`;
 
 // A stay's rooms: "Deluxe king", "2 × Deluxe king", or "2 rooms" once the room type is gone.

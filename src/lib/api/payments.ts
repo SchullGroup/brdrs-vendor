@@ -1,7 +1,9 @@
 "use client";
 
+import { useState } from "react";
 import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { downloadCsv, saveFile } from "@/lib/csv";
+import { LIVE } from "@/lib/live";
 import type { Pagination, PaymentStatus } from "./bookings";
 import { api } from "./client";
 import { signedLinkRefresh, type FileLink, type NewFile } from "./files";
@@ -9,8 +11,24 @@ import { signedLinkRefresh, type FileLink, type NewFile } from "./files";
 // Shapes from BRDRS-BACKEND vendorPaymentService. Dates are "YYYY-MM-DD" in the vendor's time
 // zone, date-times are ISO, money is a plain number in `currency`.
 
-export type Currency = "NGN" | "USD" | "GBP" | "EUR";
-export const currencies: Currency[] = ["NGN", "USD", "GBP", "EUR"];
+export const currencyName = {
+  NGN: "Nigerian naira",
+  USD: "US dollars",
+  GBP: "British pounds",
+  EUR: "Euros",
+  CAD: "Canadian dollars",
+  GHS: "Ghanaian cedis",
+  KES: "Kenyan shillings",
+  RWF: "Rwandan francs",
+  ZAR: "South African rand",
+  XOF: "West African CFA francs",
+  TTD: "Trinidad and Tobago dollars",
+  JMD: "Jamaican dollars",
+  BBD: "Barbadian dollars",
+  XCD: "East Caribbean dollars",
+};
+export type Currency = keyof typeof currencyName;
+const demoCurrencies: Currency[] = ["NGN", "USD", "GBP", "EUR"];
 
 export type Transaction = {
   id: string;
@@ -113,6 +131,9 @@ export function useReceipt() {
   });
 }
 
+/** Why a payout came back, in words for the business. */
+export type PayoutCameBack = { why: "NAME" | "CLOSED" | "NUMBER" | "OTHER"; says: string };
+
 export type PayoutSummary = {
   id: string;
   reference: string; // "PO-1009"
@@ -124,6 +145,7 @@ export type PayoutSummary = {
   expectedAt: string | null;
   completedAt: string | null; // date-time
   destination: string | null; // "Access Bank · Sahara Kitchen Ltd · ending 8821 · NGN"
+  held?: boolean; // BRDRS has stopped it for now
 };
 
 export type PayoutList = {
@@ -138,7 +160,9 @@ export type PayoutList = {
     netAmount: number;
     currency: Currency;
     status: PayoutStatus;
-    sentAgainIn?: string | null; // TODO(backend): the payout a failed one was added to, once the account was fixed
+    sentAgainIn?: string | null; // the payout a failed one was added to, once the account was fixed
+    held?: boolean;
+    cameBack?: PayoutCameBack | null;
   }[];
   pagination: Pagination;
 };
@@ -163,14 +187,18 @@ export type PayoutDetail = {
     completedAt: string | null; // date-time
   };
   transactions: Transaction[];
+  held?: boolean;
+  cameBack?: PayoutCameBack | null;
+  takenOff?: { bookingReference: string | null; guestName: string | null; amount: number }[]; // refunds on bookings paid out earlier
   feeNote: string;
 };
 
-export function usePayouts(page: number, limit: number, enabled = true) {
+// One currency at a time: the one the business is settled in when left out.
+export function usePayouts(page: number, limit: number, enabled = true, currency?: Currency) {
   return useQuery({
     enabled,
-    queryKey: ["payments", "payouts", page, limit],
-    queryFn: () => api.get<PayoutList>("/vendor/payments/payouts", { query: { page, limit } }),
+    queryKey: ["payments", "payouts", page, limit, currency],
+    queryFn: () => api.get<PayoutList>("/vendor/payments/payouts", { query: { page, limit, currency } }),
     placeholderData: keepPreviousData,
   });
 }
@@ -190,8 +218,7 @@ export function useDownloadStatement() {
   });
 }
 
-// TODO(backend): GET /vendor/payments/earnings doesn't exist yet. Only the practice server answers it. It needs every
-// captured booking with the day its money is released, which transactions and payouts don't give.
+// Every booking that has been paid for, and where its money is (BRDRS-BACKEND vendorMoney).
 export type EarningState = "HELD" | "SCHEDULED" | "PAID" | "FAILED" | "DISPUTED";
 export type Earning = {
   bookingId: string;
@@ -204,16 +231,91 @@ export type Earning = {
   refunded: number;
   net: number;
   state: EarningState;
-  releaseDate: string | null; // null while a dispute is open
+  releaseDate: string | null; // null while a dispute is open or payouts are on hold
   payoutReference: string | null;
 };
 export type Earnings = { currency: Currency; feeNote: string; earnings: Earning[] };
+type EarningsPage = Earnings & { currencies: Currency[]; pagination: Pagination };
 
 export function useEarnings(enabled = true) {
   return useQuery({
     enabled,
     queryKey: ["payments", "earnings"],
     queryFn: () => api.get<Earnings>("/vendor/payments/earnings"),
+  });
+}
+
+/** Without `from` the backend leaves out bookings from more than 30 days ago, even ones that are still to be paid. */
+export function useEarningsPage(params: { currency?: Currency; state?: EarningState; search?: string; page: number; limit: number }, enabled = true) {
+  return useQuery({
+    enabled: LIVE && enabled && !!params.currency,
+    queryKey: ["payments", "earnings", params],
+    queryFn: () => api.get<EarningsPage>("/vendor/payments/earnings", { query: { ...params, from: "2020-01-01" } }),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export type MoneySums = { bookings: number; guestsPaid: number; refunded: number; fee: number; held: number; yours: number };
+export type EarningsSummary = {
+  currencies: {
+    currency: Currency;
+    total: MoneySums;
+    periods: (MoneySums & { key: string })[]; // "2026-12", or the week's Monday
+    listings: (MoneySums & { key: string; title: string })[];
+    // Where the money is now, whatever the dates asked for.
+    held: number;
+    scheduled: number;
+    disputed: number;
+    failed: number;
+    takenOff: number; // refunds given after a payout, already taken off `coming`
+    coming: { on: string; amount: number; state: "HELD" | "SCHEDULED"; bookings: number }[];
+  }[];
+  feeNote: string;
+};
+
+/** Up to a year of it, by the day guests paid. */
+export function useEarningsSummary(params: { from: string; to: string; by: "week" | "month" }, enabled = true) {
+  return useQuery({
+    enabled: LIVE && enabled,
+    queryKey: ["payments", "earnings-summary", params],
+    queryFn: () => api.get<EarningsSummary>("/vendor/payments/earnings/summary", { query: params }),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export type MonthStatement = MoneySums & { month: string; currency: Currency; ready: boolean };
+
+export function useStatements(months: number) {
+  return useQuery({
+    enabled: LIVE,
+    queryKey: ["payments", "statements", months],
+    queryFn: () => api.get<{ statements: MonthStatement[]; feeNote: string }>("/vendor/payments/statements", { query: { months } }),
+  });
+}
+
+/** BRDRS's invoice for its commission in one month. */
+export type Invoice = {
+  number: string;
+  month: string;
+  final: boolean; // false while the month is still going
+  currency: Currency;
+  to: { name: string; taxNumber: string | null; email: string };
+  lines: { what: string; amount: number }[];
+  total: number;
+  note: string;
+};
+
+export function useInvoice(month: string, currency: Currency) {
+  return useQuery({
+    queryKey: ["payments", "invoice", month, currency],
+    queryFn: () => api.get<Invoice>(`/vendor/payments/invoices/${month}/${currency}`),
+  });
+}
+
+export function useDownloadInvoice() {
+  return useMutation({
+    mutationFn: async ({ number, month, currency }: Invoice) =>
+      saveFile(`${number}.csv`, await api.text(`/vendor/payments/invoices/${month}/${currency}/csv`), "text/csv"),
   });
 }
 
@@ -231,11 +333,14 @@ export type PayoutAccount = {
   accountHolder: string;
   accountNumberMasked: string | null; // "••••8821"
   mobileProvider: string | null;
-  walletPhone: string | null; // "+2348123456789"
+  walletPhone: string | null; // "••••6789"; the demo keeps the whole number
   isVerified: boolean; // set by BRDRS; any change to the account resets it
   verifiedAt: string | null;
+  usableFrom?: string | null; // date-time: details changed not long ago aren't paid into before this
   label: string;
 };
+
+export type PayoutHold = { id: string; currency: Currency | null; byStaff: boolean; reason: string; createdAt: string }; // no currency: all of them
 
 export type ScheduleInput = {
   schedule: PayoutSchedule;
@@ -246,13 +351,15 @@ export type ScheduleInput = {
 export type PayoutSettings = {
   schedule: ScheduleInput & { nextScheduledPayout: string };
   accounts: PayoutAccount[]; // one per currency: a bank account or a mobile-money wallet
+  holds?: PayoutHold[]; // the ones still on
   currencyAccounts: { currency: Currency; linked: boolean; label: string | null }[]; // NGN, USD and any linked
   note: string;
 };
 
-export type PayoutAccountInput =
+export type PayoutAccountInput = (
   | { method: "BANK"; bankName: string; bankCode?: string; accountHolder: string; accountNumber: string }
-  | { method: "MOBILE_MONEY"; mobileProvider: string; walletPhone: string; accountHolder: string };
+  | { method: "MOBILE_MONEY"; mobileProvider: string; walletPhone: string; accountHolder: string }
+) & { password?: string }; // the owner's own, asked for again. The demo doesn't.
 
 const settingsKey = ["payments", "payout-settings"];
 
@@ -267,6 +374,25 @@ export function usePayoutSettings() {
 export function useHomeCurrency(): Currency | undefined {
   const { data, isError } = usePayoutSettings();
   return data ? (data.accounts[0]?.currency ?? data.schedule.settlementCurrency) : isError ? "NGN" : undefined;
+}
+
+/** Which currency a page shows, and the others to pick from. Money in different currencies is never added together. */
+export function useCurrencyChoice() {
+  const [picked, pick] = useState<Currency>();
+  const home = useHomeCurrency();
+  const settings = usePayoutSettings().data;
+  const earned = useQuery({
+    enabled: LIVE,
+    queryKey: ["payments", "earned-in"],
+    queryFn: () => api.get<EarningsPage>("/vendor/payments/earnings", { query: { limit: 1 } }),
+    select: (d) => d.currencies,
+  });
+  if (!LIVE) return { currency: picked ?? home ?? ("NGN" as const), codes: demoCurrencies, pick };
+  const paid = earned.data ?? [];
+  const first = settings?.schedule.settlementCurrency ?? home; // what the owner asked to see first
+  const usual = first && earned.isFetched ? (paid.includes(first) ? first : (paid[0] ?? first)) : undefined;
+  const codes = [...new Set([...(usual ? [usual] : []), ...paid, ...(settings?.accounts.map((a) => a.currency) ?? [])])];
+  return { currency: picked ?? usual, codes, pick };
 }
 
 // The settlement currency is the currency Payouts lists.
@@ -303,6 +429,8 @@ export function useAccountName(bankCode: string, accountNumber: string) {
       ),
     enabled: !!bankCode && /^\d{10}$/.test(accountNumber),
     staleTime: Infinity,
+    gcTime: 0, // the number isn't kept once the form has gone
+    retry: false, // a bank that doesn't answer has already had half a minute
   });
 }
 
@@ -312,6 +440,7 @@ export function useSavePayoutAccount() {
   return useMutation({
     mutationFn: ({ currency, input }: { currency: Currency; input: PayoutAccountInput }) =>
       api.put<PayoutSettings>(`/vendor/payments/payout-accounts/${currency}`, input),
+    gcTime: 0, // nor the number, nor the password
     // A new account can also set a payout that came back moving again.
     onSuccess: (settings) => {
       queryClient.setQueryData(settingsKey, settings);
@@ -327,9 +456,21 @@ export function useSavePayoutAccount() {
 export function useUnlinkPayoutAccount() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (currency: Currency) => api.delete<PayoutSettings>(`/vendor/payments/payout-accounts/${currency}`),
+    mutationFn: ({ currency, password }: { currency: Currency; password?: string }) =>
+      api.delete<PayoutSettings>(`/vendor/payments/payout-accounts/${currency}`, { body: password === undefined ? undefined : { password } }),
+    gcTime: 0,
     onSuccess: (settings) => queryClient.setQueryData(settingsKey, settings),
   });
+}
+
+/** Stops payouts, in one currency or all of them, until the owner starts them again. */
+export function useHolds() {
+  const queryClient = useQueryClient();
+  const onSuccess = () => queryClient.invalidateQueries({ queryKey: ["payments"] });
+  return {
+    place: useMutation({ mutationFn: (input: { reason: string; currency?: Currency }) => api.post("/vendor/payments/holds", input), onSuccess }),
+    lift: useMutation({ mutationFn: (id: string) => api.delete(`/vendor/payments/holds/${id}`), onSuccess }),
+  };
 }
 
 // The first payout day from `today` (BRDRS-BACKEND vendorPaymentCore.nextPayoutDate), so the
@@ -375,11 +516,11 @@ export type CaseRow = {
   statusLabel: string; // "Refund requested"
   isOpen: boolean;
   respondBy: string | null; // date-time, disputes only
-  openedAt?: string; // TODO(backend): date-time
+  openedAt?: string; // date-time
 };
 
 type CaseBase = CaseRow & {
-  booking: { id: string; reference: string; date: string; what?: string }; // TODO(backend): what they booked
+  booking: { id: string; reference: string; date: string; what?: string };
   transaction: { id: string; reference: string; gross: number; refunded: number; status: PaymentStatus };
   customerNote: string | null;
   decidedAt: string | null;
@@ -413,6 +554,7 @@ export type CaseList = { cases: CaseRow[]; pagination: Pagination };
 export function useCases(
   params: {
     filter: "all" | "open" | "closed";
+    kind?: CaseKind; // both when left out. The demo always lists both.
     branchId?: string; // every branch the user can see when left out
     page: number;
     limit: number;
@@ -455,6 +597,8 @@ export function useCaseAction(id: string) {
         queryClient.invalidateQueries({ queryKey: ["overview"] }),
       ]);
     },
+    // Somebody else may have answered first, or the answer got through and the reply didn't.
+    onError: () => queryClient.invalidateQueries({ queryKey: ["payments", "case", id] }),
   });
 }
 
@@ -496,6 +640,7 @@ export type Report = {
       bookingReference: string;
       guestName: string;
       gross: number;
+      refunded?: number;
       fee: number;
       net: number;
       adjustment: string; // "None", "Refund requested", "Disputed net held", …

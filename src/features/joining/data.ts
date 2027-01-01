@@ -1,5 +1,5 @@
 /* What the joining flow asks for, and of whom. Lists and wording are samples.
-   TODO(backend): business types, countries and required documents should come from BRDRS settings. */
+   Business types, countries and papers are the same list as GET /vendor/joining: change both. */
 
 import salon from "../selling/media/gold-carnival.jpg";
 

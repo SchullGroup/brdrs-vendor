@@ -10,8 +10,9 @@ import { Btn, Card, Confirm, Empty, Lines, Notice, Page, Status, Table } from "@
 import { useAcceptBooking, type BookingDetail } from "@/lib/api/bookings";
 import { useMe } from "@/lib/api/me";
 import { formatLongDate, formatMoney } from "@/lib/format";
-import { AllocationEditor, CancelBooking, MarkOutcome } from "./booking-actions";
-import { BookingHead, contactName, LoadBooking, Payment, ProposalSummary } from "./booking-details";
+import { LIVE } from "@/lib/live";
+import { AllocationEditor, CancelBooking, closedBy, closedWhy, isSeated, MarkOutcome, refundWords, useAllowed } from "./booking-actions";
+import { Asked, BookingHead, contactName, LoadBooking, Payment, ProposalSummary } from "./booking-details";
 import { bookingHref, firstName, guests } from "./status";
 
 // The backend takes any area name; restaurants pick from the design's, everyone else types their own.
@@ -40,10 +41,10 @@ export function GroupBookingPage() {
 
 function GroupBookingView({ booking, group }: { booking: BookingDetail; group: NonNullable<BookingDetail["group"]> }) {
   const words = useBusinessWords();
-  const restaurant = useMe().vendor.type === "RESTAURANT";
+  const { vendor } = useMe(), restaurant = (booking.kind ?? vendor.type) === "RESTAURANT", seated = isSeated(booking);
   const accept = useAcceptBooking(booking.id);
   const { allocation } = group;
-  const { availability, allowedActions } = booking.decision;
+  const { availability } = booking.decision, allowedActions = useAllowed(booking);
 
   const [reservedSeats, setReservedSeats] = useState(() => String(allocation.reservedSeats));
   const [area, setArea] = useState(() => allocation.assignedArea ?? (restaurant ? diningAreas[0] : ""));
@@ -53,12 +54,13 @@ function GroupBookingView({ booking, group }: { booking: BookingDetail; group: N
   const [sure, setSure] = useState(false);
 
   const pending = allowedActions.includes("ACCEPT");
-  const decided = !pending && ["DECLINED", "CANCELLED"].includes(booking.status);
+  const decided = ["DECLINED", "CANCELLED"].includes(booking.status);
   const full = pending && !!availability && !availability.available;
   const organiser = firstName(contactName(booking));
   const areas = !area || diningAreas.includes(area) ? diningAreas : [area, ...diningAreas];
 
   function handleAccept() {
+    if (!seated) return accept.mutate({});
     const seats = Number(reservedSeats);
     if (!/^\d+$/.test(reservedSeats) || seats < booking.partySize || seats > 5000) {
       setSeatsError(`Enter between ${booking.partySize} and 5,000 seats.`);
@@ -73,12 +75,11 @@ function GroupBookingView({ booking, group }: { booking: BookingDetail; group: N
 
   const answer = decided ? (
     <div role="status">
-      <Notice title={booking.status === "CANCELLED" ? "This booking was cancelled" : "You declined this group"}>
-        We’ve told {organiser} by email and in the app. {booking.payment.status === "REFUNDED" ? "They get everything back." : "They weren’t charged."}
+      <Notice title={closedBy(booking, organiser, "group")}>
+        {LIVE && closedWhy(booking)}{booking.decision.cancelledBy !== "TRAVELLER" && `We’ve told ${organiser} by email and in the app. `}{LIVE ? refundWords(booking, organiser) : booking.payment.status === "REFUNDED" ? "They get everything back." : "They weren’t charged."}
       </Notice>
     </div>
-  ) : (
-    allowedActions.length > 0 && (
+  ) : allowedActions.length === 0 ? LIVE && <><Asked booking={booking} /><MarkOutcome booking={booking} /></> : (
       <Card title={pending ? `Can you take ${guests(booking.partySize)}?` : "Change this booking"}>
         {pending && availability && (
           <div className="mb-5">
@@ -86,6 +87,7 @@ function GroupBookingView({ booking, group }: { booking: BookingDetail; group: N
           </div>
         )}
         {booking.pendingReschedule && <ProposalSummary booking={booking} proposal={booking.pendingReschedule} />}
+        <Asked booking={booking} />
         <div className="grid gap-2.5">
           {pending && !full && <Btn wide busy={accept.isPending} onClick={handleAccept}>Accept group</Btn>}
           {allowedActions.includes("RESCHEDULE") && (
@@ -101,7 +103,6 @@ function GroupBookingView({ booking, group }: { booking: BookingDetail; group: N
         {pending && <p className="mt-5 text-[15px] leading-relaxed text-(--soft)">We tell {organiser} by email and in the app, and they tell the group.</p>}
         <MarkOutcome booking={booking} />
       </Card>
-    )
   );
 
   return (
@@ -139,7 +140,7 @@ function GroupBookingView({ booking, group }: { booking: BookingDetail; group: N
           />
         </Group>
 
-        <Group title={allocation.tables.length > 0 ? "Tables" : `Where they’ll be`} action={!pending && !decided && <AllocationEditor booking={booking} />}>
+        {seated && <Group title={allocation.tables.length > 0 ? "Tables" : `Where they’ll be`} action={!pending && !decided && <AllocationEditor booking={booking} />}>
           <div className="grid gap-5">
             {allocation.tables.length > 0 && (
               <div className="k-card flush">
@@ -196,7 +197,7 @@ function GroupBookingView({ booking, group }: { booking: BookingDetail; group: N
               />
             )}
           </div>
-        </Group>
+        </Group>}
 
         <Group title="What they booked">
           <Lines rows={booking.items.map((i) => ({ label: `${i.name}, ${i.quantity} at ${formatMoney(i.unitPrice, booking.currency)}`, value: formatMoney(i.total, booking.currency) }))} total={{ label: "Total", value: formatMoney(booking.totalAmount, booking.currency) }} />

@@ -8,6 +8,7 @@ import { Failed, Group, Loaded, Split } from "@/components/parts";
 import { KitLink } from "@/kit/link";
 import { Btn, Lines, Page } from "@/kit/kit";
 import {
+  useCountries,
   useProfile,
   useSaveProfile,
   type Profile as ProfileData,
@@ -16,12 +17,16 @@ import {
 } from "@/lib/api/listing";
 import { useCurrentBranch } from "@/lib/api/me";
 import { groupHours } from "@/lib/hours";
+import { LIVE } from "@/lib/live";
 import { uploadFile, UploadError } from "@/lib/upload";
+import { tooSoon } from "@/lib/tooSoon";
 import { AddressMap, type LatLng } from "./address-map";
 import { control, Field, inputClass, Select } from "./form-controls";
+import { HouseRules } from "./house-rules";
 import {
   fromHoursDraft,
   HoursEditor,
+  nextMorning,
   toHoursDraft,
   toRows,
   toWeekHours,
@@ -30,14 +35,11 @@ import {
   type HoursErrors,
 } from "./hours-editor";
 
-// Only Nigeria until BRDRS lists the countries it operates in. A saved country outside it is kept.
-const countries = ["Nigeria"];
-
 const hoursText = (h: { opensAt: string; closesAt: string } | null) =>
-  !h ? "Closed" : h.opensAt === "00:00" && h.closesAt === "23:59" ? "All day and night" : `${h.opensAt} to ${h.closesAt}`;
+  !h ? "Closed" : h.opensAt === "00:00" && h.closesAt === "23:59" ? "All day and night" : `${h.opensAt} to ${h.closesAt}${nextMorning(h.opensAt, h.closesAt) ? " the next morning" : ""}`;
 
-const vendorTypes: VendorType[] = ["HOTEL", "RESTAURANT", "TOUR"];
-const categoryExample: Record<VendorType, string> = { HOTEL: "Boutique hotel", RESTAURANT: "West African dining", TOUR: "Boat trips" };
+const vendorTypes: VendorType[] = ["HOTEL", "RESTAURANT", "TOUR", "SHOP", "TRANSPORT", "EVENTS"];
+const categoryExample: Record<VendorType, string> = { HOTEL: "Boutique hotel", RESTAURANT: "West African dining", TOUR: "Boat trips", SHOP: "Carnival wear", TRANSPORT: "Airport pickup", EVENTS: "Rooftop parties" };
 
 // The backend takes any image link; these limits are the portal's.
 const logoTypes = ["image/jpeg", "image/png", "image/webp"];
@@ -96,6 +98,7 @@ export function Profile() {
           />
         )}
       </Loaded>
+      {LIVE && profile.data && <HouseRules stays={profile.data.business.type === "HOTEL"} />}
     </Page>
   );
 }
@@ -170,7 +173,7 @@ function ProfileForm({
     logoUrl: business.logoUrl,
     street: branch.streetAddress ?? "",
     city: branch.city ?? "",
-    country: branch.country ?? countries[0],
+    country: branch.country ?? "Nigeria",
     lat: savedPin?.lat.toFixed(4) ?? "",
     lng: savedPin?.lng.toFixed(4) ?? "",
   }));
@@ -183,7 +186,7 @@ function ProfileForm({
   const [errors, setErrors] = useState<Errors>({});
   const [hoursErrors, setHoursErrors] = useState<HoursErrors>({});
 
-  const countryOptions = countries.includes(values.country) ? countries : [values.country, ...countries];
+  const countryOptions = useCountries(values.country);
 
   function change(patch: Partial<Values>) {
     const next = { ...values, ...patch };
@@ -215,6 +218,7 @@ function ProfileForm({
       return;
     }
 
+    if (tooSoon()) return;
     const position = parsePosition(values.lat, values.lng);
     onSubmit({
       business: {
@@ -314,6 +318,7 @@ function ProfileForm({
               errors={hoursErrors}
               onChange={(h) => {
                 setHours(h);
+                setHoursErrors({});
                 onEdit();
               }}
             />

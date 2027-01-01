@@ -1,28 +1,51 @@
 "use client";
 import { useState } from "react";
 import { bankOf, Failed, Loaded } from "@/components/parts";
+import { AccountForm } from "@/components/payments/payout-settings";
 import { Btn, Empty, Field, Lines, Notice, Page, PickOne, Select, Status, Timeline } from "@/kit/kit";
-import { cameBack, nextPayoutDate, useAccountName, useBanks, usePayout, usePayouts, usePayoutSettings, useSavePayoutAccount, type PayoutDetail, type PayoutSettings } from "@/lib/api/payments";
+import { useKitGo } from "@/kit/go";
+import { KitLink } from "@/kit/link";
+import { cameBack, nextPayoutDate, useAccountName, useBanks, usePayout, usePayouts, usePayoutSettings, useSavePayoutAccount, type Currency, type PayoutDetail, type PayoutSettings } from "@/lib/api/payments";
 import { useMe } from "@/lib/api/me";
 import { formatMoney } from "@/lib/format";
+import { LIVE } from "@/lib/live";
 import { walletProviders } from "@/store/vendor-store";
-import { addDays, longDay, useShow } from "../lib";
+import { addDays, longDay, useParam, useShow } from "../lib";
 import { Group, Ready, Split } from "../ui";
 
 const back = { to: "/payments/earnings", label: "Earnings" };
 /** A payout came back. Fix the account and send it again. Money trouble, so no mascot. */
 export function FixPayoutPage() {
-  const list = usePayouts(1, 20), settings = usePayoutSettings(), failed = cameBack(list.data);
+  const asked = useParam("currency"), list = usePayouts(1, 20, true, LIVE && asked ? (asked as Currency) : undefined), settings = usePayoutSettings(), failed = cameBack(list.data);
   // The payout stops being "failed" as soon as it's fixed, so remember which one this page is about.
   const [id, setId] = useState<string>();
   if (failed && failed.id !== id) setId(failed.id);
   const show = useShow(), detail = usePayout(id ?? (show === "done" ? list.data?.payouts.find((p) => p.status === "FAILED")?.id : undefined));
   return (
-    <Ready what="payouts" area="PAYMENTS" level="EDIT">
+    <Ready what="payouts" area={LIVE ? "ACCOUNT" : "PAYMENTS"} level={LIVE ? "FULL" : "EDIT"}>
       <Loaded query={list} what="your payouts">{() => !id && !detail.data ? (
         <Page back={back} title="Fix your payout"><Empty mood="happy" title="Nothing to fix" actions={<Btn to="/payments/payouts">See your payouts</Btn>}>Every payout has gone through. If your bank sends one back, you can sort it out here.</Empty></Page>
-      ) : <Loaded query={settings} what="your payout account">{(s) => <Loaded query={detail} what="this payout">{(p) => <Fix p={p} settings={s} />}</Loaded>}</Loaded>}</Loaded>
+      ) : <Loaded query={settings} what="your payout account">{(s) => <Loaded query={detail} what="this payout">{(p) => (LIVE ? <LiveFix p={p} settings={s} /> : <Fix p={p} settings={s} />)}</Loaded>}</Loaded>}</Loaded>
     </Ready>
+  );
+}
+
+/** Whether the name, the number or the bank was wrong, the way out is the same: give the account again, or another one. */
+function LiveFix({ p, settings }: { p: PayoutDetail; settings: PayoutSettings }) {
+  const amount = formatMoney(p.netAmount, p.currency), go = useKitGo(), now = settings.accounts.find((a) => a.currency === p.currency), sent = p.transferProgress.processingAt ?? p.transferProgress.scheduledFor, ending = (now?.accountNumberMasked ?? now?.walletPhone ?? "").slice(-4);
+  const changed = !!now && (!now.isVerified || !!now.usableFrom), [before] = useState(changed), done = changed && !before, [same, setSame] = useState(false);
+  if (changed) return (
+    <Page narrow back={done ? undefined : back} title={done ? "Your new details are saved" : "You’ve changed the account since"} intro={`${amount} goes out again once we’ve checked the new details.`} actions={<Status tone="warn">Being checked</Status>}>
+      <Timeline items={[{ title: `${p.reference} came back`, note: sent ? `Sent ${longDay(sent)}` : undefined, state: "done" }, { title: "You changed the account", note: now ? `${now.bankName ?? now.mobileProvider}, ending ${ending}` : undefined, state: "done" }, { title: "We check it", note: now?.usableFrom ? `We don’t pay into changed details before ${longDay(now.usableFrom)}, in case it wasn’t you.` : undefined, state: "now" }, { title: "Goes out again", note: "With your first payout after that." }, { title: "In your account", note: "Your bank decides how long this takes." }]} />
+      <div className="k-acts"><Btn to="/payments/payouts">See your payouts</Btn><Btn kind="soft" to="/payments/payout-settings">Payout settings</Btn></div>
+    </Page>
+  );
+  return (
+    <Page back={back} title="Fix your payout" intro={`This payout came back to us, so the money is safe. ${p.cameBack?.says ?? "Check the account it goes to."} Once it’s put right, we’ll send it again.`}>
+      <Split aside={<Group title={`Payout ${p.reference}`}><Lines rows={[...(sent ? [{ label: "Sent", value: longDay(sent) }] : []), ...(p.destination ? [{ label: "To", value: bankOf(p.destination) }] : []), ...(now ? [{ label: "Name we used", value: now.accountHolder }] : [])]} total={{ label: "Waiting to be sent", value: amount }} /><p className="k-soft mt-4 leading-relaxed">Sure the details are right? <KitLink className="sell-link" to="/help/contact?topic=payout">Ask us to look into it</KitLink></p></Group>}>
+        <Group title="Where it should go" note={now ? "Type the account again, or give a different one." : undefined}>{same && <Notice tone="warn" title="Those are the details we used">Nothing has changed. If they’re right, ask us to look into it.</Notice>}<AccountForm settings={settings} currency={p.currency} onDone={() => setSame(true)} onCancel={() => go("/payments/payouts")} /></Group>
+      </Split>
+    </Page>
   );
 }
 
